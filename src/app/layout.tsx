@@ -12,6 +12,10 @@ const inter = Inter({
 export const metadata = {
   title: 'Alquimia LMS - Escuela Online de Nutrición y Dietética',
   description: 'Sistema de Gestión del Aprendizaje impulsado por IA Adaptativa y Micro-learning.',
+  icons: {
+    icon: [{ url: '/favicon.svg', type: 'image/svg+xml' }],
+    shortcut: '/favicon.svg',
+  },
 };
 
 export const viewport = {

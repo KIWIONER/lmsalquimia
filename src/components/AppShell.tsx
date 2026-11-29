@@ -7,14 +7,21 @@ import SidebarHierarchy from '@/components/SidebarHierarchy';
 import ChatDrawer from '@/components/ChatDrawer';
 import SidebarCollapseButton from '@/components/SidebarCollapseButton';
 import BottomNavigation from '@/components/BottomNavigation';
+import { Lock } from 'lucide-react';
 
-const STUDENT_NAV_LINKS = [
+interface NavLinkItem {
+  name: string;
+  href: string;
+  locked?: boolean;
+}
+
+const STUDENT_NAV_LINKS: NavLinkItem[] = [
   { name: 'Dashboard', href: '/dashboard' },
-  { name: 'Planificación', href: '/planificacion' },
+  { name: 'Planificación', href: '/planificacion', locked: true },
   { name: 'Calendario', href: '/calendario' },
   { name: 'Biblioteca', href: '/biblioteca' },
-  { name: 'Evaluación', href: '/evaluacion' },
-  { name: 'Historial', href: '/historial' },
+  { name: 'Evaluación', href: '/evaluacion', locked: true },
+  { name: 'Historial', href: '/historial', locked: true },
 ];
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
@@ -54,15 +61,27 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </Link>
 
         <div className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-500">
-          {navLinks.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="hover:text-medical-green-600 transition-all relative py-2"
-            >
-              {link.name}
-            </Link>
-          ))}
+          {navLinks.map((link) =>
+            link.locked ? (
+              <span
+                key={link.href}
+                aria-disabled="true"
+                title="Bloqueado temporalmente"
+                className="inline-flex items-center gap-1.5 text-slate-300 cursor-not-allowed select-none py-2"
+              >
+                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                {link.name}
+              </span>
+            ) : (
+              <Link
+                key={link.href}
+                href={link.href}
+                className="hover:text-medical-green-600 transition-all relative py-2"
+              >
+                {link.name}
+              </Link>
+            )
+          )}
         </div>
 
         <div className="flex items-center gap-2 sm:gap-4">

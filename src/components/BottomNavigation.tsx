@@ -3,17 +3,17 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, BookOpen, Brain, CalendarDays, User } from 'lucide-react';
+import { Home, BookOpen, Brain, CalendarDays, User, Lock } from 'lucide-react';
 
 export default function BottomNavigation() {
   const pathname = usePathname();
 
   const navItems = [
-    { name: 'Inicio', href: '/dashboard', icon: Home },
-    { name: 'Biblioteca', href: '/biblioteca', icon: BookOpen },
-    { name: 'Tests', href: '/evaluacion', icon: Brain },
-    { name: 'Plan', href: '/planificacion', icon: CalendarDays },
-    { name: 'Perfil', href: '/historial', icon: User },
+    { name: 'Inicio', href: '/dashboard', icon: Home, locked: false },
+    { name: 'Biblioteca', href: '/biblioteca', icon: BookOpen, locked: false },
+    { name: 'Tests', href: '/evaluacion', icon: Brain, locked: true },
+    { name: 'Plan', href: '/planificacion', icon: CalendarDays, locked: true },
+    { name: 'Perfil', href: '/historial', icon: User, locked: true },
   ];
 
   return (
@@ -22,6 +22,25 @@ export default function BottomNavigation() {
         {navItems.map((item) => {
           const isActive = pathname?.startsWith(item.href) || false;
           const Icon = item.icon;
+
+          if (item.locked) {
+            return (
+              <div
+                key={item.href}
+                aria-disabled="true"
+                title="Bloqueado temporalmente"
+                className="flex flex-col items-center justify-center w-16 h-full space-y-1 touch-target relative opacity-45 cursor-not-allowed select-none"
+              >
+                <div className="relative flex items-center justify-center w-8 h-8 rounded-full text-slate-400">
+                  <Icon size={20} strokeWidth={2} />
+                  <Lock size={10} className="absolute -top-0.5 -right-0.5 text-slate-400" aria-hidden="true" />
+                </div>
+                <span className="text-[9px] font-medium tracking-tight text-slate-400">
+                  {item.name}
+                </span>
+              </div>
+            );
+          }
 
           return (
             <Link

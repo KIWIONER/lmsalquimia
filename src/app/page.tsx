@@ -22,8 +22,8 @@ export default function HomePage() {
       <header className="sticky top-0 z-50 h-16 bg-white/90 backdrop-blur-md border-b border-emerald-100/80 px-6">
         <div className="max-w-6xl mx-auto h-full flex items-center justify-between gap-4">
           <Link href="/" className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 text-white flex items-center justify-center shadow-md shadow-emerald-600/20">
-              <HeartPulse className="w-5 h-5" />
+            <div className="w-10 h-10 bg-slate-50 border border-slate-100 rounded-xl flex items-center justify-center text-2xl shadow-sm">
+              🏺
             </div>
             <div className="flex flex-col leading-none">
               <span className="font-black text-lg tracking-tight text-slate-900">
