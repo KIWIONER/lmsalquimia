@@ -989,10 +989,13 @@ const DocumentEditor = () => {
                     </a>
                 </div>
                 <button
-                    onClick={() => setIsDatasetModalOpen(true)}
-                    className="px-4 py-2 rounded-xl bg-slate-900 text-white font-black text-xs hover:bg-medical-green-600 transition-all shadow-sm flex items-center gap-2"
+                    type="button"
+                    disabled
+                    aria-disabled="true"
+                    title="Bloqueado temporalmente"
+                    className="px-4 py-2 rounded-xl bg-slate-200 text-slate-400 font-black text-xs cursor-not-allowed select-none flex items-center gap-2 border border-slate-200"
                     >
-                    <span>🤖</span>
+                    <span>🔒</span>
                     <span>Datasets ML & Cerebro</span>
                 </button>
 
