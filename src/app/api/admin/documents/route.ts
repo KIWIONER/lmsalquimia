@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
 import { toKebabCase, splitIntoBlocks, joinBlocks } from "@/lib/content";
 import { getCerebroHeaders } from "@/lib/cerebroClient";
+import { fetchSafePdfBuffer } from "@/lib/safePdfFetch";
 // @ts-ignore
 import pdfParse from "pdf-parse/lib/pdf-parse.js";
 
@@ -107,9 +108,7 @@ export async function POST(request: NextRequest) {
 
       // Fallback a pdf-parse en Node si Python no estuvo disponible
       if (blocks.length === 0) {
-        const pdfRes = await fetch(pdf_url);
-        if (!pdfRes.ok) throw new Error("No se pudo descargar el PDF de Storage");
-        const buffer = Buffer.from(await pdfRes.arrayBuffer());
+        const buffer = await fetchSafePdfBuffer(pdf_url);
         const pdfData = await pdfParse(buffer);
         const text = pdfData.text || "";
         if (!text.trim()) {

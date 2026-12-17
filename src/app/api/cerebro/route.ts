@@ -34,6 +34,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const contentType = request.headers.get("content-type") || "";
+    if (!contentType.toLowerCase().includes("application/json")) {
+      return NextResponse.json(
+        { error: "Content-Type no soportado. Se requiere application/json." },
+        { status: 415 }
+      );
+    }
+
     const rawBody = await request.json().catch(() => null);
     const parsed = parseCerebroRequest(rawBody);
 

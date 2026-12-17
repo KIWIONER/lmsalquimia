@@ -1,4 +1,5 @@
 import hmac
+import logging
 import os
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -10,6 +11,8 @@ from services.pdf_service import process_pdf_from_url
 from services.chat_service import stream_rag_tutor
 from services.url_security import fetch_safe_pdf_bytes
 from config import ALQUIMIA_BACKEND_API_KEY, ALLOWED_ORIGINS, HOST, PORT
+
+logger = logging.getLogger("cerebro-py")
 
 app = FastAPI(
     title="Cerebro Python Core - LMS Alquimia",
@@ -63,8 +66,9 @@ async def generate_quiz_endpoint(request: QuizGenerationRequest):
     try:
         response = await generate_adaptive_quiz(request)
         return response
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error generando evaluación adaptativa: {str(e)}")
+    except Exception:
+        logger.exception("Error generando evaluación adaptativa")
+        raise HTTPException(status_code=500, detail="Error interno generando evaluación adaptativa")
 
 @app.post("/api/pdf/structure", dependencies=[Depends(verify_backend_api_key)])
 async def structure_pdf_endpoint(payload: dict):
@@ -80,10 +84,12 @@ async def structure_pdf_endpoint(payload: dict):
             "total": len(cards),
             "cards": cards
         }
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error procesando PDF: {str(e)}")
+    except ValueError:
+        logger.warning("Solicitud inválida en /api/pdf/structure")
+        raise HTTPException(status_code=400, detail="Parámetros de PDF inválidos")
+    except Exception:
+        logger.exception("Error procesando PDF en /api/pdf/structure")
+        raise HTTPException(status_code=500, detail="Error interno procesando PDF")
 
 
 @app.post("/api/pdf/structure-4layers", dependencies=[Depends(verify_backend_api_key)])
@@ -106,10 +112,12 @@ async def structure_pdf_4layers_endpoint(payload: dict):
             "cards": cards,
             "report": outcome.get("report", {}),
         }
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error procesando PDF (4 capas): {str(e)}")
+    except ValueError:
+        logger.warning("Solicitud inválida en /api/pdf/structure-4layers")
+        raise HTTPException(status_code=400, detail="Parámetros de PDF inválidos")
+    except Exception:
+        logger.exception("Error procesando PDF (4 capas)")
+        raise HTTPException(status_code=500, detail="Error interno procesando PDF (4 capas)")
 
 
 @app.post("/api/vector/index-document", dependencies=[Depends(verify_backend_api_key)])
@@ -155,8 +163,9 @@ async def index_document_vectors(payload: dict):
             if repo.upsert_chunk(record):
                 indexed += 1
         return {"success": True, "indexed": indexed, "total": len(cards)}
-    except Exception as e:
-        return {"success": False, "indexed": 0, "error": str(e)}
+    except Exception:
+        logger.exception("Error indexando documento en Qdrant")
+        return {"success": False, "indexed": 0, "error": "Error interno indexando documento"}
 
 @app.post("/api/chat/stream", dependencies=[Depends(verify_backend_api_key)])
 async def chat_stream_endpoint(payload: dict):

@@ -5,7 +5,7 @@ import ipaddress
 import os
 import socket
 from typing import List, Optional
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 import httpx
 
@@ -54,23 +54,24 @@ def validate_safe_pdf_url(pdf_url: str) -> str:
 
     hostname = parsed.hostname.lower()
     allowed_domains = _get_allowed_pdf_domains()
-    if not allowed_domains or hostname not in allowed_domains:
+    matched_domain = next((d for d in allowed_domains if d == hostname), None)
+    if not matched_domain:
         raise ValueError("Dominio de pdf_url no está en la lista blanca permitida.")
 
     try:
-        addr_info = socket.getaddrinfo(hostname, None)
+        addr_info = socket.getaddrinfo(matched_domain, None)
     except socket.gaierror as exc:
-        raise ValueError(f"No se pudo resolver el dominio de pdf_url: {hostname}") from exc
+        raise ValueError(f"No se pudo resolver el dominio de pdf_url: {matched_domain}") from exc
 
     if not addr_info:
-        raise ValueError(f"Sin direcciones IP resueltas para {hostname}")
+        raise ValueError(f"Sin direcciones IP resueltas para {matched_domain}")
 
     for entry in addr_info:
         ip_str = entry[4][0]
         if _is_disallowed_ip(ip_str):
             raise ValueError("pdf_url apunta a una dirección IP privada o reservada no permitida.")
 
-    return pdf_url.strip()
+    return urlunparse(("https", matched_domain, parsed.path or "/", "", parsed.query, ""))
 
 
 async def fetch_safe_pdf_bytes(

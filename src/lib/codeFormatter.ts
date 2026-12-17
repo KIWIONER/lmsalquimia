@@ -62,33 +62,9 @@ export function normalizeCardContent(raw: string): string {
     // 13. Standalone uppercase topic lines: "**HISTORIA DEL APPCC**" -> "### Historia del APPCC"
     text = text.replace(/(?:^|\n)\s*\*+([A-ZÁÉÍÓÚÑ0-9\s,._/-]{3,60}?)\*+\s*(?=\n|$)/g, "\n\n### $1\n");
 
-    // 14. Multiline <style> and <script> blocks to fenced code
-    text = text.replace(/<style[^>]*>([\s\S]*?)<\/style>/gi, (_m, code) => {
-        return "\n\n```css\n<style>\n" + code.trim() + "\n</style>\n```\n\n";
-    });
-
-    text = text.replace(/<script[^>]*>([\s\S]*?)<\/script>/gi, (_m, code) => {
-        return "\n\n```javascript\n<script>\n" + code.trim() + "\n</script>\n```\n\n";
-    });
-
-    // 15. Multiline HTML comments
-    text = text.replace(/(<!--[\s\S]*?-->)/g, "\n\n```html\n$1\n```\n\n");
-
-    // 16. Group HTML structures into code blocks
-    text = text.replace(/((?:<(?:ul|ol|dl|li|dt|dd|table|thead|tbody|tr|td|th|form|nav|div|section|header|footer|video|audio|button|input|img)[^>]*>[\s\S]*?<\/(?:ul|ol|dl|li|dt|dd|table|thead|tbody|tr|td|th|form|nav|div|section|header|footer|video|audio|button)>)+)/gi, (match) => {
-        return "\n\n```html\n" + match.trim() + "\n```\n\n";
-    });
-
-    // 17. Normalize excessive newlines and spaces
+    // 14. Normalize excessive newlines and spaces (HTML peligroso se bloquea en rehype-sanitize)
     text = text.replace(/[ \t]+\n/g, "\n");
     text = text.replace(/\n\s*\n\s*\n+/g, "\n\n");
-
-    // 18. Escape remaining standalone HTML tags outside of code blocks into inline code
-    const parts = text.split(/(```[\s\S]*?```)/g);
-    text = parts.map((part, index) => {
-        if (index % 2 === 1) return part;
-        return part.replace(/(<(?:!DOCTYPE|[A-Za-z0-9_-]+)[^>]*>|<\/[A-Za-z0-9_-]+>)/g, "`$1`");
-    }).join("");
 
     return text.trim();
 }

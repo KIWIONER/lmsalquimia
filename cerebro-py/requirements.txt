@@ -1,8 +1,8 @@
-fastapi>=0.115.0
-uvicorn[standard]>=0.30.0
-pydantic>=2.8.0
-pymupdf>=1.24.0
-httpx>=0.27.0
-python-dotenv>=1.0.0
-pytest>=8.0.0
-pytest-asyncio>=0.24.0
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+pydantic==2.14.4
+pymupdf==2.1
+httpx==0.28.1
+python-dotenv==1.2.4
+pytest==9.2.0
+pytest-asyncio==1.5.0
