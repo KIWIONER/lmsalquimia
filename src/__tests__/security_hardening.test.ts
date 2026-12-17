@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
-import { POST as cerebroPost } from '@/app/api/cerebro/route';
-import { GET as storageViewGet } from '@/app/api/storage/view/route';
+import { POST as cerebroPost } from '../app/api/cerebro/route';
+import { GET as storageViewGet } from '../app/api/storage/view/route';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 

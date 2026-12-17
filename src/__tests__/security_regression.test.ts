@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
-import { POST as cerebroPost } from '@/app/api/cerebro/route';
-import { GET as storageViewGet } from '@/app/api/storage/view/route';
+import { POST as cerebroPost } from '../app/api/cerebro/route';
+import { GET as storageViewGet } from '../app/api/storage/view/route';
 import * as redirectHelpers from '@/lib/auth/redirect';
 
 // Mock base de Supabase sin sesión activa
@@ -14,9 +14,9 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 
 // Resuelve la función de sanitización exportada en src/lib/auth/redirect.ts
-const getRedirectSanitizer = () => {
-  const fn = Object.values(redirectHelpers).find(
-    (value): value is (target: string, fallback?: string) => string =>
+const getRedirectSanitizer = (): ((target: string | null | undefined) => string) => {
+  const fn = (Object.values(redirectHelpers) as unknown[]).find(
+    (value): value is (target: string | null | undefined) => string =>
       typeof value === 'function'
   );
   if (!fn) {
@@ -60,7 +60,7 @@ describe('Security regression suite — Alquimia LMS', () => {
     ];
 
     for (const target of malicious) {
-      const safe = sanitizeRedirect(target, '/dashboard');
+      const safe = sanitizeRedirect(target);
       expect(safe.startsWith('/')).toBe(true);
       expect(safe.startsWith('//')).toBe(false);
       expect(safe).not.toContain('example.com');
