@@ -15,6 +15,25 @@ export const maxDuration = 30;
 
 export async function POST(request: NextRequest) {
   try {
+    const adminToken = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
+    const adminSession = adminToken ? await verifyAdminToken(adminToken) : null;
+
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+
+    const actorId = user?.id || (adminSession?.email ? `admin:${adminSession.email}` : null);
+    if (!actorId) {
+      return NextResponse.json(
+        { error: "No autorizado. Se requiere sesión autenticada para consultar a Alquimia IA." },
+        {
+          status: 401,
+          headers: { "Cache-Control": "no-store" },
+        }
+      );
+    }
+
     const rawBody = await request.json().catch(() => null);
     const parsed = parseCerebroRequest(rawBody);
 
@@ -29,22 +48,6 @@ export async function POST(request: NextRequest) {
     }
 
     const body = parsed.data;
-    const adminToken = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
-    const adminSession = adminToken ? await verifyAdminToken(adminToken) : null;
-
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
-
-    const actorId = user?.id || (adminSession?.email ? `admin:${adminSession.email}` : null);
-    if (!actorId) {
-      return NextResponse.json(
-        { error: "No autorizado. Se requiere sesión autenticada para consultar a Alquimia IA." },
-        { status: 401 }
-      );
-    }
-
     const rateKey = actorId;
     const feature = body.action === "generate_quiz" ? "quiz" : "chat";
     const rl = await checkRateLimit(rateKey, feature);
