@@ -1,14 +1,58 @@
 import { NextResponse, type NextRequest } from "next/server";
 import fs from "fs";
 import path from "path";
+import { z } from "zod";
+import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
+
+const DatasetSegmentSchema = z
+  .string()
+  .min(1)
+  .max(100)
+  .regex(/^[a-zA-Z0-9_-]+$/, "Parámetro de dataset inválido");
 
 export async function GET(request: NextRequest) {
   try {
-    const { searchParams } = new URL(request.url);
-    const asignatura = searchParams.get("asignatura") || "alimentacion-equilibrada";
-    const unit = searchParams.get("unit") || "UD1";
+    const token = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
+    const session = token ? await verifyAdminToken(token) : null;
+    if (!session) {
+      return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+    }
+    if (session.role === "demo_teacher") {
+      return NextResponse.json(
+        { error: "El modo Demo Profesor no permite acceder a datasets internos." },
+        { status: 403 }
+      );
+    }
 
-    const subjectDir = path.join(process.cwd(), "data", "datasets", asignatura);
+    const { searchParams } = new URL(request.url);
+    const rawAsignatura = searchParams.get("asignatura") || "alimentacion-equilibrada";
+    const rawUnit = searchParams.get("unit") || "UD1";
+
+    const parsedAsignatura = DatasetSegmentSchema.safeParse(rawAsignatura);
+    const parsedUnit = DatasetSegmentSchema.safeParse(rawUnit);
+    if (!parsedAsignatura.success || !parsedUnit.success) {
+      return NextResponse.json(
+        { error: "Parámetros asignatura o unit inválidos." },
+        { status: 400 }
+      );
+    }
+
+    const asignatura = parsedAsignatura.data;
+    const unit = parsedUnit.data;
+
+    const datasetsBaseDir = path.resolve(process.cwd(), "data", "datasets");
+    const subjectDir = path.resolve(datasetsBaseDir, asignatura);
+    const baseDir = path.resolve(subjectDir, unit);
+
+    if (
+      !subjectDir.startsWith(datasetsBaseDir + path.sep) ||
+      !baseDir.startsWith(subjectDir + path.sep)
+    ) {
+      return NextResponse.json(
+        { error: "Ruta de dataset fuera del directorio permitido." },
+        { status: 400 }
+      );
+    }
     
     // Obtener lista de unidades disponibles en disco
     let availableUnits: string[] = [];
@@ -23,8 +67,6 @@ export async function GET(request: NextRequest) {
           return a.localeCompare(b, undefined, { numeric: true });
         });
     }
-
-    const baseDir = path.join(subjectDir, unit);
 
     if (!fs.existsSync(baseDir)) {
       return NextResponse.json(

@@ -1,8 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { randomUUID } from "node:crypto";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { createClient } from "@supabase/supabase-js";
 import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
 import { getS3BucketName, getS3Client } from "@/lib/aws/clients";
+import { hasPdfMagicBytes, validatePdfUploadMetadata } from "@/lib/pdfUploadValidation";
 import { toKebabCase } from "@/lib/content";
 
 export async function POST(request: NextRequest) {
@@ -28,17 +30,37 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "No se ha proporcionado ningún archivo PDF" }, { status: 400 });
     }
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://ybqzcxabblyzqhezanaf.supabase.co";
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
-    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
-
-    const folderName = toKebabCase(asignatura.trim());
-    const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, "_");
-    const originalName = `${Date.now()}_${safeName}`;
-    const s3Key = `uploads/pdfs/biblioteca/dietetica-nutricion/${folderName}/${originalName}`;
+    const metadataError = validatePdfUploadMetadata({
+      name: file.name,
+      size: file.size,
+      type: file.type,
+    });
+    if (metadataError) {
+      return NextResponse.json({ error: metadataError }, { status: 400 });
+    }
 
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
+
+    if (!hasPdfMagicBytes(buffer)) {
+      return NextResponse.json(
+        { error: "El archivo no contiene una cabecera PDF válida (%PDF-)." },
+        { status: 400 }
+      );
+    }
+
+    const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
+    if (!supabaseUrl || !serviceRoleKey) {
+      return NextResponse.json(
+        { error: "Configuración de Supabase de servidor incompleta." },
+        { status: 500 }
+      );
+    }
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
+
+    const folderName = toKebabCase(asignatura.trim()) || "general";
+    const s3Key = `uploads/pdfs/biblioteca/dietetica-nutricion/${folderName}/${Date.now()}_${randomUUID()}.pdf`;
 
     // 1. Subir a AWS S3
     const bucket = getS3BucketName();

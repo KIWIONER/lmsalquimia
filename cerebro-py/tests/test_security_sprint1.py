@@ -1,0 +1,59 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from main import app
+from services.chat_service import _escape_postgrest_like
+from services.url_security import validate_safe_pdf_url
+
+client = TestClient(app)
+
+
+def test_m2m_auth_rejects_missing_or_invalid_key(monkeypatch):
+    monkeypatch.setenv("ALQUIMIA_BACKEND_API_KEY", "super-secret-backend-key-32-chars")
+    res = client.post("/api/chat", json={"query": "hola"})
+    assert res.status_code == 401
+
+    res_wrong = client.post(
+        "/api/chat",
+        json={"query": "hola"},
+        headers={"X-API-Key": "wrong-key"},
+    )
+    assert res_wrong.status_code == 401
+
+
+def test_m2m_auth_accepts_valid_x_api_key_and_bearer(monkeypatch):
+    monkeypatch.setenv("ALQUIMIA_BACKEND_API_KEY", "super-secret-backend-key-32-chars")
+    res = client.post(
+        "/api/chat",
+        json={"query": "nutricion"},
+        headers={"X-API-Key": "super-secret-backend-key-32-chars"},
+    )
+    assert res.status_code == 200
+
+    res_bearer = client.post(
+        "/api/chat",
+        json={"query": "nutricion"},
+        headers={"Authorization": "Bearer super-secret-backend-key-32-chars"},
+    )
+    assert res_bearer.status_code == 200
+
+
+def test_ssrf_blocks_http_and_private_ips(monkeypatch):
+    monkeypatch.setattr(
+        "services.url_security._get_allowed_pdf_domains",
+        lambda: ["localhost", "127.0.0.1", "169.254.169.254", "example.com"],
+    )
+    with pytest.raises(ValueError, match="https://"):
+        validate_safe_pdf_url("http://example.com/test.pdf")
+
+    with pytest.raises(ValueError, match="privada o reservada"):
+        validate_safe_pdf_url("https://127.0.0.1/test.pdf")
+
+    with pytest.raises(ValueError, match="privada o reservada"):
+        validate_safe_pdf_url("https://169.254.169.254/latest/meta-data")
+
+
+def test_escape_postgrest_like():
+    raw = "vitamina%*(c),\\"
+    escaped = _escape_postgrest_like(raw)
+    assert escaped == "vitamina\\%\\*\\(c\\)\\,\\\\"

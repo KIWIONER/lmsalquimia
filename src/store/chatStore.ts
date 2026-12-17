@@ -272,9 +272,7 @@ PREGUNTA: ${text}`;
         ...context,
       };
 
-      const webhookUrl =
-        process.env.NEXT_PUBLIC_N8N_CEREBRO_URL ||
-        'https://cerebro.agencialquimia.com/webhook/cerebro-nutricionista';
+      const webhookUrl = process.env.NEXT_PUBLIC_N8N_CEREBRO_URL?.trim();
 
       let response: Response;
 
@@ -285,8 +283,7 @@ PREGUNTA: ${text}`;
           body: JSON.stringify(payload),
         });
 
-        // En hosts estáticos como GitHub Pages (output: 'export'), las API Routes devuelven 405 o 404
-        if (response.status === 405 || response.status === 404) {
+        if ((response.status === 405 || response.status === 404) && webhookUrl) {
           response = await fetch(webhookUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -294,7 +291,7 @@ PREGUNTA: ${text}`;
           });
         }
       } catch (localApiError) {
-        // Fallback en cliente si no hay servidor backend Next.js disponible
+        if (!webhookUrl) throw localApiError;
         response = await fetch(webhookUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

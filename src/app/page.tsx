@@ -362,15 +362,9 @@ export default function HomePage() {
                   </li>
                 </ul>
 
-                <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 text-xs space-y-1.5">
-                  <div>
-                    <span className="text-slate-400 font-semibold">Email Demo:</span>{' '}
-                    <code className="font-mono font-bold text-slate-900">profesor.demo@alquimia.es</code>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 font-semibold">Contraseña:</span>{' '}
-                    <code className="font-mono font-bold text-slate-900">DemoProfesor2026!</code>
-                  </div>
+                <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 text-xs text-slate-600">
+                  Credenciales Demo gestionadas por el administrador del entorno cuando{' '}
+                  <code className="font-mono font-semibold text-slate-800">ENABLE_DEMO_MODE</code> está activo.
                 </div>
               </div>
 

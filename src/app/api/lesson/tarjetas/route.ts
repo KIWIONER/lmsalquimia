@@ -11,18 +11,15 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: true, cards: [] });
     }
 
-    const supabaseUrl =
-      process.env.SUPABASE_URL ||
-      process.env.NEXT_PUBLIC_SUPABASE_URL ||
-      "https://ybqzcxabblyzqhezanaf.supabase.co";
+    const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceRoleKey =
       process.env.SUPABASE_SERVICE_ROLE_KEY ||
       process.env.SUPABASE_SECRET_KEY ||
       "";
 
-    if (!serviceRoleKey) {
+    if (!supabaseUrl || !serviceRoleKey) {
       return NextResponse.json(
-        { error: "Falta SUPABASE_SERVICE_ROLE_KEY en el servidor." },
+        { error: "Configuración de Supabase de servidor incompleta." },
         { status: 500 }
       );
     }

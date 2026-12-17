@@ -4,7 +4,7 @@ locals {
   name_prefix = "${var.project_name}-${var.environment}"
   bucket_name = "${local.name_prefix}-assets-${data.aws_caller_identity.current.account_id}"
   worker_name = "${local.name_prefix}-cerebro-worker"
-  lambda_uri  = var.lambda_image_uri != "" ? var.lambda_image_uri : "${aws_ecr_repository.alquimia_worker.repository_url}:latest"
+  lambda_uri  = var.lambda_image_uri != "" ? var.lambda_image_uri : "${aws_ecr_repository.alquimia_worker.repository_url}:${var.lambda_image_tag}"
 }
 
 # ==============================================================================
@@ -61,7 +61,7 @@ resource "aws_s3_bucket_cors_configuration" "alquimia_assets_cors" {
     allowed_headers = ["*"]
     allowed_methods = ["PUT", "GET", "HEAD"]
     allowed_origins = var.allowed_origins
-    expose_headers  = ["ETag"]
+    expose_headers  = ["ETag", "Accept-Ranges", "Content-Range", "Content-Length"]
     max_age_seconds = 300
   }
 }
@@ -92,7 +92,7 @@ resource "aws_sqs_queue" "alquimia_jobs" {
 # ==============================================================================
 resource "aws_ecr_repository" "alquimia_worker" {
   name                 = local.worker_name
-  image_tag_mutability = "MUTABLE"
+  image_tag_mutability = "IMMUTABLE"
 
   image_scanning_configuration {
     scan_on_push = true
@@ -136,9 +136,11 @@ resource "aws_lambda_function" "alquimia_worker" {
 
   environment {
     variables = {
-      ENVIRONMENT               = var.environment
-      S3_BUCKET                 = aws_s3_bucket.alquimia_assets.bucket
-      SUPABASE_URL              = var.supabase_url
+      ENVIRONMENT  = var.environment
+      S3_BUCKET    = aws_s3_bucket.alquimia_assets.bucket
+      SUPABASE_URL = var.supabase_url
+      # NOTA DE SEGURIDAD (Sprint 3): Migrar SUPABASE_SERVICE_ROLE_KEY a AWS Secrets Manager
+      # o SSM Parameter Store (SecureString) y leerla en tiempo de ejecución desde Lambda.
       SUPABASE_SERVICE_ROLE_KEY = var.supabase_service_role_key
     }
   }

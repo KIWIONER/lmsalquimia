@@ -8,8 +8,10 @@ import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
 import { createClient } from "@/lib/supabase/server";
 import { getS3BucketName, getS3Client, getSQSClient, getSQSQueueUrl } from "@/lib/aws/clients";
 import { AsyncJobEnqueueSchema } from "@/lib/aws/jobContracts";
+import { getCerebroHeaders } from "@/lib/cerebroClient";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 function getServiceSupabase() {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -66,8 +68,8 @@ async function runLocalPdfJob(params: {
     const cerebroPyUrl = process.env.CEREBRO_PY_URL || "http://127.0.0.1:8155";
     const pyRes = await fetch(`${cerebroPyUrl}/api/pdf/structure-4layers`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pdf_url: signedUrl, mode }),
+      headers: getCerebroHeaders(),
+      body: JSON.stringify({ s3_key: s3Key, pdf_url: signedUrl, mode }),
     });
     if (!pyRes.ok) {
       const errText = await pyRes.text();

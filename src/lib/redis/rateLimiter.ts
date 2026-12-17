@@ -1,12 +1,42 @@
 import { createHash } from "node:crypto";
 import { getRedisConfig, redisCommand } from "@/lib/redis/client";
 
-export type RateLimitFeature = "chat" | "quiz";
+export type RateLimitFeature = "chat" | "quiz" | "admin_login";
 
 const FEATURE_LIMITS: Record<RateLimitFeature, { max: number; windowSec: number }> = {
   chat: { max: 30, windowSec: 3600 },
   quiz: { max: 10, windowSec: 3600 },
+  admin_login: { max: 10, windowSec: 900 },
 };
+
+const memoryRateBuckets = new Map<string, { count: number; expiresAt: number }>();
+
+function checkMemoryRateLimit(key: string, max: number, windowSec: number): RateLimitResult {
+  const now = Date.now();
+  if (memoryRateBuckets.size > 5000) {
+    for (const [k, v] of memoryRateBuckets.entries()) {
+      if (v.expiresAt <= now) memoryRateBuckets.delete(k);
+    }
+  }
+  const existing = memoryRateBuckets.get(key);
+  if (!existing || existing.expiresAt <= now) {
+    memoryRateBuckets.set(key, { count: 1, expiresAt: now + windowSec * 1000 });
+    return { allowed: true, remaining: max - 1, retryAfterSeconds: 0 };
+  }
+  existing.count += 1;
+  if (existing.count > max) {
+    return {
+      allowed: false,
+      remaining: 0,
+      retryAfterSeconds: Math.max(1, Math.ceil((existing.expiresAt - now) / 1000)),
+    };
+  }
+  return {
+    allowed: true,
+    remaining: Math.max(0, max - existing.count),
+    retryAfterSeconds: 0,
+  };
+}
 
 export interface RateLimitResult {
   allowed: boolean;
@@ -19,12 +49,12 @@ export async function checkRateLimit(
   feature: RateLimitFeature
 ): Promise<RateLimitResult> {
   const { max, windowSec } = FEATURE_LIMITS[feature];
-  if (!getRedisConfig()) {
-    return { allowed: true, remaining: max, retryAfterSeconds: 0 };
-  }
-
   const bucket = Math.floor(Date.now() / (windowSec * 1000));
   const key = `rl:${feature}:${userId}:${bucket}`;
+
+  if (!getRedisConfig()) {
+    return checkMemoryRateLimit(key, max, windowSec);
+  }
 
   try {
     const count = await redisCommand<number>(["INCR", key]);
@@ -46,8 +76,8 @@ export async function checkRateLimit(
       retryAfterSeconds: 0,
     };
   } catch (err) {
-    console.warn("Redis rate limit fallback (fail-open):", err);
-    return { allowed: true, remaining: max, retryAfterSeconds: 0 };
+    console.warn("Redis rate limit fallback (in-memory):", err);
+    return checkMemoryRateLimit(key, max, windowSec);
   }
 }
 

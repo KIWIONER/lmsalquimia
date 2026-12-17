@@ -5,8 +5,8 @@ export const ADMIN_COOKIE_NAME = 'alquimia_admin_session';
 
 const getJwtSecret = () => {
   const secret = process.env.ADMIN_JWT_SECRET;
-  if (!secret || secret.length < 16) {
-    throw new Error('ADMIN_JWT_SECRET no configurado en variables de entorno.');
+  if (!secret || secret.length < 32) {
+    throw new Error('ADMIN_JWT_SECRET debe tener al menos 32 caracteres.');
   }
   return new TextEncoder().encode(secret);
 };
@@ -35,7 +35,7 @@ export async function signAdminToken(email: string, role: AdminRole = 'admin'): 
   return await new SignJWT({ email, role })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
-    .setExpirationTime('7d')
+    .setExpirationTime('8h')
     .sign(secret);
 }
 
@@ -72,9 +72,9 @@ export function validateAdminCredentials(emailInput: string, passwordInput: stri
   }
 
   if (process.env.ENABLE_DEMO_MODE === 'true') {
-    const demoEmail = (process.env.DEMO_TEACHER_EMAIL || 'profesor.demo@alquimia.es').trim().toLowerCase();
-    const demoPassword = process.env.DEMO_TEACHER_PASSWORD || 'DemoProfesor2026!';
-    if (safeCompare(cleanEmail, demoEmail) && safeCompare(cleanPassword, demoPassword)) {
+    const demoEmail = (process.env.DEMO_TEACHER_EMAIL || '').trim().toLowerCase();
+    const demoPassword = process.env.DEMO_TEACHER_PASSWORD || '';
+    if (demoEmail && demoPassword && safeCompare(cleanEmail, demoEmail) && safeCompare(cleanPassword, demoPassword)) {
       return 'demo_teacher';
     }
   }

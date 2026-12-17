@@ -1,6 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
 import { parseCerebroRequest } from "@/lib/schemas/cerebro";
+import { getCerebroHeaders } from "@/lib/cerebroClient";
 import {
   buildKnowledgeCacheKey,
   checkRateLimit,
@@ -9,8 +11,9 @@ import {
 } from "@/lib/redis/rateLimiter";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   try {
     const rawBody = await request.json().catch(() => null);
     const parsed = parseCerebroRequest(rawBody);
@@ -26,12 +29,23 @@ export async function POST(request: Request) {
     }
 
     const body = parsed.data;
+    const adminToken = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
+    const adminSession = adminToken ? await verifyAdminToken(adminToken) : null;
+
     const supabase = await createClient();
     const {
       data: { user },
     } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
 
-    const rateKey = user?.id || request.headers.get("x-forwarded-for") || "anonymous";
+    const actorId = user?.id || (adminSession?.email ? `admin:${adminSession.email}` : null);
+    if (!actorId) {
+      return NextResponse.json(
+        { error: "No autorizado. Se requiere sesión autenticada para consultar a Alquimia IA." },
+        { status: 401 }
+      );
+    }
+
+    const rateKey = actorId;
     const feature = body.action === "generate_quiz" ? "quiz" : "chat";
     const rl = await checkRateLimit(rateKey, feature);
 
@@ -69,7 +83,7 @@ export async function POST(request: Request) {
 
       const pyRes = await fetch(`${cerebroPyUrl}/api/quiz/generate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getCerebroHeaders(),
         body: JSON.stringify({
           topics,
           difficulty: body.difficulty,
@@ -119,7 +133,7 @@ export async function POST(request: Request) {
 
     const pyChatRes = await fetch(`${cerebroPyUrl}/api/chat`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getCerebroHeaders(),
       body: JSON.stringify({
         query: queryText,
         sessionId: body.sessionId || "default",

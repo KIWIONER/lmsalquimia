@@ -1,4 +1,12 @@
+import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
+
+function safeCompareSecret(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
 
 export async function POST(request: Request) {
   try {
@@ -9,19 +17,28 @@ export async function POST(request: Request) {
         { status: 500 }
       );
     }
-    const authHeader = request.headers.get("x-supabase-webhook-secret") || request.headers.get("authorization")?.replace("Bearer ", "");
+    const authHeader =
+      request.headers.get("x-supabase-webhook-secret") ||
+      request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ||
+      "";
 
-    if (authHeader !== webhookSecret) {
+    if (!authHeader || !safeCompareSecret(authHeader, webhookSecret)) {
       return NextResponse.json({ error: "No autorizado. Secreto de webhook inválido." }, { status: 401 });
     }
 
-    const payload = await request.json();
+    const payload = await request.json().catch(() => null);
+    if (!payload || typeof payload !== "object") {
+      return NextResponse.json({ error: "Payload JSON inválido." }, { status: 400 });
+    }
     console.log("Evento recibido desde Supabase:", payload.type || "database_event", payload.record?.nombre || "");
 
-    // Reenviar al webhook de n8n para procesamiento de PDF y generación de tarjetas
-    const n8nProcesarPdfUrl =
-      process.env.N8N_PROCESAR_PDF_URL ||
-      "https://cerebro.agencialquimia.com/webhook/cerebro-procesar-pdf";
+    const n8nProcesarPdfUrl = process.env.N8N_PROCESAR_PDF_URL?.trim();
+    if (!n8nProcesarPdfUrl) {
+      return NextResponse.json({
+        success: true,
+        message: "Evento de Supabase recibido (integración n8n legacy deshabilitada).",
+      });
+    }
 
     let n8nResponseData = null;
     try {
@@ -33,23 +50,25 @@ export async function POST(request: Request) {
           event: payload,
           document: payload.record || null,
           timestamp: new Date().toISOString()
-        })
+        }),
+        signal: AbortSignal.timeout(10000),
       });
 
       if (n8nRes.ok) {
         n8nResponseData = await n8nRes.json().catch(() => null);
       }
-    } catch (err: any) {
-      console.warn("Aviso: n8n webhook cerebro-procesar-pdf no respondió:", err.message);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "error desconocido";
+      console.warn("Aviso: webhook externo no respondió:", msg);
     }
 
     return NextResponse.json({
       success: true,
-      message: "Evento de Supabase recibido y canalizado a n8n para procesamiento de PDF",
+      message: "Evento de Supabase recibido y canalizado.",
       n8nResponse: n8nResponseData
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Supabase Integration Route Error:", error);
-    return NextResponse.json({ error: "Error procesando webhook de Supabase", details: error.message }, { status: 500 });
+    return NextResponse.json({ error: "Error procesando webhook de Supabase" }, { status: 500 });
   }
 }

@@ -113,7 +113,7 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
                 </form>
                 
                 <div className="px-10 pb-10 space-y-5">
-                    <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2.5 text-left">
+                    <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2 text-left">
                         <div className="flex items-center justify-between">
                             <span className="text-[10px] font-black uppercase tracking-wider text-amber-900">
                                 Modo Demo — Profesor
@@ -123,37 +123,8 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
                             </span>
                         </div>
                         <p className="text-[11px] text-slate-600 leading-relaxed">
-                            Email: <code className="font-mono font-semibold text-slate-800">profesor.demo@alquimia.es</code><br />
-                            Clave: <code className="font-mono font-semibold text-slate-800">DemoProfesor2026!</code>
+                            Si el entorno tiene habilitado el modo demo, introduce las credenciales asignadas en el formulario superior.
                         </p>
-                        <button
-                            type="button"
-                            disabled={loading}
-                            onClick={async () => {
-                                setLoading(true);
-                                setError(null);
-                                try {
-                                    const res = await fetch('/api/admin/auth/login', {
-                                        method: 'POST',
-                                        headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify({
-                                            email: 'profesor.demo@alquimia.es',
-                                            password: 'DemoProfesor2026!',
-                                        }),
-                                    });
-                                    const data = await res.json();
-                                    if (!res.ok) throw new Error(data.error || 'Error en acceso demo');
-                                    if (onLogin) onLogin(data.user);
-                                } catch (err: any) {
-                                    setError(err.message || 'Error al autenticar en modo demo');
-                                } finally {
-                                    setLoading(false);
-                                }
-                            }}
-                            className="w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all disabled:opacity-50"
-                        >
-                            Entrar como Profesor Demo
-                        </button>
                     </div>
                     <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest leading-relaxed text-center">
                         Acceso protegido por API Gateway de Alquimia.<br/>

@@ -1,0 +1,4 @@
+# Falsos positivos de placeholders documentados en .env.example (nunca ignorar secretos reales)
+.env.example:generic-api-key:36
+.env.example:generic-api-key:12
+9168b978dc9578d7c9e2fd85f91bd85cc5f764b2:.env.example:generic-api-key:11

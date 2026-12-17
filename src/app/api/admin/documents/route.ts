@@ -2,8 +2,18 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
 import { toKebabCase, splitIntoBlocks, joinBlocks } from "@/lib/content";
+import { getCerebroHeaders } from "@/lib/cerebroClient";
 // @ts-ignore
 import pdfParse from "pdf-parse/lib/pdf-parse.js";
+
+function getSupabaseAdmin() {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
+  if (!supabaseUrl || !serviceRoleKey) {
+    throw new Error("Configuración de Supabase de servidor incompleta.");
+  }
+  return createClient(supabaseUrl, serviceRoleKey);
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -11,9 +21,7 @@ export async function GET(request: NextRequest) {
     const session = token ? await verifyAdminToken(token) : null;
     if (!session) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://ybqzcxabblyzqhezanaf.supabase.co";
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
-    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
+    const supabaseAdmin = getSupabaseAdmin();
 
     const { data, error } = await supabaseAdmin
       .schema("nutricionista")
@@ -38,9 +46,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { action, name, id, newName, folder, doc_id, pdf_url } = body;
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://ybqzcxabblyzqhezanaf.supabase.co";
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
-    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
+    const supabaseAdmin = getSupabaseAdmin();
 
     if (session.role === "demo_teacher") {
       if (action !== "structure") {
@@ -79,7 +85,7 @@ export async function POST(request: NextRequest) {
       try {
         const pyRes = await fetch(`${cerebroPyUrl}/api/pdf/structure`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getCerebroHeaders(),
           body: JSON.stringify({ pdf_url }),
         });
         if (pyRes.ok) {
@@ -249,7 +255,7 @@ export async function POST(request: NextRequest) {
       try {
         const vecRes = await fetch(`${cerebroPyUrl}/api/vector/index-document`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getCerebroHeaders(),
           body: JSON.stringify({
             documento_id: doc.id,
             asignatura: doc.carpeta || "general",

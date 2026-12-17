@@ -17,9 +17,19 @@ variable "aws_region" {
 }
 
 variable "allowed_origins" {
-  description = "Orígenes CORS permitidos para subida directa S3 vía Presigned URLs"
+  description = "Orígenes CORS permitidos para lectura/subida directa S3 vía Presigned URLs"
   type        = list(string)
-  default     = ["http://localhost:3100", "http://127.0.0.1:3100"]
+  default = [
+    "http://localhost:3100",
+    "http://127.0.0.1:3100",
+    "https://lmsalquimia.vercel.app"
+  ]
+}
+
+variable "lambda_image_tag" {
+  description = "Tag inmutable de la imagen Docker en ECR (p. ej. SHA de commit o versión semántica, nunca :latest)"
+  type        = string
+  default     = "v1.0.0"
 }
 
 variable "lambda_image_uri" {

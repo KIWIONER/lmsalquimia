@@ -29,7 +29,7 @@ function extractAIText(data: any): string {
 }
 import { normalizeCardContent } from '@/lib/codeFormatter';
 import { extractCardSearchAnchor, buildPdfViewerUrl } from '@/lib/pdfSync';
-import { PdfCanvasViewer } from '@/components/pdf/PdfCanvasViewer';
+import { PdfCanvasViewer, resolvePdfViewerUrl } from '@/components/pdf/PdfCanvasViewer';
 import React, { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
@@ -1652,7 +1652,7 @@ const DocumentEditor = () => {
                                     <span>{pdfSyncEnabled ? "Sincronizado: ON" : "Sincronizado: OFF"}</span>
                                 </button>
                                 <a
-                                    href={selectedDoc.url}
+                                    href={resolvePdfViewerUrl(selectedDoc.url)}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="p-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-bold transition-colors"

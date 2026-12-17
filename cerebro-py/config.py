@@ -49,3 +49,20 @@ LANGFUSE_HOST = os.getenv("LANGFUSE_HOST", "https://cloud.langfuse.com")
 
 PORT = int(os.getenv("CEREBRO_PY_PORT", "8155"))
 HOST = os.getenv("CEREBRO_PY_HOST", "127.0.0.1")
+
+# Seguridad M2M, CORS y límites de ingesta PDF
+ALQUIMIA_BACKEND_API_KEY = os.getenv("ALQUIMIA_BACKEND_API_KEY", "").strip()
+ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "ALLOWED_ORIGINS",
+        "http://localhost:3100,http://127.0.0.1:3100",
+    ).split(",")
+    if origin.strip()
+]
+ALLOWED_PDF_DOMAINS = [
+    domain.strip().lower()
+    for domain in os.getenv("ALLOWED_PDF_DOMAINS", "").split(",")
+    if domain.strip()
+]
+MAX_PDF_BYTES = int(os.getenv("MAX_PDF_BYTES", str(25 * 1024 * 1024)))

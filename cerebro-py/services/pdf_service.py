@@ -7,6 +7,7 @@ from typing import List, Dict, Any
 
 from services.pdf_cleaner import clean_unicode_artifacts, is_non_pedagogical_page
 from services.translator import translate_gl_to_es
+from services.url_security import fetch_safe_pdf_bytes
 
 
 def clean_card_title(raw: str, default_title: str) -> str:
@@ -113,13 +114,8 @@ def _strip_repeated_headers_footers(pages_data: List[Dict[str, Any]]) -> List[Di
     return cleaned_pages
 
 
-async def process_pdf_from_url(pdf_url: str) -> List[Dict[str, Any]]:
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        res = await client.get(pdf_url)
-        if res.status_code != 200:
-            raise ValueError(f"No se pudo descargar el PDF de Storage: HTTP {res.status_code}")
-        pdf_bytes = res.content
-
+async def process_pdf_from_url(pdf_url: str, s3_key: str | None = None) -> List[Dict[str, Any]]:
+    pdf_bytes = await fetch_safe_pdf_bytes(pdf_url=pdf_url, s3_key=s3_key)
     return extract_cards_from_pdf_bytes(pdf_bytes)
 
 
