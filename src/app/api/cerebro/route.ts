@@ -15,6 +15,16 @@ export const maxDuration = 30;
 
 export async function POST(request: NextRequest) {
   try {
+    if (process.env.PAUSE_CEREBRO_AI === "true") {
+      return NextResponse.json(
+        { error: "Servicio de IA temporalmente pausado por mantenimiento." },
+        {
+          status: 503,
+          headers: { "Cache-Control": "no-store" },
+        }
+      );
+    }
+
     const adminToken = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
     const adminSession = adminToken ? await verifyAdminToken(adminToken) : null;
 
@@ -57,6 +67,35 @@ export async function POST(request: NextRequest) {
 
     const body = parsed.data;
     const rateKey = actorId;
+
+    if (user?.email?.toLowerCase() === "demo.alumno@alquimia.es") {
+      if (
+        process.env.DISABLE_DEMO_LOGIN === "true" ||
+        process.env.NEXT_PUBLIC_DISABLE_DEMO_LOGIN === "true"
+      ) {
+        return NextResponse.json(
+          { error: "El acceso demo está desactivado temporalmente." },
+          { status: 403, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+      const demoRl = await checkRateLimit(user.id, "demo_daily");
+      if (!demoRl.allowed) {
+        return NextResponse.json(
+          {
+            error: "Has alcanzado la cuota diaria máxima del modo demo.",
+            retryAfterSeconds: demoRl.retryAfterSeconds,
+          },
+          {
+            status: 429,
+            headers: {
+              "Retry-After": String(demoRl.retryAfterSeconds),
+              "Cache-Control": "no-store",
+            },
+          }
+        );
+      }
+    }
+
     const feature = body.action === "generate_quiz" ? "quiz" : "chat";
     const rl = await checkRateLimit(rateKey, feature);
 

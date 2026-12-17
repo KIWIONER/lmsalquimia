@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
 import { getS3BucketName, getS3Client } from "@/lib/aws/clients";
 import { ALLOWED_S3_PREFIXES, PRESIGN_EXPIRES_SECONDS } from "@/lib/aws/jobContracts";
+import { checkRateLimit } from "@/lib/redis/rateLimiter";
 
 export const dynamic = "force-dynamic";
 
@@ -100,6 +101,20 @@ export async function GET(request: NextRequest) {
     }
 
     if (!actor.isAdmin && actor.userId) {
+      const rl = await checkRateLimit(actor.userId, "storage_view");
+      if (!rl.allowed) {
+        return NextResponse.json(
+          {
+            error: "Has superado el límite temporal de descargas. Inténtalo más tarde.",
+            retryAfterSeconds: rl.retryAfterSeconds,
+          },
+          {
+            status: 429,
+            headers: { "Retry-After": String(rl.retryAfterSeconds) },
+          }
+        );
+      }
+
       const allowed = await canStudentAccessKey(actor.userId, key);
       if (!allowed) {
         return NextResponse.json(

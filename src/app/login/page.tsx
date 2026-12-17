@@ -10,10 +10,15 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const router = useRouter();
+  const isDemoDisabled = process.env.NEXT_PUBLIC_DISABLE_DEMO_LOGIN === 'true';
 
   const supabase = createClient();
 
   const signInWithEmail = async (targetEmail: string, targetPassword: string) => {
+    if (isDemoDisabled && targetEmail.toLowerCase() === 'demo.alumno@alquimia.es') {
+      setErrorMsg('El acceso demo está deshabilitado temporalmente.');
+      return;
+    }
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -97,6 +102,7 @@ export default function LoginPage() {
           </button>
         </form>
 
+        {!isDemoDisabled && (
         <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-black uppercase tracking-wider text-emerald-800">
@@ -119,6 +125,7 @@ export default function LoginPage() {
             Entrar como Alumno Demo
           </button>
         </div>
+        )}
 
         <p className="text-[11px] text-center text-slate-400 pt-2 border-t border-slate-100">
           El registro de nuevas cuentas está deshabilitado temporalmente.

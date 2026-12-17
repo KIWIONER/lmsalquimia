@@ -32,6 +32,12 @@ variable "lambda_image_tag" {
   default     = "v1.0.0"
 }
 
+variable "lambda_reserved_concurrency" {
+  description = "Límite máximo de ejecuciones concurrentes reservadas en Lambda (anti Denial of Wallet)"
+  type        = number
+  default     = 5
+}
+
 variable "lambda_image_uri" {
   description = "URI completa de la imagen Docker en ECR para el worker cerebro-py (opcional; por defecto usa :latest del repo ECR creado)"
   type        = string

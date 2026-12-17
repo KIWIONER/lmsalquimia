@@ -1,17 +1,33 @@
 import { createHash } from "node:crypto";
 import { getRedisConfig, redisCommand } from "@/lib/redis/client";
 
-export type RateLimitFeature = "chat" | "quiz" | "admin_login";
+export type RateLimitFeature = "chat" | "quiz" | "admin_login" | "storage_view" | "demo_daily";
 
-const FEATURE_LIMITS: Record<RateLimitFeature, { max: number; windowSec: number }> = {
-  chat: { max: 30, windowSec: 3600 },
-  quiz: { max: 10, windowSec: 3600 },
-  admin_login: { max: 10, windowSec: 900 },
-};
+function getFeatureLimit(feature: RateLimitFeature): { max: number; windowSec: number } {
+  switch (feature) {
+    case "chat":
+      return { max: 30, windowSec: 3600 };
+    case "quiz":
+      return { max: 10, windowSec: 3600 };
+    case "admin_login":
+      return { max: 10, windowSec: 900 };
+    case "storage_view":
+      return { max: 60, windowSec: 3600 };
+    case "demo_daily": {
+      const parsed = Number.parseInt(process.env.DEMO_DAILY_LIMIT || "10", 10);
+      return { max: Number.isFinite(parsed) && parsed > 0 ? parsed : 10, windowSec: 86400 };
+    }
+  }
+}
 
+let warnedMemoryFallbackInProd = false;
 const memoryRateBuckets = new Map<string, { count: number; expiresAt: number }>();
 
 function checkMemoryRateLimit(key: string, max: number, windowSec: number): RateLimitResult {
+  if (process.env.NODE_ENV === "production" && !warnedMemoryFallbackInProd) {
+    warnedMemoryFallbackInProd = true;
+    console.warn("Redis no configurado en producción; usando rate limit en memoria por instancia.");
+  }
   const now = Date.now();
   if (memoryRateBuckets.size > 5000) {
     for (const [k, v] of memoryRateBuckets.entries()) {
@@ -48,7 +64,7 @@ export async function checkRateLimit(
   userId: string,
   feature: RateLimitFeature
 ): Promise<RateLimitResult> {
-  const { max, windowSec } = FEATURE_LIMITS[feature];
+  const { max, windowSec } = getFeatureLimit(feature);
   const bucket = Math.floor(Date.now() / (windowSec * 1000));
   const key = `rl:${feature}:${userId}:${bucket}`;
 

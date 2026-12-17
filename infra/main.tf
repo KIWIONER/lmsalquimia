@@ -138,8 +138,9 @@ resource "aws_lambda_function" "alquimia_worker" {
   package_type  = "Image"
   image_uri     = local.lambda_uri
 
-  timeout     = 120
-  memory_size = 1024
+  timeout                        = 120
+  memory_size                    = 1024
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
 
   environment {
     variables = {
@@ -193,5 +194,42 @@ resource "aws_budgets_budget" "monthly_cost" {
     threshold_type             = "PERCENTAGE"
     notification_type          = "FORECASTED"
     subscriber_email_addresses = [var.budget_alert_email]
+  }
+}
+
+# ==============================================================================
+# 5. Observabilidad y Alertas CloudWatch (DLQ + Errores Lambda)
+# ==============================================================================
+resource "aws_cloudwatch_metric_alarm" "dlq_visible_messages" {
+  alarm_name          = "${local.name_prefix}-dlq-messages-alarm"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = "ApproximateNumberOfMessagesVisible"
+  namespace           = "AWS/SQS"
+  period              = 60
+  statistic           = "Maximum"
+  threshold           = 1
+  alarm_description   = "Alerta cuando entran mensajes en la Dead-Letter Queue de jobs asíncronos"
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    QueueName = aws_sqs_queue.alquimia_jobs_dlq.name
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "lambda_worker_errors" {
+  alarm_name          = "${local.name_prefix}-lambda-errors-alarm"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = "Errors"
+  namespace           = "AWS/Lambda"
+  period              = 60
+  statistic           = "Sum"
+  threshold           = 1
+  alarm_description   = "Alerta cuando ocurren errores de ejecución en el worker Lambda cerebro-py"
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    FunctionName = aws_lambda_function.alquimia_worker.function_name
   }
 }
