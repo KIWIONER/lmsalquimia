@@ -125,6 +125,13 @@ resource "aws_cloudwatch_log_group" "alquimia_worker_logs" {
   retention_in_days = 14
 }
 
+resource "aws_ssm_parameter" "supabase_service_role_key" {
+  name        = "/${local.name_prefix}/supabase-service-role-key"
+  description = "Service Role Key de Supabase para el worker Lambda cerebro-py"
+  type        = "SecureString"
+  value       = var.supabase_service_role_key != "" ? var.supabase_service_role_key : "PLACEHOLDER_SET_IN_SSM"
+}
+
 resource "aws_lambda_function" "alquimia_worker" {
   function_name = local.worker_name
   role          = aws_iam_role.lambda_worker.arn
@@ -136,12 +143,10 @@ resource "aws_lambda_function" "alquimia_worker" {
 
   environment {
     variables = {
-      ENVIRONMENT  = var.environment
-      S3_BUCKET    = aws_s3_bucket.alquimia_assets.bucket
-      SUPABASE_URL = var.supabase_url
-      # NOTA DE SEGURIDAD (Sprint 3): Migrar SUPABASE_SERVICE_ROLE_KEY a AWS Secrets Manager
-      # o SSM Parameter Store (SecureString) y leerla en tiempo de ejecución desde Lambda.
-      SUPABASE_SERVICE_ROLE_KEY = var.supabase_service_role_key
+      ENVIRONMENT                         = var.environment
+      S3_BUCKET                           = aws_s3_bucket.alquimia_assets.bucket
+      SUPABASE_URL                        = var.supabase_url
+      SUPABASE_SERVICE_ROLE_KEY_SSM_PARAM = aws_ssm_parameter.supabase_service_role_key.name
     }
   }
 

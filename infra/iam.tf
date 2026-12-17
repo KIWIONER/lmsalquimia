@@ -70,6 +70,16 @@ resource "aws_iam_role_policy" "lambda_worker_policy" {
         Resource = [
           "${aws_cloudwatch_log_group.alquimia_worker_logs.arn}:*"
         ]
+      },
+      {
+        Sid    = "ReadSupabaseKeyFromSSM"
+        Effect = "Allow"
+        Action = [
+          "ssm:GetParameter"
+        ]
+        Resource = [
+          aws_ssm_parameter.supabase_service_role_key.arn
+        ]
       }
     ]
   })

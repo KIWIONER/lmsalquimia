@@ -1,6 +1,26 @@
+from functools import lru_cache
 import os
 from typing import Any, Dict, Optional, Protocol
 import httpx
+
+
+@lru_cache(maxsize=1)
+def _fetch_ssm_parameter(param_name: str) -> str:
+    import boto3
+
+    ssm = boto3.client("ssm")
+    res = ssm.get_parameter(Name=param_name, WithDecryption=True)
+    return str(res["Parameter"]["Value"])
+
+
+def _resolve_service_role_key() -> str:
+    direct = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_SECRET_KEY") or ""
+    if direct:
+        return direct
+    ssm_param = os.getenv("SUPABASE_SERVICE_ROLE_KEY_SSM_PARAM", "").strip()
+    if ssm_param:
+        return _fetch_ssm_parameter(ssm_param)
+    return ""
 
 
 class JobRepository(Protocol):
@@ -33,12 +53,7 @@ class SupabaseJobRepository:
         service_role_key: Optional[str] = None,
     ) -> None:
         self.supabase_url = (supabase_url or os.getenv("SUPABASE_URL") or "").rstrip("/")
-        self.service_role_key = (
-            service_role_key
-            or os.getenv("SUPABASE_SERVICE_ROLE_KEY")
-            or os.getenv("SUPABASE_SECRET_KEY")
-            or ""
-        )
+        self.service_role_key = service_role_key or _resolve_service_role_key()
         if not self.supabase_url or not self.service_role_key:
             raise ValueError(
                 "SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY/SUPABASE_SECRET_KEY son obligatorios."
