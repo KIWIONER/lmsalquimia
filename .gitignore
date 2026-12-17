@@ -56,3 +56,5 @@ skills-lock.json
 AGENTS.md
 ai_prompt.md
 memory/
+.vercel
+.env*
