@@ -33,9 +33,9 @@ variable "lambda_image_tag" {
 }
 
 variable "lambda_reserved_concurrency" {
-  description = "Límite máximo de ejecuciones concurrentes reservadas en Lambda (anti Denial of Wallet)"
+  description = "Límite máximo de ejecuciones concurrentes reservadas en Lambda (-1 sin reserva, compatible con cuota mínima de cuenta 10; SQS mantiene maximum_concurrency = 5)"
   type        = number
-  default     = 5
+  default     = -1
 }
 
 variable "lambda_image_uri" {
