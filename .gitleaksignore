@@ -2,3 +2,7 @@
 .env.example:generic-api-key:36
 .env.example:generic-api-key:12
 9168b978dc9578d7c9e2fd85f91bd85cc5f764b2:.env.example:generic-api-key:11
+# Fingerprints históricos ya revocados/rotados
+c898405a32d64ea43191c478ae2bf5eb60002de1:.github/workflows/deploy.yml:jwt:29
+2b06180e21f0dfce47b28ca5a8fda7913c4d1822:.github/workflows/deploy.yml:jwt:33
+95e2841ef44ec2689b3b501f08635e022cbea610:scratch/recovery_ud10.cjs:jwt:4
