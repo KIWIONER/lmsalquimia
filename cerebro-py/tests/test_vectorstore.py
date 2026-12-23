@@ -1,6 +1,6 @@
 """
-Tests Unitarios para el Repositorio de Supabase pgvector, Doble Hash y Flow ETL.
-LMS Alquimia - Fase 5: Carga e Indexación con Prefect y pgvector.
+Tests Unitarios para el Repositorio Vectorial (contrato Qdrant), Doble Hash y Flow ETL.
+LMS Alquimia - Carga e Indexación Idempotente en Qdrant.
 """
 
 import pytest
@@ -10,7 +10,7 @@ from services.hash_manager import (
     compute_embed_hash,
     classify_hash_action
 )
-from services.vectorstore_supabase import SupabaseVectorRepository, VectorRecord
+from services.vector_repository import HybridVectorRecord, InMemoryVectorRepository
 from flows.etl_ingest_flow import run_etl_pipeline
 
 
@@ -89,18 +89,18 @@ def test_hash_action_classifier_scenarios():
     assert classify_hash_action(c_hash, e_hash_v1, c_hash, e_hash_v2) == "BACKFILL_VECTOR_ONLY"
 
 
-def test_supabase_vector_repository_operations():
+def test_vector_repository_operations():
     """Valida upsert, consulta de hashes y backfill sin mutar el texto."""
-    repo = SupabaseVectorRepository()
+    repo = InMemoryVectorRepository()
     c_hash = compute_content_hash("Aporte hídrico basal de 2000 ml")
     e_hash = compute_embed_hash(c_hash, model_id="BAAI/bge-m3")
     
-    record = VectorRecord(
+    record = HybridVectorRecord(
         id="chunk_renal_001",
         parent_id=None,
         asignatura="dietoterapia",
         documento_origen="u2.pdf",
-        seccion="Balance Hídrico",
+        unidad="Balance Hídrico",
         pagina_inicio=10,
         pagina_fin=10,
         contenido_markdown="Aporte hídrico basal de 2000 ml",
@@ -112,7 +112,7 @@ def test_supabase_vector_repository_operations():
     
     # Upsert
     assert repo.upsert_chunk(record) is True
-    assert repo.count_records() == 1
+    assert len(repo._store) == 1
     
     # Consulta de hashes
     hashes = repo.get_existing_hashes(["chunk_renal_001", "inexistente"])
@@ -126,16 +126,17 @@ def test_supabase_vector_repository_operations():
     assert repo.backfill_embedding("chunk_renal_001", new_e_hash, new_embedding) is True
     
     # Comprobar que el texto y content_hash siguen intactos tras el backfill
-    retrieved = repo.search_by_id("chunk_renal_001")
+    retrieved = repo._store["chunk_renal_001"]
     assert retrieved.content_hash == c_hash
     assert retrieved.contenido_markdown == "Aporte hídrico basal de 2000 ml"
     assert retrieved.embed_hash == new_e_hash
+    assert retrieved.embedding is not None
     assert retrieved.embedding[0] == 0.99
 
 
 def test_etl_ingest_flow_idempotency(sample_dataset_record: DatasetRecord):
     """Comprueba que una re-ejecución del pipeline haga SKIP al 100% de los chunks."""
-    repo = SupabaseVectorRepository()
+    repo = InMemoryVectorRepository()
     
     # 1. Primera corrida: Carga inicial (UPSERT)
     res_run1 = run_etl_pipeline([sample_dataset_record], repo=repo)

@@ -1,0 +1,427 @@
+"""Decoupled FastAPI/Starlette middleware with fail-open Redis and per-route bulkhead."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import time
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Awaitable, TypeVar
+
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+
+from ais_guard.config import AISGuardConfig
+from ais_guard.detectors import (
+    detect_path_traversal,
+    detect_prompt_injection,
+    normalize_route,
+    resolve_effective_ip,
+    sanitize_trace_id,
+    scrub_payload,
+)
+
+logger = logging.getLogger("ais_guard")
+
+T = TypeVar("T")
+
+
+def is_excluded_path(path: str, excluded_paths: tuple[str, ...]) -> bool:
+    """Return True if request path matches any configured exclusion rule."""
+    normalized = path or "/"
+    for raw_pattern in excluded_paths:
+        pattern = raw_pattern.strip()
+        if not pattern:
+            continue
+        if pattern.endswith("/"):
+            if normalized.startswith(pattern) or normalized == pattern.rstrip("/"):
+                return True
+        elif normalized == pattern or normalized.startswith(f"{pattern}/"):
+            return True
+    return False
+
+
+def _extract_subject(request: Request, effective_ip: str, cookie_names: tuple[str, ...]) -> str:
+    """Derive a stable, non-secret subject identifier (hashed session/auth or IP)."""
+    auth_header = request.headers.get("authorization", "").strip()
+    if auth_header:
+        digest = hashlib.sha256(auth_header.encode("utf-8", errors="ignore")).hexdigest()[:16]
+        return f"auth:{digest}"
+    for cookie_name in cookie_names:
+        val = request.cookies.get(cookie_name)
+        if val:
+            digest = hashlib.sha256(val.encode("utf-8", errors="ignore")).hexdigest()[:16]
+            return f"sid:{digest}"
+    return f"ip:{effective_ip}"
+
+
+class AISGuardMiddleware(BaseHTTPMiddleware):
+    """Drop-in hot-path defense middleware with off/shadow/enforce, fail-open, and bulkhead."""
+
+    def __init__(
+        self,
+        app: Any,
+        config: AISGuardConfig | None = None,
+        redis_client: Any | None = None,
+    ) -> None:
+        super().__init__(app)
+        self.config = config if config is not None else AISGuardConfig.from_env()
+        self._external_redis = redis_client
+        self._lazy_redis: Any | None = None
+
+    def _get_redis(self) -> Any:
+        if self._external_redis is not None:
+            return self._external_redis
+        if self._lazy_redis is None:
+            import redis.asyncio as aioredis
+
+            self._lazy_redis = aioredis.from_url(
+                self.config.redis_url,
+                decode_responses=True,
+                socket_connect_timeout=self.config.redis_timeout_s,
+                socket_timeout=self.config.redis_timeout_s,
+            )
+        return self._lazy_redis
+
+    async def _redis_op(
+        self,
+        request: Request,
+        op_fn: Any,
+        *,
+        op_name: str,
+        default: T,
+    ) -> tuple[T, bool]:
+        """Run a Redis operation with strict timeout and fail-open handling.
+
+        Accepts either an awaitable or a zero-arg callable returning an awaitable,
+        so even synchronous errors (e.g. pipeline() on a broken client) fail open.
+        Returns (result, failed_flag).
+        """
+        try:
+            coro = op_fn() if callable(op_fn) else op_fn
+            result = await asyncio.wait_for(coro, timeout=self.config.redis_timeout_s)
+            return result, False
+        except Exception as exc:
+            logger.warning(
+                "ais_guard Redis failure (app_id=%s op=%s fail_open=%s): %s",
+                self.config.app_id,
+                op_name,
+                self.config.fail_open,
+                exc,
+            )
+            request.state.ais_fail_open_triggered = True
+            return default, True
+
+    async def _publish_event(
+        self,
+        request: Request,
+        redis: Any,
+        *,
+        trace_id: str,
+        vector: str,
+        action: str,
+        would_action: str,
+        effective_ip: str,
+        subject: str,
+        path: str,
+        route: str,
+        status_code: int,
+        untrusted_payload: str = "",
+    ) -> None:
+        event = {
+            "event_id": str(uuid.uuid4()),
+            "app_id": self.config.app_id,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "trace_id": trace_id,
+            "vector": vector,
+            "action": action,
+            "would_action": would_action,
+            "effective_ip": effective_ip or "unknown",
+            "user_id": subject,
+            "path": scrub_payload(path, max_len=256),
+            "route": scrub_payload(route, max_len=256),
+            "status_code": str(status_code),
+            "telemetry_trust": "untrusted_input",
+            "untrusted_payload": scrub_payload(untrusted_payload, max_len=512),
+        }
+        await self._redis_op(
+            request,
+            lambda: redis.xadd(
+                self.config.events_stream_key,
+                event,
+                maxlen=self.config.events_maxlen,
+                approximate=True,
+            ),
+            op_name="xadd_event",
+            default=None,
+        )
+
+    async def _check_sliding_window(
+        self,
+        redis: Any,
+        *,
+        key: str,
+        window_s: int,
+        limit: int,
+    ) -> tuple[bool, int]:
+        now = time.time()
+        cutoff = now - max(1, window_s)
+        member = f"{int(now * 1000)}:{uuid.uuid4().hex}"
+        pipe = redis.pipeline()
+        pipe.zremrangebyscore(key, 0, cutoff)
+        pipe.zadd(key, {member: now})
+        pipe.zcard(key)
+        pipe.expire(key, max(2, window_s + 2))
+        results = await pipe.execute()
+        count = int(results[2])
+        return (count <= limit, count)
+
+    async def _record_404(
+        self,
+        redis: Any,
+        *,
+        key: str,
+        window_s: int,
+    ) -> int:
+        now = time.time()
+        cutoff = now - max(1, window_s)
+        member = f"{int(now * 1000)}:{uuid.uuid4().hex}"
+        pipe = redis.pipeline()
+        pipe.zremrangebyscore(key, 0, cutoff)
+        pipe.zadd(key, {member: now})
+        pipe.zcard(key)
+        pipe.expire(key, max(5, window_s + 5))
+        results = await pipe.execute()
+        return int(results[2])
+
+    def _fail_closed_response(self) -> Response:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Security backend unavailable."},
+            headers={"X-AIS-Action": "fail_closed"},
+        )
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+        cfg = self.config
+        path = request.url.path
+
+        # Fast-path bypass when disabled or path is excluded.
+        if cfg.mode == "off" or is_excluded_path(path, cfg.excluded_paths):
+            request.state.ais_mode = cfg.mode
+            request.state.ais_action = "allow"
+            request.state.would_action = "allow"
+            return await call_next(request)
+
+        trace_id, sanitized = sanitize_trace_id(request.headers.get("x-trace-id"))
+        client_host = request.client.host if request.client else None
+        effective_ip = resolve_effective_ip(
+            client_host=client_host,
+            x_forwarded_for=request.headers.get("x-forwarded-for"),
+            trust_proxy_headers=cfg.trust_proxy_headers,
+        )
+        route = normalize_route(path)
+        subject = _extract_subject(request, effective_ip, cfg.session_cookie_names)
+        is_shadow = cfg.mode == "shadow"
+
+        request.state.trace_id = trace_id
+        request.state.trace_id_sanitized = sanitized
+        request.state.effective_ip = effective_ip
+        request.state.ais_app_id = cfg.app_id
+        request.state.ais_mode = cfg.mode
+        request.state.ais_action = "allow"
+        request.state.would_action = "allow"
+        request.state.ais_fail_open_triggered = False
+        request.state.suspected_prompt_injection = False
+
+        try:
+            redis = self._get_redis()
+        except Exception as exc:
+            logger.warning(
+                "ais_guard Redis init failure (app_id=%s fail_open=%s): %s",
+                cfg.app_id,
+                cfg.fail_open,
+                exc,
+            )
+            request.state.ais_fail_open_triggered = True
+            if cfg.fail_open:
+                return await call_next(request)
+            return self._fail_closed_response()
+        query_params = dict(request.query_params)
+        user_agent = request.headers.get("user-agent")
+        untrusted_sample = json.dumps(
+            {"query": query_params, "user_agent": user_agent},
+            ensure_ascii=False,
+        )
+
+        # 1. Inert prompt-injection tagging (never blocks).
+        if detect_prompt_injection(query_params, user_agent):
+            request.state.suspected_prompt_injection = True
+            _, failed = await self._redis_op(
+                request,
+                self._publish_event(
+                    request,
+                    redis,
+                    trace_id=trace_id,
+                    vector="prompt_injection_suspected",
+                    action="allow",
+                    would_action="tag_only",
+                    effective_ip=effective_ip,
+                    subject=subject,
+                    path=path,
+                    route=route,
+                    status_code=0,
+                    untrusted_payload=untrusted_sample,
+                ),
+                op_name="tag_prompt_injection",
+                default=None,
+            )
+            if failed and not cfg.fail_open:
+                return self._fail_closed_response()
+
+        # 2. Declarative WAF-lite path traversal check on configured query parameters.
+        has_traversal = any(
+            detect_path_traversal(query_params.get(param))
+            for param in cfg.waf_query_params
+        )
+        if has_traversal:
+            would = "waf_block"
+            request.state.would_action = would
+            action = "allow" if is_shadow else would
+            status_for_event = 200 if is_shadow else 403
+            await self._publish_event(
+                request,
+                redis,
+                trace_id=trace_id,
+                vector="path_traversal",
+                action=action,
+                would_action=would,
+                effective_ip=effective_ip,
+                subject=subject,
+                path=path,
+                route=route,
+                status_code=status_for_event,
+                untrusted_payload=untrusted_sample,
+            )
+            if not is_shadow:
+                request.state.ais_action = would
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Blocked by WAF-lite path traversal rule."},
+                    headers={"X-AIS-Action": would},
+                )
+
+        # 3. Bulkhead rate-limit / TTL block scoped to (app_id, route, subject).
+        if cfg.bulkhead_enabled:
+            rl_key = f"ais:bh:{cfg.app_id}:{route}:{subject}"
+            ban_key = f"ais:bh:ban:{cfg.app_id}:{route}:{subject}"
+        else:
+            rl_key = f"ais:rl:{cfg.app_id}:{subject}"
+            ban_key = f"ais:rl:ban:{cfg.app_id}:{subject}"
+
+        is_banned, ban_failed = await self._redis_op(
+            request,
+            lambda: redis.exists(ban_key),
+            op_name="bulkhead_check_ban",
+            default=0,
+        )
+        if ban_failed and not cfg.fail_open:
+            return self._fail_closed_response()
+
+        allowed = True
+        if not ban_failed and not is_banned:
+            (allowed, _), rl_failed = await self._redis_op(
+                request,
+                lambda: self._check_sliding_window(
+                    redis,
+                    key=rl_key,
+                    window_s=cfg.rl_window_s,
+                    limit=cfg.rl_limit,
+                ),
+                op_name="bulkhead_sliding_window",
+                default=(True, 0),
+            )
+            if rl_failed and not cfg.fail_open:
+                return self._fail_closed_response()
+
+        if is_banned or not allowed:
+            would = "bulkhead_throttle" if cfg.bulkhead_enabled else "rate_limit_ttl"
+            request.state.would_action = would
+            if is_shadow:
+                await self._publish_event(
+                    request,
+                    redis,
+                    trace_id=trace_id,
+                    vector="volumetric_burst",
+                    action="allow",
+                    would_action=would,
+                    effective_ip=effective_ip,
+                    subject=subject,
+                    path=path,
+                    route=route,
+                    status_code=200,
+                    untrusted_payload=untrusted_sample,
+                )
+            else:
+                if not allowed and not is_banned:
+                    await self._redis_op(
+                        request,
+                        lambda: redis.set(ban_key, "1", ex=cfg.bulkhead_ttl_s),
+                        op_name="bulkhead_set_ban",
+                        default=None,
+                    )
+                request.state.ais_action = would
+                await self._publish_event(
+                    request,
+                    redis,
+                    trace_id=trace_id,
+                    vector="volumetric_burst",
+                    action=would,
+                    would_action=would,
+                    effective_ip=effective_ip,
+                    subject=subject,
+                    path=path,
+                    route=route,
+                    status_code=429,
+                    untrusted_payload=untrusted_sample,
+                )
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Route bulkhead rate limit exceeded."},
+                    headers={"X-AIS-Action": would},
+                )
+
+        # Forward request to the host FastAPI application.
+        response = await call_next(request)
+
+        # 4. Post-response 3x404 enumeration detection (never mutates response).
+        if response.status_code == 404:
+            enum_key = f"ais:enum404:{cfg.app_id}:{subject}"
+            count, enum_failed = await self._redis_op(
+                request,
+                lambda: self._record_404(redis, key=enum_key, window_s=cfg.enum_window_s),
+                op_name="enum_404_track",
+                default=0,
+            )
+            if not enum_failed and count >= cfg.enum_404_threshold:
+                would = "enumeration_flag"
+                request.state.would_action = would
+                await self._publish_event(
+                    request,
+                    redis,
+                    trace_id=trace_id,
+                    vector="enumeration_404",
+                    action="allow",
+                    would_action=would,
+                    effective_ip=effective_ip,
+                    subject=subject,
+                    path=path,
+                    route=route,
+                    status_code=404,
+                    untrusted_payload=untrusted_sample,
+                )
+
+        return response

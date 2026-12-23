@@ -1,6 +1,6 @@
 """
 Flow Orquestador Principal de Ingesta, Transformación y Carga Idempotente.
-LMS Alquimia - Fase 5: Carga e Indexación con Prefect y pgvector.
+LMS Alquimia - Carga e Indexación Idempotente en Qdrant.
 """
 from typing import List, Dict, Any, Optional
 import logging
@@ -14,7 +14,11 @@ from services.hash_manager import (
     classify_hash_action,
     DEFAULT_EMBEDDING_MODEL_ID
 )
-from services.vectorstore_supabase import SupabaseVectorRepository, VectorRecord
+from services.vector_repository import (
+    HybridVectorRecord,
+    QdrantVectorRepository,
+    VectorRepository,
+)
 
 logger = logging.getLogger("etl_ingest_flow")
 
@@ -48,7 +52,7 @@ def task_generate_qa_pairs(children: List[DatasetRecord]) -> List[Dict[str, Any]
 @task(name="Carga Idempotente con Doble Hash")
 def task_idempotent_load(
     children: List[DatasetRecord],
-    repo: SupabaseVectorRepository,
+    repo: VectorRepository,
     model_id: str = DEFAULT_EMBEDDING_MODEL_ID
 ) -> Dict[str, int]:
     """
@@ -86,18 +90,19 @@ def task_idempotent_load(
             
         elif action == "UPSERT_TEXT_AND_VECTOR":
             simulated_vec = [0.01] * 1024
-            vec_rec = VectorRecord(
+            vec_rec = HybridVectorRecord(
                 id=child.id,
                 parent_id=child.parent_id,
                 asignatura=child.asignatura,
                 documento_origen=child.documento_origen,
-                seccion=child.seccion,
+                unidad=child.seccion,
                 pagina_inicio=child.pagina_inicio,
                 pagina_fin=child.pagina_fin,
                 contenido_markdown=child.contenido_markdown,
                 content_hash=c_hash,
                 embed_hash=e_hash,
                 metadata={
+                    "seccion": child.seccion,
                     "nutrientes": child.metadata.nutrientes,
                     "poblacion": child.metadata.poblacion,
                     "contiene_tablas": child.metadata.contiene_tablas
@@ -113,19 +118,19 @@ def task_idempotent_load(
 @flow(name="LMS Alquimia - ETL Pipeline Ingesta")
 def run_etl_pipeline(
     records: List[DatasetRecord],
-    repo: Optional[SupabaseVectorRepository] = None,
+    repo: Optional[VectorRepository] = None,
     model_id: str = DEFAULT_EMBEDDING_MODEL_ID
 ) -> Dict[str, Any]:
     """
     Punto de entrada orquestado que ejecuta el pipeline ETL completo con idempotencia.
     
     :param records: Registros extraídos en gallego.
-    :param repo: Repositorio Supabase pgvector (se crea uno por defecto si no se pasa).
+    :param repo: Repositorio vectorial Qdrant (se crea uno por defecto si no se pasa).
     :param model_id: Modelo de embeddings utilizado.
     :return: Diccionario con métricas de ejecución y artefactos generados.
     """
     if repo is None:
-        repo = SupabaseVectorRepository()
+        repo = QdrantVectorRepository()
         
     # 1. Normalizar a castellano
     es_records = task_normalize_to_spanish(records)

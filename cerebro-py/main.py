@@ -11,6 +11,7 @@ from services.pdf_service import process_pdf_from_url
 from services.chat_service import stream_rag_tutor
 from services.url_security import fetch_safe_pdf_bytes
 from config import ALQUIMIA_BACKEND_API_KEY, ALLOWED_ORIGINS, HOST, PORT
+from ais_guard import AISGuardMiddleware, load_config
 
 logger = logging.getLogger("cerebro-py")
 
@@ -19,6 +20,8 @@ app = FastAPI(
     description="Microservicio de alto rendimiento para IA, Quizzes y Procesamiento de PDFs",
     version="1.0.0"
 )
+
+app.add_middleware(AISGuardMiddleware, config=load_config())
 
 app.add_middleware(
     CORSMiddleware,

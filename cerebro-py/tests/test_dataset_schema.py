@@ -4,9 +4,12 @@ LMS Alquimia - Hito 1: Formato de Salida e Intercambio.
 """
 import json
 import re
+from pathlib import Path
 import pytest
 from pydantic import ValidationError
 from schemas.dataset import DatasetRecord, ClinicalMetadata
+
+FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "sample_dataset.jsonl"
 
 def parse_markdown_table_columns(markdown_text: str) -> list[int]:
     """
@@ -28,8 +31,7 @@ def parse_markdown_table_columns(markdown_text: str) -> list[int]:
 
 def test_valid_fixture_loading():
     """Verifica que el fixture sintético sample_dataset.jsonl carga al 100% sin errores."""
-    fixture_path = "cerebro-py/tests/fixtures/sample_dataset.jsonl"
-    with open(fixture_path, "r", encoding="utf-8") as f:
+    with open(FIXTURE_PATH, "r", encoding="utf-8") as f:
         lines = [json.loads(line) for line in f if line.strip()]
     assert len(lines) == 3
     records = [DatasetRecord(**data) for data in lines]
@@ -81,8 +83,7 @@ def test_table_squareness_in_fixture():
     Verifica matemáticamente que la tabla del fixture tiene exactamente 
     el mismo número de columnas en la cabecera y en todas las filas de datos.
     """
-    fixture_path = "cerebro-py/tests/fixtures/sample_dataset.jsonl"
-    with open(fixture_path, "r", encoding="utf-8") as f:
+    with open(FIXTURE_PATH, "r", encoding="utf-8") as f:
         lines = [json.loads(line) for line in f if line.strip()]
     table_record = next(r for r in lines if r["tipo_contenido"] == "tabla")
     counts = parse_markdown_table_columns(table_record["contenido_markdown"])

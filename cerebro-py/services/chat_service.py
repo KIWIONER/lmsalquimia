@@ -57,7 +57,7 @@ async def stream_rag_tutor(
     router: Optional[LLMRouter] = None,
 ) -> AsyncGenerator[str, None]:
     """
-    Pipeline RAG del Profesor Alquimia (sin dependencia legacy de n8n):
+    Pipeline RAG del Profesor Alquimia:
     Guardrail entrada -> Retrieval Híbrido -> LLM Router (con Fallback) -> Guardrail numérico -> SSE.
     """
     if detect_prompt_injection(query):
