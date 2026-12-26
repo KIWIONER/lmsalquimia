@@ -14,11 +14,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 
-export const dynamic = 'force-dynamic';
-
 export default function HomePage() {
-  const allowDemoStudent = process.env.ALLOW_DEMO_STUDENT === 'true';
-
   return (
     <div className="min-h-screen bg-[#f6fbf9] text-slate-900 flex flex-col">
       {/* Sticky Public Header */}
@@ -42,14 +38,6 @@ export default function HomePage() {
             <a href="#como-funciona" className="hover:text-emerald-700 transition-colors">
               Cómo funciona
             </a>
-            {allowDemoStudent && (
-              <Link
-                href="/login/alumno"
-                className="text-slate-500 hover:text-emerald-700 transition-colors text-xs font-semibold"
-              >
-                Demo Alumno
-              </Link>
-            )}
           </nav>
 
           <div className="flex items-center gap-2.5">
@@ -100,36 +88,22 @@ export default function HomePage() {
                 de publicar.
               </p>
 
-              <div className="space-y-3 pt-2">
-                <div className="flex flex-wrap items-center gap-3">
-                  <Link
-                    href="/login/alumno"
-                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-lg shadow-emerald-600/25 transition-all"
-                  >
-                    <GraduationCap className="w-4 h-4" />
-                    Entrar como Alumno
-                    <ArrowRight className="w-4 h-4" />
-                  </Link>
-                  <Link
-                    href="/login/profesor"
-                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm shadow-lg shadow-slate-900/15 transition-all"
-                  >
-                    <ShieldCheck className="w-4 h-4" />
-                    Entrar como Profesor
-                  </Link>
-                </div>
-
-                {allowDemoStudent && (
-                  <p className="text-xs text-slate-500 pl-1">
-                    ¿Solo quieres explorar?{' '}
-                    <Link
-                      href="/login/alumno"
-                      className="font-semibold text-emerald-700 hover:underline"
-                    >
-                      Probar Demo Alumno
-                    </Link>
-                  </p>
-                )}
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                <Link
+                  href="/login/alumno"
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-lg shadow-emerald-600/25 transition-all"
+                >
+                  <GraduationCap className="w-4 h-4" />
+                  Entrar como Alumno
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+                <Link
+                  href="/login/profesor"
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm shadow-lg shadow-slate-900/15 transition-all"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  Entrar como Profesor
+                </Link>
               </div>
 
               {/* Clinical Trust Metrics */}
@@ -332,23 +306,13 @@ export default function HomePage() {
                 </ul>
               </div>
 
-              <div className="space-y-2">
-                <Link
-                  href="/login/alumno"
-                  className="w-full py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm text-center shadow-md shadow-emerald-600/20 transition-all flex items-center justify-center gap-2"
-                >
-                  Ir a Acceso Alumno
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-                {allowDemoStudent && (
-                  <p className="text-[11px] text-center text-slate-500">
-                    Incluye opción de{' '}
-                    <Link href="/login/alumno" className="font-semibold text-emerald-700 hover:underline">
-                      Probar Demo Alumno
-                    </Link>
-                  </p>
-                )}
-              </div>
+              <Link
+                href="/login/alumno"
+                className="w-full py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm text-center shadow-md shadow-emerald-600/20 transition-all flex items-center justify-center gap-2"
+              >
+                Ir a Acceso Alumno
+                <ArrowRight className="w-4 h-4" />
+              </Link>
             </div>
 
             {/* Teacher Portal */}
