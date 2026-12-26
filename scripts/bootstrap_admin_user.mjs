@@ -11,7 +11,7 @@
  * Variables de entorno requeridas (sin valores hardcodeados ni impresión en logs):
  *   - SUPABASE_URL o NEXT_PUBLIC_SUPABASE_URL
  *   - SUPABASE_SERVICE_ROLE_KEY (o SUPABASE_SECRET_KEY)
- *   - BOOTSTRAP_ADMIN_EMAIL (por defecto: director@agencialquimia.com)
+ *   - BOOTSTRAP_ADMIN_EMAIL (por defecto: director@lmsalquimia.com)
  *   - BOOTSTRAP_ADMIN_PASSWORD (obligatoria para alta nueva sin --recovery-link)
  */
 import crypto from "node:crypto";
@@ -64,7 +64,7 @@ async function run() {
   const wantRecoveryLink = args.has("--recovery-link");
   const mode = isApply ? "apply" : "dry-run";
 
-  const targetEmail = (process.env.BOOTSTRAP_ADMIN_EMAIL || "director@agencialquimia.com")
+  const targetEmail = (process.env.BOOTSTRAP_ADMIN_EMAIL || "director@lmsalquimia.com")
     .trim()
     .toLowerCase();
   const displayName = (process.env.BOOTSTRAP_ADMIN_NAME || "Director Alquimia").trim();

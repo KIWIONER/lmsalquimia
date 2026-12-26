@@ -60,7 +60,7 @@ LANGUAGE plpgsql
 SET search_path = ''
 AS $$
 DECLARE
-    effective_role TEXT := COALESCE(current_setting('role', true), current_user);
+    effective_role TEXT := COALESCE(NULLIF(current_setting('role', true), 'none'), current_user);
 BEGIN
     IF NEW.role IS DISTINCT FROM OLD.role THEN
         IF COALESCE(auth.role(), '') IN ('authenticated', 'anon')
