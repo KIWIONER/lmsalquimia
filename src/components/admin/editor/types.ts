@@ -34,6 +34,35 @@ export interface PromptModalState {
   onCancel?: () => void;
 }
 
+export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+export type NavLevel = 'asignaturas' | 'unidades' | 'temas';
+export type ResizingMode = 'nav' | 'pdf' | null;
+export type AdminRole = 'admin' | 'demo_teacher';
+
+export interface ActiveJob {
+  jobId: string;
+  status: string;
+  label: string;
+}
+
+export type AdminApiEndpoint = '/api/admin/tarjetas' | '/api/admin/documents';
+
+export interface AdminApiResponse {
+  error?: string;
+  qdrantIndexed?: boolean;
+  indexedCount?: number;
+  total?: number;
+  cards?: AdminCard[];
+  documents?: AdminDocument[];
+  document?: AdminDocument;
+  s3Key?: string;
+}
+
+export type PostAdminApiFn = (
+  endpoint: AdminApiEndpoint,
+  payload: Record<string, unknown>
+) => Promise<AdminApiResponse>;
+
 export function extractAIText(data: unknown): string {
   if (!data) return '';
   if (typeof data === 'string') return data;
