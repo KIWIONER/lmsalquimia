@@ -52,17 +52,23 @@ CREATE TRIGGER on_auth_user_created
     FOR EACH ROW
     EXECUTE FUNCTION public.handle_new_user();
 
--- 2. Trigger de defensa en profundidad: impide cambiar `role` fuera de service_role
+-- 2. Trigger de defensa en profundidad: impide cambiar `role` desde authenticated/anon
+--    (solo service_role o roles internos de mantenimiento en SQL Editor: postgres, supabase_admin)
 CREATE OR REPLACE FUNCTION public.prevent_profile_role_escalation()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SET search_path = ''
 AS $$
+DECLARE
+    effective_role TEXT := COALESCE(current_setting('role', true), current_user);
 BEGIN
     IF NEW.role IS DISTINCT FROM OLD.role THEN
-        IF COALESCE(auth.role(), '') <> 'service_role'
-           AND COALESCE(current_setting('role', true), '') <> 'service_role' THEN
-            RAISE EXCEPTION 'No está permitido modificar el rol del perfil fuera de service_role.'
+        IF COALESCE(auth.role(), '') IN ('authenticated', 'anon')
+           OR (
+               COALESCE(auth.role(), '') <> 'service_role'
+               AND effective_role NOT IN ('service_role', 'postgres', 'supabase_admin')
+           ) THEN
+            RAISE EXCEPTION 'No está permitido modificar el rol del perfil desde este rol.'
                 USING ERRCODE = '42501';
         END IF;
     END IF;
