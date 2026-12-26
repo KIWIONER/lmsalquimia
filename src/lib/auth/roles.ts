@@ -1,8 +1,7 @@
-export type AppRole = 'student' | 'demo_student' | 'teacher' | 'admin';
+export type AppRole = 'student' | 'teacher' | 'admin';
 
 export const VALID_APP_ROLES: ReadonlySet<AppRole> = new Set<AppRole>([
   'student',
-  'demo_student',
   'teacher',
   'admin',
 ]);
