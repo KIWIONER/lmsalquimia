@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getAuthenticatedSession, isDemoStudentEnabled } from "@/lib/auth/sessionAuth";
+import { getAuthenticatedSession } from "@/lib/auth/sessionAuth";
 import { parseCerebroRequest } from "@/lib/schemas/cerebro";
 import { getCerebroHeaders } from "@/lib/shared/cerebroClient";
 import { createRequestLogger } from "@/lib/shared/logger";
@@ -61,31 +61,6 @@ export async function POST(request: NextRequest) {
 
     const body = parsed.data;
     const rateKey = actorId;
-
-    if (session.role === "demo_student") {
-      if (!isDemoStudentEnabled()) {
-        return NextResponse.json(
-          { error: "El acceso Demo Alumno está desactivado temporalmente." },
-          { status: 403, headers: { "Cache-Control": "no-store" } }
-        );
-      }
-      const demoRl = await checkRateLimit(session.userId, "demo_daily");
-      if (!demoRl.allowed) {
-        return NextResponse.json(
-          {
-            error: "Has alcanzado la cuota diaria máxima del modo demo.",
-            retryAfterSeconds: demoRl.retryAfterSeconds,
-          },
-          {
-            status: 429,
-            headers: {
-              "Retry-After": String(demoRl.retryAfterSeconds),
-              "Cache-Control": "no-store",
-            },
-          }
-        );
-      }
-    }
 
     const feature = body.action === "generate_quiz" ? "quiz" : "chat";
     const rl = await checkRateLimit(rateKey, feature);
