@@ -1,40 +1,49 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import {
+  ADMIN_ONLY_ROLES,
+  ADMIN_PANEL_ROLES,
+  extractRoleFromSupabaseUser,
+  isUserApproved,
+  type AppRole,
+} from '@/lib/auth/roles';
 
-export type AppRole = 'student' | 'demo_student' | 'demo_teacher' | 'admin';
-
-const VALID_APP_ROLES = new Set<AppRole>([
-  'student',
-  'demo_student',
-  'demo_teacher',
-  'admin',
-]);
-
-export const ADMIN_PANEL_ROLES: readonly AppRole[] = ['admin', 'demo_teacher'];
+export {
+  ADMIN_ONLY_ROLES,
+  ADMIN_PANEL_ROLES,
+  extractRoleFromSupabaseUser,
+  isUserApproved,
+  type AppRole,
+};
 
 export interface AuthenticatedSession {
   userId: string;
   email: string;
   role: AppRole;
+  approved: boolean;
+}
+
+export function isDemoStudentEnabled(): boolean {
+  return process.env.ALLOW_DEMO_STUDENT === 'true';
 }
 
 /**
- * Extrae el rol autoritativo exclusivamente de app_metadata (mutable solo por service_role).
- * Nunca lee user_metadata ni propiedades enviadas por el cliente.
+ * Política central fail-closed:
+ * - Roles inválidos o retirados: siempre denegados.
+ * - admin: permitido sin requerir flag approved adicional.
+ * - demo_student: solo permitido cuando ALLOW_DEMO_STUDENT === 'true'.
+ * - student y teacher: requieren app_metadata.approved === true.
  */
-export function extractRoleFromSupabaseUser(user: {
-  app_metadata?: Record<string, unknown> | null;
-}): AppRole {
-  const rawRole = user.app_metadata?.role;
-  if (typeof rawRole === 'string' && VALID_APP_ROLES.has(rawRole as AppRole)) {
-    return rawRole as AppRole;
-  }
-  return 'student';
+export function isRoleAllowedAccess(role: AppRole | null, approved: boolean): boolean {
+  if (!role) return false;
+  if (role === 'admin') return true;
+  if (role === 'demo_student') return isDemoStudentEnabled();
+  return approved === true;
 }
 
 /**
  * Resuelve la sesión autenticada exclusivamente mediante Supabase Auth.
- * Ignora cualquier cookie legacy manipulada.
+ * Aplica de forma fail-closed las reglas de rol y aprobación manual.
  */
 export async function getAuthenticatedSession(
   _request?: NextRequest
@@ -47,10 +56,18 @@ export async function getAuthenticatedSession(
 
     if (!user) return null;
 
+    const role = extractRoleFromSupabaseUser(user);
+    const approved = isUserApproved(user);
+
+    if (!role || !isRoleAllowedAccess(role, approved)) {
+      return null;
+    }
+
     return {
       userId: user.id,
       email: (user.email || '').trim().toLowerCase(),
-      role: extractRoleFromSupabaseUser(user),
+      role,
+      approved,
     };
   } catch {
     return null;
@@ -62,7 +79,7 @@ export type RoleCheckResult =
   | { ok: false; response: NextResponse };
 
 /**
- * Valida sesión y rol en profundidad para Route Handlers server-side.
+ * Valida sesión, aprobación y rol en profundidad para Route Handlers server-side.
  */
 export async function requireRole(
   request: NextRequest,

@@ -3,7 +3,23 @@ import { getRedisConfig, redisCommand } from "@/lib/redis/client";
 import { createRequestLogger } from "@/lib/shared/logger";
 import { getErrorMessage } from "@/lib/shared/errors";
 
-export type RateLimitFeature = "chat" | "quiz" | "admin_login" | "storage_view" | "demo_daily";
+export type RateLimitFeature =
+  | "chat"
+  | "quiz"
+  | "admin_login"
+  | "storage_view"
+  | "demo_daily"
+  | "demo_student_login"
+  | "access_request";
+
+export function getClientIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return request.headers.get("x-real-ip")?.trim() || "unknown";
+}
 
 function getFeatureLimit(feature: RateLimitFeature): { max: number; windowSec: number } {
   switch (feature) {
@@ -15,6 +31,10 @@ function getFeatureLimit(feature: RateLimitFeature): { max: number; windowSec: n
       return { max: 10, windowSec: 900 };
     case "storage_view":
       return { max: 60, windowSec: 3600 };
+    case "demo_student_login":
+      return { max: 10, windowSec: 900 };
+    case "access_request":
+      return { max: 5, windowSec: 3600 };
     case "demo_daily": {
       const parsed = Number.parseInt(process.env.DEMO_DAILY_LIMIT || "10", 10);
       return { max: Number.isFinite(parsed) && parsed > 0 ? parsed : 10, windowSec: 86400 };
