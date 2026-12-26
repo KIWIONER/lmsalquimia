@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
-import { supabase } from '../../../lib/supabase';
-import { splitIntoBlocks } from '../../../lib/content';
+import { supabase } from '@/lib/shared/supabase';
+import { splitIntoBlocks } from '@/lib/domain/content';
 
 export interface LessonBlock {
     id: string | number;

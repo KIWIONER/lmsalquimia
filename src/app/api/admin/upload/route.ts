@@ -4,8 +4,8 @@ import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { createClient } from "@supabase/supabase-js";
 import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
 import { getS3BucketName, getS3Client } from "@/lib/aws/clients";
-import { hasPdfMagicBytes, validatePdfUploadMetadata } from "@/lib/pdfUploadValidation";
-import { toKebabCase } from "@/lib/content";
+import { hasPdfMagicBytes, validatePdfUploadMetadata } from "@/lib/security/pdfUploadValidation";
+import { toKebabCase } from "@/lib/domain/content";
 
 export async function POST(request: NextRequest) {
   try {

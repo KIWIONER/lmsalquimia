@@ -27,16 +27,16 @@ function extractAIText(data: any): string {
     }
     return "";
 }
-import { normalizeCardContent } from '@/lib/codeFormatter';
-import { extractCardSearchAnchor, buildPdfViewerUrl } from '@/lib/pdfSync';
+import { normalizeCardContent } from '@/lib/domain/codeFormatter';
+import { extractCardSearchAnchor, buildPdfViewerUrl } from '@/lib/domain/pdfSync';
 import { PdfCanvasViewer, resolvePdfViewerUrl } from '@/components/pdf/PdfCanvasViewer';
 import React, { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react';
 import { createPortal } from 'react-dom';
-import { supabase } from '../../lib/supabase';
+import { supabase } from '@/lib/shared/supabase';
 import RichCardEditor from './RichCardEditor';
-import { toKebabCase, splitIntoBlocks, joinBlocks, isIndexTitle } from '../../lib/content';
+import { toKebabCase, splitIntoBlocks, joinBlocks, isIndexTitle } from '@/lib/domain/content';
 import ReactMarkdown from 'react-markdown';
-import { defaultRemarkPlugins, defaultRehypePlugins } from '@/lib/markdownPlugins';
+import { defaultRemarkPlugins, defaultRehypePlugins } from '@/lib/domain/markdownPlugins';
 import AdminProtectedRoute from './AdminProtectedRoute';
 
 // Dnd Kit Imports

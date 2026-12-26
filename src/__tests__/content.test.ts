@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isIndexLine, isIndexTitle, isSectionHeader } from "@/lib/content";
+import { isIndexLine, isIndexTitle, isSectionHeader } from "@/lib/domain/content";
 
 describe("content.ts — Detección de títulos e índices", () => {
   it("reconoce encabezados de índice multilingües", () => {

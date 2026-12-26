@@ -1,6 +1,6 @@
 import React from 'react';
 import QuizEngine from '@/components/quiz/QuizEngine';
-import { getLibraryStructure } from '@/lib/books';
+import { getLibraryStructure } from '@/lib/domain/books';
 
 export default async function EvaluacionPage() {
   const modules = await getLibraryStructure();

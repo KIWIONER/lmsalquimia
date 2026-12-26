@@ -1,7 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { BookOpen, GraduationCap, Clock, Award } from 'lucide-react';
-import { getLibraryStructure } from '@/lib/books';
+import { getLibraryStructure } from '@/lib/domain/books';
 import AIStudyButton from '@/components/AIStudyButton';
 
 export default async function DashboardPage() {

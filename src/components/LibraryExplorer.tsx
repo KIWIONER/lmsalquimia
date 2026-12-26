@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import { Module } from '../lib/books';
+import { Module } from '@/lib/domain/books';
 
 const colors = [
   'bg-medical-green-500',

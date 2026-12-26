@@ -1,11 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
-import { toKebabCase, splitIntoBlocks, joinBlocks } from "@/lib/content";
-import { getCerebroHeaders } from "@/lib/cerebroClient";
-import { fetchSafePdfBuffer } from "@/lib/safePdfFetch";
-// @ts-ignore
-import pdfParse from "pdf-parse/lib/pdf-parse.js";
+import { toKebabCase } from "@/lib/domain/content";
+import { getCerebroHeaders } from "@/lib/shared/cerebroClient";
 
 function getSupabaseAdmin() {
   const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -82,41 +79,49 @@ export async function POST(request: NextRequest) {
       let blocks: any[] = [];
       let joinedContent = "";
 
-      // Intentar primero con el microservicio Python PyMuPDF
+      // Delegar el parseo de PDF al microservicio Python PyMuPDF (cerebro-py)
       try {
         const pyRes = await fetch(`${cerebroPyUrl}/api/pdf/structure`, {
           method: "POST",
           headers: getCerebroHeaders(),
           body: JSON.stringify({ pdf_url }),
         });
-        if (pyRes.ok) {
-          const pyData = await pyRes.json();
-          if (pyData && Array.isArray(pyData.cards) && pyData.cards.length > 0) {
-            blocks = pyData.cards.map((c: any, idx: number) => ({
-              id: idx + 1,
-              title: c.titulo,
-              content: c.contenido,
-              orden: c.orden ?? idx,
-              pagina: c.pagina ?? 1
-            }));
-            joinedContent = blocks.map(b => `## ${b.title}\n${b.content}`).join("\n\n");
-          }
+        if (!pyRes.ok) {
+          const errText = await pyRes.text().catch(() => "");
+          return NextResponse.json(
+            {
+              error: "cerebro-py no pudo estructurar el PDF.",
+              details: errText || `HTTP ${pyRes.status}`,
+            },
+            { status: 502 }
+          );
+        }
+        const pyData = await pyRes.json();
+        if (pyData && Array.isArray(pyData.cards) && pyData.cards.length > 0) {
+          blocks = pyData.cards.map((c: any, idx: number) => ({
+            id: idx + 1,
+            title: c.titulo,
+            content: c.contenido,
+            orden: c.orden ?? idx,
+            pagina: c.pagina ?? 1
+          }));
+          joinedContent = blocks.map(b => `## ${b.title}\n${b.content}`).join("\n\n");
         }
       } catch (pyErr: any) {
-        console.warn("Aviso: cerebro-py fallo en parseo de PDF, recurriendo a pdf-parse de Node:", pyErr.message);
+        return NextResponse.json(
+          {
+            error: "El servicio cerebro-py no está disponible para estructurar el PDF.",
+            details: pyErr?.message || "Error de conexión",
+          },
+          { status: 503 }
+        );
       }
 
-      // Fallback a pdf-parse en Node si Python no estuvo disponible
       if (blocks.length === 0) {
-        const buffer = await fetchSafePdfBuffer(pdf_url);
-        const pdfData = await pdfParse(buffer);
-        const text = pdfData.text || "";
-        if (!text.trim()) {
-          return NextResponse.json({ error: "El PDF no contiene texto extraíble" }, { status: 400 });
-        }
-        const parsedBlocks = splitIntoBlocks(text);
-        blocks = parsedBlocks.map((b, idx) => ({ ...b, orden: idx, pagina: 1 }));
-        joinedContent = joinBlocks(parsedBlocks);
+        return NextResponse.json(
+          { error: "El PDF no contiene texto estructurable." },
+          { status: 400 }
+        );
       }
 
       await supabaseAdmin

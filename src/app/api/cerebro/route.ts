@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
 import { parseCerebroRequest } from "@/lib/schemas/cerebro";
-import { getCerebroHeaders } from "@/lib/cerebroClient";
+import { getCerebroHeaders } from "@/lib/shared/cerebroClient";
 import {
   buildKnowledgeCacheKey,
   checkRateLimit,
@@ -160,7 +160,7 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // 2. Chat del Tutor IA (sin fallback legacy a n8n)
+    // 2. Chat del Tutor IA
     const queryText = body.query ?? body.chatInput ?? "";
     const isBaseQuery = !body.sessionId || body.sessionId === "default";
     const chatCacheKey = isBaseQuery

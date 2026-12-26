@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { supabase } from '../shared/supabase';
 
 export const trackEvent = async (eventName: string, details: Record<string, any> = {}): Promise<void> => {
     try {

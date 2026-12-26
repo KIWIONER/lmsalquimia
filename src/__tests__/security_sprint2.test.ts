@@ -3,10 +3,10 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { sanitizeCallbackNextPath } from "@/lib/auth/redirect";
-import { hasPdfMagicBytes, validatePdfUploadMetadata } from "@/lib/pdfUploadValidation";
+import { hasPdfMagicBytes, validatePdfUploadMetadata } from "@/lib/security/pdfUploadValidation";
 import { MAX_PDF_BYTES } from "@/lib/aws/jobContracts";
 import { signAdminToken } from "@/lib/auth/adminAuth";
-import { defaultRemarkPlugins, defaultRehypePlugins } from "@/lib/markdownPlugins";
+import { defaultRemarkPlugins, defaultRehypePlugins } from "@/lib/domain/markdownPlugins";
 
 function collectHastNodes(node: any, out: any[] = []): any[] {
   if (!node || typeof node !== "object") return out;

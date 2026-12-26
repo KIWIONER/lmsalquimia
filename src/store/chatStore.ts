@@ -272,32 +272,11 @@ PREGUNTA: ${text}`;
         ...context,
       };
 
-      const webhookUrl = process.env.NEXT_PUBLIC_N8N_CEREBRO_URL?.trim();
-
-      let response: Response;
-
-      try {
-        response = await fetch('/api/cerebro', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-
-        if ((response.status === 405 || response.status === 404) && webhookUrl) {
-          response = await fetch(webhookUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-          });
-        }
-      } catch (localApiError) {
-        if (!webhookUrl) throw localApiError;
-        response = await fetch(webhookUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-      }
+      const response = await fetch('/api/cerebro', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
 
       if (!response.ok) throw new Error('Cerebro no responde');
 

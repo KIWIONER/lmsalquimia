@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { supabase } from '../shared/supabase';
 
 export interface Unit {
     id?: string;

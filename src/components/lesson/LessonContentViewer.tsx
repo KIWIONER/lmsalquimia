@@ -8,8 +8,8 @@ import { useTextHighlighter } from "./hooks/useTextHighlighter";
 import { LessonTocSidebar } from "./components/LessonTocSidebar";
 import { LessonCard } from "./components/LessonCard";
 import { PdfSyncViewerModal } from "../pdf/PdfSyncViewerModal";
-import { supabase } from "../../lib/supabase";
-import { trackEvent } from "../../lib/tracking";
+import { supabase } from "@/lib/shared/supabase";
+import { trackEvent } from "@/lib/domain/tracking";
 import { 
     CheckCircle, 
     PanelLeftClose, 

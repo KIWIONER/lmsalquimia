@@ -2,8 +2,8 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import LessonContentViewer from '@/components/lesson/LessonContentViewer';
 import AIStudyButton from '@/components/AIStudyButton';
-import { getLibraryStructure } from '@/lib/books';
-import { supabase } from '@/lib/supabase';
+import { getLibraryStructure } from '@/lib/domain/books';
+import { supabase } from '@/lib/shared/supabase';
 
 export const dynamic = 'force-dynamic';
 

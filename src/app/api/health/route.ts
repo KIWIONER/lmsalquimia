@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createRequestLogger } from "@/lib/logger";
+import { createRequestLogger } from "@/lib/shared/logger";
 import { getRedisConfig, redisCommand } from "@/lib/redis/client";
 
 export const dynamic = "force-dynamic";

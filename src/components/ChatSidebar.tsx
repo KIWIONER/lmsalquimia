@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { supabase } from '../lib/supabase';
+import { supabase } from '@/lib/shared/supabase';
 import { useChatStore } from '../store/chatStore';
 import ReactMarkdown from 'react-markdown';
-import { defaultRemarkPlugins, defaultRehypePlugins } from '@/lib/markdownPlugins';
+import { defaultRemarkPlugins, defaultRehypePlugins } from '@/lib/domain/markdownPlugins';
 import { X, CheckCircle, XCircle } from 'lucide-react';
 
 interface ChatSidebarProps {

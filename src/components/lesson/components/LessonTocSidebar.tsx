@@ -2,7 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { LessonBlock } from "../hooks/useLessonCards";
 import { CheckCircle, Sparkles, X, ArrowLeft, Library, Code2 } from "lucide-react";
-import { isProgrammingCard } from "@/lib/codeFormatter";
+import { isProgrammingCard } from "@/lib/domain/codeFormatter";
 
 interface LessonTocSidebarProps {
     blocks: LessonBlock[];

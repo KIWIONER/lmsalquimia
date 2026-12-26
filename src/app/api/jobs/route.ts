@@ -8,7 +8,7 @@ import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
 import { createClient } from "@/lib/supabase/server";
 import { getS3BucketName, getS3Client, getSQSClient, getSQSQueueUrl } from "@/lib/aws/clients";
 import { AsyncJobEnqueueSchema } from "@/lib/aws/jobContracts";
-import { getCerebroHeaders } from "@/lib/cerebroClient";
+import { getCerebroHeaders } from "@/lib/shared/cerebroClient";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;

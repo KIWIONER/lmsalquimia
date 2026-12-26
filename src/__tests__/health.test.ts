@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { formatStructuredLog, createRequestLogger } from "@/lib/logger";
+import { formatStructuredLog, createRequestLogger } from "@/lib/shared/logger";
 import { GET as healthGet } from "../app/api/health/route";
 
 describe("Logger JSON y /api/health", () => {

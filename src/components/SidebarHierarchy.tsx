@@ -3,8 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { getLibraryStructure, Module } from '../lib/books';
-import { supabase } from '../lib/supabase';
+import { getLibraryStructure, Module } from '@/lib/domain/books';
+import { supabase } from '@/lib/shared/supabase';
 
 export default function SidebarHierarchy() {
   const pathname = usePathname();

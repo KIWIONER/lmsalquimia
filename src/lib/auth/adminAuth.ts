@@ -28,7 +28,7 @@ export interface AdminSessionPayload {
 }
 
 /**
- * Firma un JWT para la sesión administrativa o demo docente con validez de 7 días.
+ * Firma un JWT para la sesión administrativa o demo docente con validez de 8 horas.
  */
 export async function signAdminToken(email: string, role: AdminRole = 'admin'): Promise<string> {
   const secret = getJwtSecret();

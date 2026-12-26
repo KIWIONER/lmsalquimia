@@ -1,7 +1,7 @@
 import React from 'react';
 import LibraryExplorer from '@/components/LibraryExplorer';
 import AIStudyButton from '@/components/AIStudyButton';
-import { getLibraryStructure } from '@/lib/books';
+import { getLibraryStructure } from '@/lib/domain/books';
 
 export default async function BibliotecaPage() {
   const modules = await getLibraryStructure();

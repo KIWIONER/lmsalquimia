@@ -2,8 +2,8 @@ import React from "react";
 import ReactMarkdown from "react-markdown";
 import { LessonBlock } from "../hooks/useLessonCards";
 import { CodeBlock } from "./CodeBlock";
-import { defaultRemarkPlugins, defaultRehypePlugins } from "@/lib/markdownPlugins";
-import { normalizeCardContent } from "@/lib/codeFormatter";
+import { defaultRemarkPlugins, defaultRehypePlugins } from "@/lib/domain/markdownPlugins";
+import { normalizeCardContent } from "@/lib/domain/codeFormatter";
 import { Brain, CheckCircle, Highlighter, FileText } from "lucide-react";
 
 interface LessonCardProps {
