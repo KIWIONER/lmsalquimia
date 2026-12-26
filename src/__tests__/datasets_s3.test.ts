@@ -115,7 +115,7 @@ describe("GET /api/admin/datasets (S3 backend)", () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
-  it("rechaza con 401 sin sesión y con 403 a demo_teacher", async () => {
+  it("rechaza con 401 sin sesión y con 403 a teacher aprobado", async () => {
     mockGetUser.mockResolvedValueOnce({ data: { user: null }, error: null });
     const res401 = await GET(makeRequest("?unit=UD1"));
     expect(res401.status).toBe(401);
@@ -123,9 +123,9 @@ describe("GET /api/admin/datasets (S3 backend)", () => {
     mockGetUser.mockResolvedValueOnce({
       data: {
         user: {
-          id: "u-demo",
-          email: "demo@alquimia.es",
-          app_metadata: { role: "demo_teacher" },
+          id: "u-teacher",
+          email: "prof@alquimia.es",
+          app_metadata: { role: "teacher", approved: true },
         },
       },
       error: null,

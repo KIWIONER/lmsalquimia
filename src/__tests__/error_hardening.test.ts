@@ -68,7 +68,13 @@ describe("Error Hardening (No Internal Error Leakage)", () => {
 
   it("1. /api/cerebro returns opaque 503 with correlation_id and no details", async () => {
     mockGetUser.mockResolvedValueOnce({
-      data: { user: { id: "user-1", email: "student@alquimia.es", app_metadata: { role: "student" } } },
+      data: {
+        user: {
+          id: "user-1",
+          email: "student@alquimia.es",
+          app_metadata: { role: "student", approved: true },
+        },
+      },
       error: null,
     });
 

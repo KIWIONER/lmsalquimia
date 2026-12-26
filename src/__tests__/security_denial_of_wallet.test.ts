@@ -56,10 +56,17 @@ describe("Anti Denial-of-Wallet & Kill-Switches", () => {
     expect(res.headers.get("Cache-Control")).toBe("no-store");
   });
 
-  it("2. devuelve 429 cuando demo.alumno@alquimia.es supera DEMO_DAILY_LIMIT", async () => {
+  it("2. devuelve 429 cuando demo_student supera DEMO_DAILY_LIMIT", async () => {
     process.env.DEMO_DAILY_LIMIT = "1";
+    vi.stubEnv("ALLOW_DEMO_STUDENT", "true");
     mockGetUser.mockResolvedValue({
-      data: { user: { id: "demo-user-123", email: "demo.alumno@alquimia.es" } },
+      data: {
+        user: {
+          id: "demo-user-123",
+          email: "demo@alquimia.es",
+          app_metadata: { role: "demo_student" },
+        },
+      },
       error: null,
     });
 
@@ -85,7 +92,13 @@ describe("Anti Denial-of-Wallet & Kill-Switches", () => {
 
   it("3. devuelve 429 en /api/storage/view al superar el límite de descargas", async () => {
     mockGetUser.mockResolvedValue({
-      data: { user: { id: "student-rate-limit-test", email: "student@alquimia.es" } },
+      data: {
+        user: {
+          id: "student-rate-limit-test",
+          email: "student@alquimia.es",
+          app_metadata: { role: "student", approved: true },
+        },
+      },
       error: null,
     });
 

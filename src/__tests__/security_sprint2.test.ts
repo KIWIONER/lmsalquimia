@@ -45,7 +45,7 @@ describe("Security Sprint 2 — Regression Suite", () => {
     expect(resolvePostLoginPath("admin", null)).toBe("/admin");
     expect(resolvePostLoginPath("admin", "/admin/calendario")).toBe("/admin/calendario");
     expect(resolvePostLoginPath("admin", "//evil.com")).toBe("/dashboard");
-    expect(resolvePostLoginPath("demo_teacher", null)).toBe("/admin");
+    expect(resolvePostLoginPath("teacher", null)).toBe("/admin");
     expect(resolvePostLoginPath("student", "/admin")).toBe("/dashboard");
     expect(resolvePostLoginPath("student", "/biblioteca")).toBe("/biblioteca");
     expect(resolvePostLoginPath("demo_student", null)).toBe("/dashboard");
