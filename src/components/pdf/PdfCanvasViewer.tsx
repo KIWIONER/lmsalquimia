@@ -1,26 +1,15 @@
 'use client';
 
-import React, { useEffect, useRef, useState, useCallback, memo } from "react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
 import { Loader2, AlertCircle } from "lucide-react";
-import * as pdfjsLib from "pdfjs-dist";
-import {
-    type PageTextItem,
-    type PageData,
-    type GlobalHighlight,
-    normalizeSearchText,
-    getCleanTitle,
-    isIndexTitle,
-    isTocPage,
-    isIgnoredPageFooterOrArtifact,
-} from "./pdfTextUtils";
+import type { GlobalHighlight } from "./pdfTextUtils";
 import { PdfToolbar } from "./PdfToolbar";
+import { PdfPageItem } from "./PdfPageItem";
+import { usePdfDocument, resolvePdfViewerUrl } from "./usePdfDocument";
+import { computeRawHighlight, recalculateHighlightPositions } from "./pdfHighlight";
 
 export type { GlobalHighlight };
-
-// Configurar Worker de PDF.js
-if (typeof window !== "undefined" && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-}
+export { resolvePdfViewerUrl };
 
 interface PdfCanvasViewerProps {
     pdfUrl: string;
@@ -33,114 +22,6 @@ interface PdfCanvasViewerProps {
     className?: string;
 }
 
-// Subcomponente memoizado para renderizar cada página del PDF
-const PdfPageItem = memo(({
-    pageNum,
-    pdfDoc,
-    scale,
-    pageData
-}: {
-    pageNum: number;
-    pdfDoc: any;
-    scale: number;
-    pageData?: PageData;
-}) => {
-    const canvasRef = useRef<HTMLCanvasElement | null>(null);
-    const renderTaskRef = useRef<any>(null);
-
-    useEffect(() => {
-        let isCancelled = false;
-
-        async function renderPage() {
-            if (!pdfDoc || !canvasRef.current) return;
-
-            try {
-                if (renderTaskRef.current) {
-                    try {
-                        renderTaskRef.current.cancel();
-                    } catch {}
-                }
-
-                const page = await pdfDoc.getPage(pageNum);
-                if (isCancelled) return;
-
-                const viewport = page.getViewport({ scale });
-                const canvas = canvasRef.current;
-                if (!canvas) return;
-
-                const outputScale = window.devicePixelRatio || 1;
-                canvas.width = Math.floor(viewport.width * outputScale);
-                canvas.height = Math.floor(viewport.height * outputScale);
-                canvas.style.width = `${Math.floor(viewport.width)}px`;
-                canvas.style.height = `${Math.floor(viewport.height)}px`;
-
-                const ctx = canvas.getContext("2d");
-                if (!ctx) return;
-
-                ctx.imageSmoothingEnabled = true;
-                ctx.imageSmoothingQuality = "high";
-
-                const transform = outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null;
-
-                const renderContext = {
-                    canvasContext: ctx,
-                    viewport: viewport,
-                    transform: transform || undefined
-                };
-
-                const renderTask = page.render(renderContext);
-                renderTaskRef.current = renderTask;
-                await renderTask.promise;
-            } catch (err: any) {
-                if (err?.name !== "RenderingCancelledException") {
-                    console.error(`Error renderizando página ${pageNum}:`, err);
-                }
-            }
-        }
-
-        renderPage();
-
-        return () => {
-            isCancelled = true;
-            if (renderTaskRef.current) {
-                try { renderTaskRef.current.cancel(); } catch {}
-            }
-        };
-    }, [pdfDoc, pageNum, scale]);
-
-    const width = Math.floor((pageData?.originalWidth || 595) * scale);
-    const height = Math.floor((pageData?.originalHeight || 842) * scale);
-
-    return (
-        <div
-            id={`pdf-page-${pageNum}`}
-            className="relative bg-white shadow-2xl rounded-sm border border-slate-700/50 shrink-0"
-            style={{ width, height }}
-        >
-            {/* Número de página flotante */}
-            <div className="absolute -top-3.5 right-2 bg-slate-800 text-slate-300 text-[10px] font-mono px-2 py-0.5 rounded shadow border border-slate-700 select-none z-10">
-                Pág. {pageNum}
-            </div>
-
-            {/* Canvas de renderizado de alta fidelidad */}
-            <canvas ref={canvasRef} className="block w-full h-full" />
-        </div>
-    );
-});
-PdfPageItem.displayName = "PdfPageItem";
-
-export function resolvePdfViewerUrl(rawUrl: string): string {
-    if (!rawUrl) return "";
-    if (rawUrl.startsWith("s3://")) {
-        const withoutScheme = rawUrl.slice(5);
-        const slashIdx = withoutScheme.indexOf("/");
-        if (slashIdx === -1) return rawUrl;
-        const key = withoutScheme.slice(slashIdx + 1);
-        return `/api/storage/view?key=${encodeURIComponent(key)}`;
-    }
-    return rawUrl;
-}
-
 export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     pdfUrl,
     cardTitle,
@@ -149,481 +30,54 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     enableHighlight = false,
     onToggleHighlight,
     onTextFound,
-    className = ""
+    className = "",
 }) => {
-    const resolvedPdfUrl = resolvePdfViewerUrl(pdfUrl);
     const containerRef = useRef<HTMLDivElement | null>(null);
     const pagesContainerRef = useRef<HTMLDivElement | null>(null);
-    const [pdfDoc, setPdfDoc] = useState<any>(null);
-    const [numPages, setNumPages] = useState<number>(0);
-    const [loading, setLoading] = useState<boolean>(true);
-    const [error, setError] = useState<string | null>(null);
     const [scale, setScale] = useState<number>(1.25);
-    const [currentPage, setCurrentPage] = useState<number>(1);
     const [manualSearch, setManualSearch] = useState<string>("");
     const [showSearchInput, setShowSearchInput] = useState<boolean>(false);
-    const [pageDataList, setPageDataList] = useState<PageData[]>([]);
     const [globalHighlight, setGlobalHighlight] = useState<GlobalHighlight | null>(null);
 
-    // Cargar documento PDF
+    const { resolvedPdfUrl, pdfDoc, numPages, loading, error, pageDataList } = usePdfDocument(pdfUrl);
+
     useEffect(() => {
-        let isMounted = true;
-        setLoading(true);
-        setError(null);
-        setPageDataList([]);
         setGlobalHighlight(null);
-
-        async function loadPdf() {
-            try {
-                const loadingTask = pdfjsLib.getDocument({
-                    url: resolvedPdfUrl,
-                    cMapUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/cmaps/",
-                    cMapPacked: true,
-                    standardFontDataUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/standard_fonts/"
-                });
-
-                const doc = await loadingTask.promise;
-                if (!isMounted) return;
-
-                setPdfDoc(doc);
-                setNumPages(doc.numPages);
-
-                // Extraer texto y geometrías de todas las páginas para sincronización precisa
-                const pagesData: PageData[] = [];
-                for (let p = 1; p <= doc.numPages; p++) {
-                    const page = await doc.getPage(p);
-                    const viewport = page.getViewport({ scale: 1.0 });
-                    const textContent = await page.getTextContent();
-                    
-                    const items: PageTextItem[] = [];
-                    let fullText = "";
-
-                    for (const item of textContent.items as any[]) {
-                        if (!item.str || typeof item.str !== "string") continue;
-                        const tx = item.transform[4] || 0;
-                        const ty = item.transform[5] || 0;
-                        const itemW = item.width || 0;
-                        const itemH = item.height || Math.abs(item.transform[0]) || 12;
-                        const pageH = viewport.height;
-
-                        const x = tx;
-                        const y = Math.max(0, pageH - ty - itemH);
-
-                        const startChar = fullText.length;
-                        fullText += (fullText.length > 0 ? " " : "") + item.str;
-                        const endChar = fullText.length;
-
-                        items.push({
-                            str: item.str,
-                            x,
-                            y,
-                            width: itemW,
-                            height: itemH,
-                            startChar,
-                            endChar
-                        });
-                    }
-
-                    pagesData.push({
-                        pageNumber: p,
-                        items,
-                        fullText,
-                        originalWidth: viewport.width,
-                        originalHeight: viewport.height
-                    });
-                }
-
-                if (isMounted) {
-                    setPageDataList(pagesData);
-                    setLoading(false);
-                }
-            } catch (err: any) {
-                console.error("Error al cargar PDF:", err);
-                if (isMounted) {
-                    setError(err.message || "Error al abrir el documento");
-                    setLoading(false);
-                }
-            }
-        }
-
-        if (pdfUrl) {
-            loadPdf();
-        }
-
-        return () => {
-            isMounted = false;
-        };
     }, [pdfUrl]);
 
-    // Recalcular posición del Highlight flotante continuo al cambiar escala o scroll
-    const recalculatePositions = useCallback((hlData: Omit<GlobalHighlight, 'top' | 'left' | 'width' | 'height'>): GlobalHighlight | null => {
-        const startPageElem = document.getElementById(`pdf-page-${hlData.startPage}`);
-        const endPageElem = document.getElementById(`pdf-page-${hlData.endPage}`);
-        if (!startPageElem || !endPageElem) return null;
-
-        const startOffsetTop = startPageElem.offsetTop;
-        const endOffsetTop = endPageElem.offsetTop;
-        const startOffsetLeft = startPageElem.offsetLeft;
-
-        const paddingX = 10;
-        const paddingY = 8;
-
-        const startLocalY = Math.max(0, (hlData.startUnscaledY - paddingY) * scale);
-        const endLocalBottom = (hlData.endUnscaledBottom + paddingY) * scale;
-
-        const globalTop = startOffsetTop + startLocalY;
-        const globalBottom = endOffsetTop + endLocalBottom;
-        const globalHeight = Math.max(30, globalBottom - globalTop);
-
-        const boxLeft = Math.max(0, (hlData.minX - paddingX) * scale);
-        const boxWidth = Math.min((hlData.pageWidth * scale) - boxLeft, (hlData.maxX - hlData.minX + (paddingX * 2)) * scale);
-
-        return {
-            ...hlData,
-            top: globalTop,
-            left: startOffsetLeft + boxLeft,
-            width: boxWidth,
-            height: globalHeight
-        };
-    }, [scale]);
-
-    // Sincronización continua de la tarjeta activa con el PDF (incluso a través de múltiples páginas)
     const updateHighlight = useCallback(() => {
         if (!enableHighlight || !pageDataList.length || (!cardTitle && !cardContent && !manualSearch)) {
             setGlobalHighlight(null);
             return;
         }
 
-        const cleanManual = normalizeSearchText(manualSearch);
-        const { normTitle, normTitleWithoutNum } = getCleanTitle(cardTitle);
-        const normTitleWords = normTitle.split(' ').filter((w: string) => w.length >= 3);
+        const raw = computeRawHighlight({
+            pageDataList,
+            cardTitle,
+            cardContent,
+            cardIndex,
+            manualSearch,
+        });
+        if (!raw) return;
 
-        const isCurrentCardAnIndex = isIndexTitle(cardTitle) || (cardIndex === 0 && (
-            normTitle.includes('indice') || 
-            normTitle.includes('contidos') || 
-            normTitle.includes('contenidos') || 
-            (cardContent && (cardContent.includes('....') || cardContent.includes('...')))
-        ));
+        const calculated = recalculateHighlightPositions(raw, scale);
+        if (!calculated) return;
 
-        const cleanContent = (cardContent || "").replace(/<[^>]*>/g, " ");
-        const normContent = normalizeSearchText(cleanContent);
-        const contentWords = normContent.split(' ').filter(w => w.length >= 3);
-        const contentWordsSet = new Set(contentWords);
+        setGlobalHighlight(calculated);
+        if (onTextFound) onTextFound(raw.startPage);
 
-        // N-grams de 4 y 3 palabras del inicio del contenido
-        const start4Grams: string[] = [];
-        for (let i = 0; i < Math.min(20, contentWords.length - 3); i++) {
-            start4Grams.push(contentWords.slice(i, i + 4).join(' '));
-        }
-
-        // Frases clave de inicio (3-grams de las primeras 25 palabras)
-        const startPhrases: string[] = [];
-        for (let i = 0; i < Math.min(25, contentWords.length - 2); i++) {
-            startPhrases.push(contentWords.slice(i, i + 3).join(' '));
-        }
-
-        // Frases clave de final
-        const endPhrases: string[] = [];
-        const endStartIdx = Math.max(0, contentWords.length - 25);
-        for (let i = endStartIdx; i < contentWords.length - 2; i++) {
-            endPhrases.push(contentWords.slice(i, i + 3).join(' '));
-        }
-        for (let i = Math.max(0, contentWords.length - 10); i < contentWords.length - 1; i++) {
-            endPhrases.push(contentWords.slice(i, i + 2).join(' '));
-        }
-
-        // 1. ENCONTRAR LA PÁGINA DE INICIO (startPageNumber): descartando Índice y buscando coincidencia real
-        let startPageNumber = -1;
-
-        if (cleanManual && cleanManual.length >= 2) {
-            for (const pageData of pageDataList) {
-                const normPageText = normalizeSearchText(pageData.fullText);
-                if (normPageText.includes(cleanManual)) {
-                    startPageNumber = pageData.pageNumber;
-                    break;
-                }
+        setTimeout(() => {
+            const container = containerRef.current;
+            if (container) {
+                const containerHeight = container.clientHeight || 600;
+                const targetScrollTop = calculated.top - containerHeight / 3;
+                container.scrollTo({
+                    top: Math.max(0, targetScrollTop),
+                    behavior: "smooth",
+                });
             }
-        } else {
-            // Reutilizar start4Grams ya inicializados
-
-            let maxScore = -1;
-
-            for (const pageData of pageDataList) {
-                const isToc = isTocPage(pageData);
-
-                // Si la tarjeta ES el índice, nos enfocamos en páginas de índice (primeras 5 páginas)
-                if (isCurrentCardAnIndex) {
-                    if (!isToc && pageData.pageNumber > 3) continue;
-                } else {
-                    // Si es una tarjeta de contenido normal, descartamos páginas de índice
-                    if (isToc) continue;
-                }
-
-                const normPageText = normalizeSearchText(pageData.fullText);
-                let score = 0;
-
-                // Coincidencia exacta de título completo con número (ej: "3.1 Clasificación", "1.1 Nutrición...")
-                if (normTitle.length >= 5 && normPageText.includes(normTitle)) {
-                    score += 600;
-                }
-
-                // Coincidencia de frases de 4 palabras del inicio
-                for (const g4 of start4Grams) {
-                    if (normPageText.includes(g4)) {
-                        score += 350;
-                    }
-                }
-
-                // Coincidencia de frases de 3 palabras del inicio
-                for (const sp of startPhrases) {
-                    if (normPageText.includes(sp)) {
-                        score += 150;
-                    }
-                }
-
-                // Si tiene título pero sin número (ej: solo "clasificación"), requiere además coincidencia de contenido
-                if (normTitleWithoutNum.length >= 5 && normPageText.includes(normTitleWithoutNum)) {
-                    const hasSomeContent = startPhrases.some(sp => normPageText.includes(sp)) || start4Grams.some(g4 => normPageText.includes(g4));
-                    if (hasSomeContent) {
-                        score += 200;
-                    }
-                }
-
-                // Densidad general de palabras del tema
-                const pageWords = normPageText.split(' ').filter(w => w.length >= 3);
-                const wordMatches = pageWords.filter(w => contentWordsSet.has(w)).length;
-                score += wordMatches;
-
-                if (score > maxScore) {
-                    maxScore = score;
-                    startPageNumber = pageData.pageNumber;
-                }
-            }
-        }
-
-        if (startPageNumber === -1) startPageNumber = 1;
-
-        const startPageData = pageDataList.find(p => p.pageNumber === startPageNumber);
-        if (!startPageData || startPageData.items.length === 0) return;
-
-        // 2. ENCONTRAR firstMatchedIdx en startPageData usando anclaje de contenido (Sliding Window) + verificación de viñeta/encabezado
-        let firstMatchedIdx = -1;
-
-        if (cleanManual) {
-            for (let i = 0; i < startPageData.items.length; i++) {
-                const normItem = normalizeSearchText(startPageData.items[i].str);
-                if (normItem.includes(cleanManual)) {
-                    firstMatchedIdx = i;
-                    break;
-                }
-            }
-        } else {
-            let contentStartIdx = -1;
-
-            // Ventana deslizante de hasta 4 elementos consecutivos para encontrar el inicio exacto del contenido
-            for (let i = 0; i < startPageData.items.length; i++) {
-                if (isIgnoredPageFooterOrArtifact(startPageData.items[i], startPageData.originalHeight)) continue;
-                const windowStr = [
-                    startPageData.items[i]?.str || "",
-                    startPageData.items[i + 1]?.str || "",
-                    startPageData.items[i + 2]?.str || "",
-                    startPageData.items[i + 3]?.str || ""
-                ].join(" ");
-                const normWindow = normalizeSearchText(windowStr);
-                if (start4Grams.some(g4 => normWindow.includes(g4)) || startPhrases.some(sp => normWindow.includes(sp))) {
-                    contentStartIdx = i;
-                    break;
-                }
-            }
-
-            if (contentStartIdx !== -1) {
-                firstMatchedIdx = contentStartIdx;
-                let foundBulletIdx = -1;
-                let foundTitleIdx = -1;
-
-                // Buscar hacia atrás hasta 8 elementos para incluir la viñeta ("-", "•") o encabezado propio
-                for (let back = 1; back <= 8; back++) {
-                    const prevIdx = contentStartIdx - back;
-                    if (prevIdx < 0) break;
-                    const prevItem = startPageData.items[prevIdx];
-                    if (isIgnoredPageFooterOrArtifact(prevItem, startPageData.originalHeight)) continue;
-                    const prevStr = prevItem.str.trim();
-                    const prevNorm = normalizeSearchText(prevStr);
-                    if (!prevStr) continue;
-
-                    // Si encontramos una viñeta ("-", "−", "•", "*")
-                    if (/^[-−•*#]/.test(prevStr)) {
-                        foundBulletIdx = prevIdx;
-                        break; // La viñeta es el inicio absoluto del sub-ítem
-                    }
-
-                    // Si encontramos un encabezado numerado o título de unidad
-                    if (/^\d+(\.\d+)*\./.test(prevStr) || /^(?:UNIDADE|UNIDAD|TEMA|UD)\b/i.test(prevStr)) {
-                        foundTitleIdx = prevIdx;
-                        // Si hay un "UNIDADE X" inmediatamente arriba, incluirlo
-                        if (prevIdx > 0) {
-                            const aboveStr = startPageData.items[prevIdx - 1]?.str?.trim() || "";
-                            if (/^(?:UNIDADE|UNIDAD)\b/i.test(aboveStr)) {
-                                foundTitleIdx = prevIdx - 1;
-                            }
-                        }
-                        break;
-                    }
-
-                    if (normTitleWords.length > 0 && normTitleWords.some((tw: string) => prevNorm.includes(tw))) {
-                        if (foundTitleIdx === -1) foundTitleIdx = prevIdx;
-                    }
-
-                    // Detenerse si topamos con un punto final de un párrafo anterior no relacionado
-                    if (back > 3 && prevStr.endsWith(".") && !normTitleWords.some((tw: string) => prevNorm.includes(tw))) {
-                        break;
-                    }
-                }
-
-                if (foundBulletIdx !== -1) {
-                    firstMatchedIdx = foundBulletIdx;
-                } else if (foundTitleIdx !== -1) {
-                    firstMatchedIdx = foundTitleIdx;
-                }
-            }
-
-            // Fallback por coincidencia de título si el contenido no pudo ser anclado
-            if (firstMatchedIdx === -1) {
-                for (let i = 0; i < startPageData.items.length; i++) {
-                    const item = startPageData.items[i];
-                    if (isIgnoredPageFooterOrArtifact(item, startPageData.originalHeight)) continue;
-                    const normItem = normalizeSearchText(item.str);
-                    if (normItem.length >= 5 && normTitle.length >= 5 && (normTitle === normItem || normItem.includes(normTitle))) {
-                        firstMatchedIdx = i;
-                        break;
-                    }
-                }
-            }
-        }
-
-        if (firstMatchedIdx === -1) firstMatchedIdx = 0;
-
-        // 3. DETERMINAR endPageNumber y endMatchedIdx CON LÍMITE ESTRICTO DE 1 A 2 PÁGINAS MÁXIMO
-        let endPageNumber = startPageNumber;
-        let endMatchedIdx = -1;
-
-        // Buscar frases finales en startPageData usando ventana deslizante hacia atrás
-        for (let i = startPageData.items.length - 1; i >= firstMatchedIdx; i--) {
-            const item = startPageData.items[i];
-            if (isIgnoredPageFooterOrArtifact(item, startPageData.originalHeight)) continue;
-            const windowStr = [
-                startPageData.items[Math.max(0, i - 2)]?.str || "",
-                startPageData.items[Math.max(0, i - 1)]?.str || "",
-                item.str || ""
-            ].join(" ");
-            const normWindow = normalizeSearchText(windowStr);
-            if (endPhrases.some(ep => normWindow.includes(ep))) {
-                endMatchedIdx = i;
-                break;
-            }
-        }
-
-        if (endMatchedIdx !== -1) {
-            endPageNumber = startPageNumber;
-        } else {
-            // Comprobar la página siguiente
-            const nextPageData = pageDataList.find(p => p.pageNumber === startPageNumber + 1);
-            if (nextPageData && nextPageData.items.length > 0) {
-                for (let i = 0; i < nextPageData.items.length; i++) {
-                    const item = nextPageData.items[i];
-                    if (isIgnoredPageFooterOrArtifact(item, nextPageData.originalHeight)) continue;
-                    const windowStr = [
-                        nextPageData.items[Math.max(0, i - 2)]?.str || "",
-                        nextPageData.items[Math.max(0, i - 1)]?.str || "",
-                        item.str || ""
-                    ].join(" ");
-                    const normWindow = normalizeSearchText(windowStr);
-                    if (endPhrases.some(ep => normWindow.includes(ep))) {
-                        endMatchedIdx = i;
-                        endPageNumber = startPageNumber + 1;
-                        break;
-                    }
-                }
-            }
-
-            if (endMatchedIdx === -1) {
-                endPageNumber = startPageNumber;
-                for (let i = startPageData.items.length - 1; i >= firstMatchedIdx; i--) {
-                    if (!isIgnoredPageFooterOrArtifact(startPageData.items[i], startPageData.originalHeight)) {
-                        endMatchedIdx = i;
-                        break;
-                    }
-                }
-                if (endMatchedIdx === -1) endMatchedIdx = startPageData.items.length - 1;
-            }
-        }
-
-        // Si endMatchedIdx cae sobre el guion o inicio de la siguiente viñeta, retroceder 1 elemento
-        const finalEndPage = pageDataList.find(p => p.pageNumber === endPageNumber) || startPageData;
-        const endStr = finalEndPage.items[endMatchedIdx]?.str?.trim() || "";
-        if (/^[-−•*]/.test(endStr) && endMatchedIdx > (endPageNumber === startPageNumber ? firstMatchedIdx : 0)) {
-            endMatchedIdx--;
-        }
-
-        // 4. EXTRAER COORDENADAS GLOBALES DEL BLOQUE
-        const startPageItems = startPageData.items
-            .slice(firstMatchedIdx, endPageNumber === startPageNumber ? endMatchedIdx + 1 : undefined)
-            .filter(i => !isIgnoredPageFooterOrArtifact(i, startPageData.originalHeight));
-
-        const endPageData = pageDataList.find(p => p.pageNumber === endPageNumber) || startPageData;
-        const nextPageItems = endPageNumber > startPageNumber
-            ? endPageData.items
-                .slice(0, endMatchedIdx + 1)
-                .filter(i => !isIgnoredPageFooterOrArtifact(i, endPageData.originalHeight))
-            : [];
-
-        const allMatchedItems = [...startPageItems, ...nextPageItems];
-
-        // startUnscaledY: punto más alto (mínimo Y) de los elementos de la tarjeta en la página inicial
-        const startUnscaledY = startPageItems.length > 0
-            ? Math.min(...startPageItems.map(i => i.y))
-            : (startPageData.items[firstMatchedIdx]?.y || 40);
-
-        // endUnscaledBottom: punto más bajo (máximo Y + height) del bloque en la página de cierre
-        const targetEndItems = endPageNumber === startPageNumber ? startPageItems : (nextPageItems.length > 0 ? nextPageItems : startPageItems);
-        const endUnscaledBottom = targetEndItems.length > 0
-            ? Math.max(...targetEndItems.map(i => i.y + i.height))
-            : (endPageData.items[endMatchedIdx]?.y || 0) + (endPageData.items[endMatchedIdx]?.height || 20);
-
-        const minX = allMatchedItems.length > 0 ? Math.min(...allMatchedItems.map(i => i.x)) : 40;
-        const maxX = allMatchedItems.length > 0 ? Math.max(...allMatchedItems.map(i => i.x + i.width)) : startPageData.originalWidth - 40;
-        const pageWidth = startPageData.originalWidth;
-
-        const rawHighlightData = {
-            startPage: startPageNumber,
-            endPage: endPageNumber,
-            startUnscaledY,
-            endUnscaledBottom,
-            minX,
-            maxX,
-            pageWidth
-        };
-
-        const calculated = recalculatePositions(rawHighlightData);
-        if (calculated) {
-            setGlobalHighlight(calculated);
-            setCurrentPage(startPageNumber);
-            if (onTextFound) onTextFound(startPageNumber);
-
-            // Auto-scroll suave viajando al bloque señalado
-            setTimeout(() => {
-                const container = containerRef.current;
-                if (container) {
-                    const containerHeight = container.clientHeight || 600;
-                    const targetScrollTop = calculated.top - (containerHeight / 3);
-                    container.scrollTo({
-                        top: Math.max(0, targetScrollTop),
-                        behavior: 'smooth'
-                    });
-                }
-            }, 80);
-        }
-    }, [enableHighlight, pageDataList, cardTitle, cardContent, cardIndex, manualSearch, scale, onTextFound, recalculatePositions]);
+        }, 80);
+    }, [enableHighlight, pageDataList, cardTitle, cardContent, cardIndex, manualSearch, scale, onTextFound]);
 
     useEffect(() => {
         const timer = setTimeout(() => {
@@ -632,28 +86,26 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         return () => clearTimeout(timer);
     }, [updateHighlight]);
 
-    // Recalcular el highlight global cuando cambia el tamaño de escala
     useEffect(() => {
-        if (globalHighlight) {
-            const updated = recalculatePositions(globalHighlight);
-            if (updated) setGlobalHighlight(updated);
-        }
-    }, [scale, recalculatePositions]);
+        if (!globalHighlight) return;
+        const updated = recalculateHighlightPositions(globalHighlight, scale);
+        if (updated) setGlobalHighlight(updated);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [scale]);
 
-    // Función para re-centrar el visor en el bloque verde de la tarjeta activa
     const handleCenterOnHighlight = () => {
         if (globalHighlight && containerRef.current) {
             const containerHeight = containerRef.current.clientHeight || 600;
-            const targetScrollTop = globalHighlight.top - (containerHeight / 3);
+            const targetScrollTop = globalHighlight.top - containerHeight / 3;
             containerRef.current.scrollTo({
                 top: Math.max(0, targetScrollTop),
-                behavior: "smooth"
+                behavior: "smooth",
             });
         }
     };
 
-    const handleZoomIn = () => setScale(s => Math.min(s + 0.2, 2.5));
-    const handleZoomOut = () => setScale(s => Math.max(s - 0.2, 0.6));
+    const handleZoomIn = () => setScale((s) => Math.min(s + 0.2, 2.5));
+    const handleZoomOut = () => setScale((s) => Math.max(s - 0.2, 0.6));
     const handleFitWidth = () => {
         if (containerRef.current && pageDataList[0]) {
             const availableWidth = containerRef.current.clientWidth - 48;
@@ -664,7 +116,6 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
     return (
         <div className={`flex flex-col h-full w-full bg-slate-900 text-slate-100 overflow-hidden relative select-none ${className}`}>
-            {/* Barra de Herramientas del Visor */}
             <PdfToolbar
                 enableHighlight={enableHighlight}
                 onToggleHighlight={onToggleHighlight}
@@ -680,7 +131,6 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                 onFitWidth={handleFitWidth}
             />
 
-            {/* Contenedor Principal de Páginas con Scroll Continuo */}
             <div
                 ref={containerRef}
                 className="flex-1 w-full h-full overflow-y-auto overflow-x-auto p-4 flex flex-col items-center gap-6 bg-slate-900 custom-scrollbar relative"
@@ -710,7 +160,6 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                     </div>
                 )}
 
-                {/* Renderizado de Páginas con Capa Global de Resaltado Continuo */}
                 {!loading && !error && (
                     <div ref={pagesContainerRef} className="flex flex-col items-center gap-6 pb-20 relative">
                         {Array.from({ length: numPages }, (_, idx) => {
@@ -726,7 +175,6 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                             );
                         })}
 
-                        {/* CAPA GLOBAL POR ENCIMA DEL PDF: PUEDE PASAR POR ENCIMA DE LAS ESTRUCTURAS DE LAS HOJAS */}
                         {globalHighlight && (
                             <div
                                 className="absolute pointer-events-none transition-all duration-300 z-30"
@@ -735,10 +183,10 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                                     top: `${globalHighlight.top}px`,
                                     width: `${globalHighlight.width}px`,
                                     height: `${globalHighlight.height}px`,
-                                    border: "3px solid #10b981", // Borde verde de 3px
+                                    border: "3px solid #10b981",
                                     backgroundColor: "rgba(16, 185, 129, 0.12)",
                                     borderRadius: "8px",
-                                    boxShadow: "0 0 0 2px rgba(16, 185, 129, 0.35), 0 8px 32px rgba(16, 185, 129, 0.25)"
+                                    boxShadow: "0 0 0 2px rgba(16, 185, 129, 0.35), 0 8px 32px rgba(16, 185, 129, 0.25)",
                                 }}
                             />
                         )}
