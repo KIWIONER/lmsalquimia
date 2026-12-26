@@ -40,9 +40,10 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
             .on(
                 'postgres_changes',
                 { event: 'INSERT', schema: 'public', table: 'lms_notifications', filter: 'type=eq.fail_trigger' },
-                (payload: any) => {
-                    console.log('🚨 Trigger detectado:', payload.new);
-                    handleProactiveSupport(payload.new.unit_id);
+                (payload: { new?: { unit_id?: string } }) => {
+                    if (payload.new?.unit_id) {
+                        handleProactiveSupport(payload.new.unit_id);
+                    }
                 }
             )
             .subscribe();

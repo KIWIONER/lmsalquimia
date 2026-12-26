@@ -86,7 +86,20 @@ export async function POST(request: NextRequest) {
       }
 
       const cerebroPyUrl = process.env.CEREBRO_PY_URL || "http://127.0.0.1:8055";
-      let blocks: any[] = [];
+      interface StructuredBlock {
+        id: number;
+        title: string;
+        content: string;
+        orden: number;
+        pagina: number;
+      }
+      interface PyCard {
+        titulo: string;
+        contenido: string;
+        orden?: number;
+        pagina?: number;
+      }
+      let blocks: StructuredBlock[] = [];
       let joinedContent = "";
 
       // Delegar el parseo de PDF al microservicio Python PyMuPDF (cerebro-py)
@@ -113,7 +126,7 @@ export async function POST(request: NextRequest) {
         }
         const pyData = await pyRes.json();
         if (pyData && Array.isArray(pyData.cards) && pyData.cards.length > 0) {
-          blocks = pyData.cards.map((c: any, idx: number) => ({
+          blocks = (pyData.cards as PyCard[]).map((c, idx) => ({
             id: idx + 1,
             title: c.titulo,
             content: c.contenido,
@@ -159,7 +172,7 @@ export async function POST(request: NextRequest) {
       await supabaseAdmin.schema("nutricionista").from("tarjetas").delete().eq("documento_id", targetDocId);
 
       // Insertar en lotes de 50 para garantizar estabilidad en bases de datos y red
-      const allInsertedCards: any[] = [];
+      const allInsertedCards: Record<string, unknown>[] = [];
       const batchSize = 50;
       for (let i = 0; i < cardsToInsert.length; i += batchSize) {
         const batch = cardsToInsert.slice(i, i + batchSize);
@@ -258,7 +271,9 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const pendingCards = cards.filter((c: any) => Boolean(c.needs_review));
+      const pendingCards = cards.filter((c: { needs_review?: boolean | null }) =>
+        Boolean(c.needs_review)
+      );
       if (pendingCards.length > 0) {
         return NextResponse.json(
           {

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { getErrorMessage } from '@/lib/shared/errors';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -31,8 +32,8 @@ export default function LoginPage() {
       if (error) throw error;
       router.push('/dashboard');
       router.refresh();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Error en la autenticación');
+    } catch (err: unknown) {
+      setErrorMsg(getErrorMessage(err) || 'Error en la autenticación');
     } finally {
       setLoading(false);
     }

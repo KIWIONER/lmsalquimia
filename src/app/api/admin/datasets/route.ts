@@ -3,6 +3,8 @@ import fs from "fs";
 import path from "path";
 import { z } from "zod";
 import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
+import { createRequestLogger } from "@/lib/shared/logger";
+import { getErrorMessage } from "@/lib/shared/errors";
 
 const DatasetSegmentSchema = z
   .string()
@@ -154,7 +156,15 @@ export async function GET(request: NextRequest) {
         rawRecords,
       },
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    const logger = createRequestLogger("/api/admin/datasets");
+    logger.error("Admin Datasets API Error", { error: getErrorMessage(error) });
+    return NextResponse.json(
+      {
+        error: "No se pudieron cargar los datasets.",
+        correlation_id: logger.correlationId,
+      },
+      { status: 500 }
+    );
   }
 }

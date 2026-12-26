@@ -49,8 +49,8 @@ export default function SidebarHierarchy() {
         (payload) => {
           const slug =
             payload.eventType === 'DELETE'
-              ? (payload.old as any).document_slug
-              : (payload.new as any).document_slug;
+              ? (payload.old as { document_slug?: string }).document_slug
+              : (payload.new as { document_slug?: string }).document_slug;
           const isRead = payload.eventType !== 'DELETE';
 
           setModules((prevModules) =>

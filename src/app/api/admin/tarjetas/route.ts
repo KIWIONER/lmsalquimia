@@ -1,6 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { verifyAdminToken, ADMIN_COOKIE_NAME } from '@/lib/auth/adminAuth';
+import { createRequestLogger } from '@/lib/shared/logger';
+import { getErrorMessage } from '@/lib/shared/errors';
+
+interface CardInput {
+  id?: string;
+  titulo?: string;
+  contenido?: string;
+  orden?: number;
+}
 
 function getSupabaseAdmin() {
   const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -32,8 +41,16 @@ export async function GET(request: NextRequest) {
 
     if (error) throw error;
     return NextResponse.json({ success: true, cards: data || [] });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    const logger = createRequestLogger('/api/admin/tarjetas [GET]');
+    logger.error('Admin Tarjetas GET Error', { error: getErrorMessage(error) });
+    return NextResponse.json(
+      {
+        error: 'No se pudieron obtener las tarjetas.',
+        correlation_id: logger.correlationId,
+      },
+      { status: 500 }
+    );
   }
 }
 
@@ -80,7 +97,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'update_card' && id && fields && typeof fields === 'object') {
-      const updateData: Record<string, any> = { updated_at: new Date().toISOString() };
+      const updateData: Record<string, unknown> = { updated_at: new Date().toISOString() };
       if (fields.titulo !== undefined) updateData.titulo = fields.titulo;
       if (fields.contenido !== undefined) updateData.contenido = fields.contenido;
       if (fields.orden !== undefined) updateData.orden = fields.orden;
@@ -100,7 +117,7 @@ export async function POST(request: NextRequest) {
     if (action === 'upsert_cards' && documento_id && Array.isArray(cards)) {
       if (cards.length === 0) return NextResponse.json({ success: true, cards: [] });
       const now = new Date().toISOString();
-      const rows = cards.map((c: any, i: number) => ({
+      const rows = (cards as CardInput[]).map((c, i) => ({
         id: c.id,
         documento_id,
         titulo: c.titulo || `Tema #${i + 1}`,
@@ -165,7 +182,7 @@ export async function POST(request: NextRequest) {
     if (action === 'save_cards' && documento_id && Array.isArray(cards)) {
       await supabaseAdmin.schema('nutricionista').from('tarjetas').delete().eq('documento_id', documento_id);
       if (cards.length > 0) {
-        const rows = cards.map((c: any, i: number) => ({
+        const rows = (cards as CardInput[]).map((c, i) => ({
           documento_id,
           titulo: c.titulo || `Tema #${i + 1}`,
           contenido: c.contenido || '',
@@ -180,7 +197,15 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ error: 'Acción no válida' }, { status: 400 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    const logger = createRequestLogger('/api/admin/tarjetas [POST]');
+    logger.error('Admin Tarjetas POST Error', { error: getErrorMessage(error) });
+    return NextResponse.json(
+      {
+        error: 'No se pudo procesar la operación sobre tarjetas.',
+        correlation_id: logger.correlationId,
+      },
+      { status: 500 }
+    );
   }
 }

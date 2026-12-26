@@ -3,12 +3,18 @@
 import React, { useState, useEffect } from 'react';
 import LoginForm from './LoginForm';
 
+interface AdminUserSession {
+    email?: string;
+    role?: string;
+    [key: string]: unknown;
+}
+
 interface AdminProtectedRouteProps {
     children: React.ReactNode;
 }
 
 const AdminProtectedRoute: React.FC<AdminProtectedRouteProps> = ({ children }) => {
-    const [session, setSession] = useState<any>(null);
+    const [session, setSession] = useState<AdminUserSession | null>(null);
     const [loading, setLoading] = useState(true);
 
     const checkSession = async () => {
@@ -49,7 +55,7 @@ const AdminProtectedRoute: React.FC<AdminProtectedRouteProps> = ({ children }) =
     }
 
     if (!session) {
-        return <LoginForm onLogin={(user: any) => setSession(user)} />;
+        return <LoginForm onLogin={(user: AdminUserSession) => setSession(user)} />;
     }
 
     return <>{children}</>;

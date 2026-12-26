@@ -2,6 +2,52 @@
 
 import React, { useState, useEffect } from 'react';
 
+interface ChatmlMessage {
+  role: string;
+  content: string;
+}
+
+interface ChatmlPair {
+  messages?: ChatmlMessage[];
+  metadata?: {
+    seccion?: string;
+    content_sha256?: string;
+  };
+}
+
+interface RagChunk {
+  id: string;
+  parent_id?: string;
+  pagina_inicio?: number;
+  pagina_fin?: number;
+  text_for_embedding?: string;
+  metadata?: {
+    num_palabras?: number;
+  };
+}
+
+interface DatasetPageRecord {
+  pagina_inicio?: number;
+  seccion?: string;
+  contenido_markdown?: string;
+}
+
+interface DatasetApiResponse {
+  availableUnits?: string[];
+  counts?: {
+    chatml?: number;
+    rag?: number;
+  };
+  manifest?: Record<string, unknown>;
+  error?: string;
+  data: {
+    chatmlPairs: ChatmlPair[];
+    ragChunks: RagChunk[];
+    esRecords?: DatasetPageRecord[];
+    rawRecords?: DatasetPageRecord[];
+  };
+}
+
 interface DatasetViewerModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -18,7 +64,7 @@ export default function DatasetViewerModal({
   const [selectedUnit, setSelectedUnit] = useState(initialUnit);
   const [activeTab, setActiveTab] = useState<'chatml' | 'rag' | 'diff' | 'manifest'>('chatml');
   const [loading, setLoading] = useState(false);
-  const [datasetData, setDatasetData] = useState<any>(null);
+  const [datasetData, setDatasetData] = useState<DatasetApiResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -136,9 +182,9 @@ export default function DatasetViewerModal({
               {/* TAB 1: PARES CHATML */}
               {activeTab === 'chatml' && (
                 <div className="space-y-6">
-                  {datasetData.data.chatmlPairs.map((pair: any, idx: number) => {
-                    const question = pair.messages?.find((m: any) => m.role === 'user')?.content;
-                    const answer = pair.messages?.find((m: any) => m.role === 'assistant')?.content;
+                  {datasetData.data.chatmlPairs.map((pair: ChatmlPair, idx: number) => {
+                    const question = pair.messages?.find((m: ChatmlMessage) => m.role === 'user')?.content;
+                    const answer = pair.messages?.find((m: ChatmlMessage) => m.role === 'assistant')?.content;
                     return (
                       <div key={idx} className="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm">
                         <div className="flex items-center justify-between mb-3">
@@ -172,7 +218,7 @@ export default function DatasetViewerModal({
               {/* TAB 2: CHUNKS RAG */}
               {activeTab === 'rag' && (
                 <div className="space-y-4">
-                  {datasetData.data.ragChunks.map((chunk: any, idx: number) => (
+                  {datasetData.data.ragChunks.map((chunk: RagChunk, idx: number) => (
                     <div key={idx} className="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm">
                       <div className="flex items-center justify-between mb-2">
                         <span className="text-xs font-bold text-slate-700 font-mono">
@@ -196,7 +242,7 @@ export default function DatasetViewerModal({
               {/* TAB 3: DIFF LINGÜÍSTICO */}
               {activeTab === 'diff' && selectedUnit !== 'consolidated' && (
                 <div className="space-y-6">
-                  {datasetData.data.esRecords?.map((esRec: any, idx: number) => {
+                  {datasetData.data.esRecords?.map((esRec: DatasetPageRecord, idx: number) => {
                     const rawRec = datasetData.data.rawRecords?.[idx];
                     return (
                       <div key={idx} className="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm">
