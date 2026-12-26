@@ -7,6 +7,9 @@ import re
 import hashlib
 from typing import Dict, List, Optional
 from schemas.dataset import DatasetRecord, ClinicalMetadata
+from services.json_logger import configure_json_logger
+
+logger = configure_json_logger("cerebro-py.translator")
 
 # Variables globales para modelo neural local
 _marian_tokenizer = None
@@ -23,7 +26,7 @@ def get_local_translator():
             _marian_tokenizer = MarianTokenizer.from_pretrained(_MODEL_NAME)
             _marian_model = MarianMTModel.from_pretrained(_MODEL_NAME)
         except Exception as e:
-            print(f"⚠️ Aviso: No se pudo cargar el modelo local ({e}). Usando fallback léxico.")
+            logger.warning("No se pudo cargar el modelo local (%s). Usando fallback léxico.", e)
             _marian_tokenizer = False
             _marian_model = False
     return _marian_tokenizer, _marian_model
@@ -287,7 +290,7 @@ def translate_sentence_segment(text: str) -> str:
             # Aplicar glosario y normalización de cierre
             return apply_linguistic_normalization(apply_clinical_glossary(translated))
         except Exception as e:
-            print(f"Aviso neural: {e}. Usando normalizador lingüístico.")
+            logger.warning("Aviso neural: %s. Usando normalizador lingüístico.", e)
     return apply_clinical_glossary(cleaned)
 
 

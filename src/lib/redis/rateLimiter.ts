@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { getRedisConfig, redisCommand } from "@/lib/redis/client";
+import { createRequestLogger } from "@/lib/shared/logger";
+import { getErrorMessage } from "@/lib/shared/errors";
 
 export type RateLimitFeature = "chat" | "quiz" | "admin_login" | "storage_view" | "demo_daily";
 
@@ -26,7 +28,9 @@ const memoryRateBuckets = new Map<string, { count: number; expiresAt: number }>(
 function checkMemoryRateLimit(key: string, max: number, windowSec: number): RateLimitResult {
   if (process.env.NODE_ENV === "production" && !warnedMemoryFallbackInProd) {
     warnedMemoryFallbackInProd = true;
-    console.warn("Redis no configurado en producción; usando rate limit en memoria por instancia.");
+    createRequestLogger("redis/rateLimiter").warn(
+      "Redis no configurado en producción; usando rate limit en memoria por instancia."
+    );
   }
   const now = Date.now();
   if (memoryRateBuckets.size > 5000) {
@@ -92,7 +96,9 @@ export async function checkRateLimit(
       retryAfterSeconds: 0,
     };
   } catch (err) {
-    console.warn("Redis rate limit fallback (in-memory):", err);
+    createRequestLogger("redis/rateLimiter").warn("Redis rate limit fallback (in-memory)", {
+      error: getErrorMessage(err),
+    });
     return checkMemoryRateLimit(key, max, windowSec);
   }
 }
@@ -131,6 +137,8 @@ export async function setCachedJson(
   try {
     await redisCommand(["SET", key, JSON.stringify(value), "EX", ttlSeconds]);
   } catch (err) {
-    console.warn("Redis cache write skipped:", err);
+    createRequestLogger("redis/rateLimiter").warn("Redis cache write skipped", {
+      error: getErrorMessage(err),
+    });
   }
 }

@@ -9,6 +9,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getS3BucketName, getS3Client, getSQSClient, getSQSQueueUrl } from "@/lib/aws/clients";
 import { AsyncJobEnqueueSchema } from "@/lib/aws/jobContracts";
 import { getCerebroHeaders } from "@/lib/shared/cerebroClient";
+import { createRequestLogger } from "@/lib/shared/logger";
+import { getErrorMessage } from "@/lib/shared/errors";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -205,9 +207,15 @@ export async function POST(request: NextRequest) {
     ]);
 
     if (dbError) {
-      console.error("Error insertando async_job en Supabase:", dbError);
+      const logger = createRequestLogger("/api/jobs", correlationId, jobUserId);
+      logger.error("Error insertando async_job en Supabase", {
+        error: getErrorMessage(dbError),
+      });
       return NextResponse.json(
-        { error: "No se pudo registrar el trabajo en base de datos." },
+        {
+          error: "No se pudo registrar el trabajo en base de datos.",
+          correlation_id: logger.correlationId,
+        },
         { status: 500 }
       );
     }
@@ -282,10 +290,13 @@ export async function POST(request: NextRequest) {
       { status: 202 }
     );
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Error interno";
-    console.error("POST /api/jobs Error:", error);
+    const logger = createRequestLogger("/api/jobs");
+    logger.error("POST /api/jobs Error", { error: getErrorMessage(error) });
     return NextResponse.json(
-      { error: "Error procesando solicitud asíncrona.", details: message },
+      {
+        error: "Error procesando solicitud asíncrona.",
+        correlation_id: logger.correlationId,
+      },
       { status: 500 }
     );
   }

@@ -4,6 +4,9 @@ import httpx
 from typing import List, Dict, Any, Optional
 from schemas.quiz import QuizQuestion, QuizGenerationRequest, QuizGenerationResponse
 from config import SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+from services.json_logger import configure_json_logger
+
+logger = configure_json_logger("cerebro-py.quiz_service")
 
 HEADERS = {
     "apikey": SUPABASE_SERVICE_ROLE_KEY,
@@ -62,7 +65,7 @@ async def fetch_cards_for_topics(topics: List[str], limit: int = 25) -> List[Dic
                 return cards_res.json()
             return []
     except Exception as e:
-        print(f"Error fetching cards from Supabase: {e}")
+        logger.error("Error fetching cards from Supabase: %s", e)
         return []
 
 def extract_key_concepts_and_facts(card: Dict[str, Any]) -> Dict[str, Any]:

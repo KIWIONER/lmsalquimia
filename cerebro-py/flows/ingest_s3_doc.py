@@ -20,7 +20,10 @@ if str(CEREBRO_DIR) not in sys.path:
     sys.path.insert(0, str(CEREBRO_DIR))
 
 from services.health_pdf_pipeline import process_pdf_with_4_layers  # noqa: E402
+from services.json_logger import configure_json_logger  # noqa: E402
 from services.pdf_service import extract_cards_from_pdf_bytes  # noqa: E402
+
+logger = configure_json_logger("cerebro-py.ingest_s3_doc")
 
 
 def load_env_local() -> None:
@@ -57,7 +60,7 @@ def ingest_s3_pdf_to_admin(
     pdf_bytes = obj["Body"].read()
 
     def _print_progress(done: int, total: int, title: str, status: str, elapsed_s: float) -> None:
-        print(f"[{done}/{total}] {title[:55]} ... {status} ({elapsed_s:.2f}s)", flush=True)
+        logger.info("[%d/%d] %s ... %s (%.2fs)", done, total, title[:55], status, elapsed_s)
 
     verification_report: Dict[str, Any] = {}
     if pipeline_mode in ("local_gpu", "prod_api"):
@@ -172,4 +175,4 @@ if __name__ == "__main__":
         orden=args.orden,
         pipeline_mode=args.mode,
     )
-    print(result)
+    logger.info("Ingesta completada: %s", result)

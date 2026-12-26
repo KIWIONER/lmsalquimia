@@ -6,6 +6,8 @@ import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
 import { getS3BucketName, getS3Client } from "@/lib/aws/clients";
 import { hasPdfMagicBytes, validatePdfUploadMetadata } from "@/lib/security/pdfUploadValidation";
 import { toKebabCase } from "@/lib/domain/content";
+import { createRequestLogger } from "@/lib/shared/logger";
+import { getErrorMessage } from "@/lib/shared/errors";
 
 export async function POST(request: NextRequest) {
   try {
@@ -92,7 +94,8 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (dbError) {
-      console.error("Database Insert Error:", dbError);
+      const logger = createRequestLogger("/api/admin/upload");
+      logger.error("Database Insert Error", { error: getErrorMessage(dbError) });
       throw dbError;
     }
 
@@ -103,10 +106,14 @@ export async function POST(request: NextRequest) {
       s3Url,
       publicUrl: s3Url,
     });
-  } catch (error: any) {
-    console.error("Upload Route Error:", error);
+  } catch (error: unknown) {
+    const logger = createRequestLogger("/api/admin/upload");
+    logger.error("Upload Route Error", { error: getErrorMessage(error) });
     return NextResponse.json(
-      { error: "Error al subir el PDF a S3 y registrar en la base de datos", details: error.message },
+      {
+        error: "Error al subir el PDF a S3 y registrar en la base de datos",
+        correlation_id: logger.correlationId,
+      },
       { status: 500 }
     );
   }

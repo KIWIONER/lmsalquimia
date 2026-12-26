@@ -1,5 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
+import { createRequestLogger } from "@/lib/shared/logger";
+import { getErrorMessage } from "@/lib/shared/errors";
 
 function safeCompareSecret(a: string, b: string): boolean {
   const bufA = Buffer.from(a, "utf8");
@@ -30,14 +32,27 @@ export async function POST(request: Request) {
     if (!payload || typeof payload !== "object") {
       return NextResponse.json({ error: "Payload JSON inválido." }, { status: 400 });
     }
-    console.log("Evento recibido desde Supabase:", payload.type || "database_event", payload.record?.nombre || "");
+    const logger = createRequestLogger("/api/v1/integrations/supabase");
+    logger.info("Evento recibido desde Supabase", {
+      eventType: payload.type || "database_event",
+      recordName: payload.record?.nombre || "",
+    });
 
     return NextResponse.json({
       success: true,
       message: "Evento de Supabase recibido.",
     });
   } catch (error: unknown) {
-    console.error("Supabase Integration Route Error:", error);
-    return NextResponse.json({ error: "Error procesando webhook de Supabase" }, { status: 500 });
+    const logger = createRequestLogger("/api/v1/integrations/supabase");
+    logger.error("Supabase Integration Route Error", {
+      error: getErrorMessage(error),
+    });
+    return NextResponse.json(
+      {
+        error: "Error procesando webhook de Supabase",
+        correlation_id: logger.correlationId,
+      },
+      { status: 500 }
+    );
   }
 }

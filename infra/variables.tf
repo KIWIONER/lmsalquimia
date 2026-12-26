@@ -50,6 +50,12 @@ variable "budget_alert_email" {
   default     = ""
 }
 
+variable "alert_email" {
+  description = "Email para suscripción SNS de alertas operativas CloudWatch (DLQ + errores Lambda). Si está vacío, se omite la suscripción email."
+  type        = string
+  default     = ""
+}
+
 variable "supabase_url" {
   description = "URL del proyecto Supabase para actualizar estado de async_jobs desde Lambda"
   type        = string

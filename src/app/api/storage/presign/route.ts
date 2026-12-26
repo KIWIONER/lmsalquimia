@@ -9,6 +9,8 @@ import {
   PresignRequestSchema,
   buildS3ObjectKey,
 } from "@/lib/aws/jobContracts";
+import { createRequestLogger } from "@/lib/shared/logger";
+import { getErrorMessage } from "@/lib/shared/errors";
 
 export const dynamic = "force-dynamic";
 
@@ -80,10 +82,13 @@ export async function POST(request: NextRequest) {
       expiresIn: PRESIGN_EXPIRES_SECONDS,
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Error interno";
-    console.error("Presign Route Error:", error);
+    const logger = createRequestLogger("/api/storage/presign");
+    logger.error("Presign Route Error", { error: getErrorMessage(error) });
     return NextResponse.json(
-      { error: "No se pudo generar la Presigned URL.", details: message },
+      {
+        error: "No se pudo generar la Presigned URL.",
+        correlation_id: logger.correlationId,
+      },
       { status: 500 }
     );
   }

@@ -198,8 +198,24 @@ resource "aws_budgets_budget" "monthly_cost" {
 }
 
 # ==============================================================================
-# 5. Observabilidad y Alertas CloudWatch (DLQ + Errores Lambda)
+# 5. Observabilidad y Alertas CloudWatch (SNS + DLQ + Errores Lambda)
 # ==============================================================================
+resource "aws_sns_topic" "alquimia_alerts" {
+  name = "${local.name_prefix}-alerts"
+
+  tags = {
+    Project     = var.project_name
+    Environment = var.environment
+  }
+}
+
+resource "aws_sns_topic_subscription" "alquimia_alerts_email" {
+  count     = var.alert_email != "" ? 1 : 0
+  topic_arn = aws_sns_topic.alquimia_alerts.arn
+  protocol  = "email"
+  endpoint  = var.alert_email
+}
+
 resource "aws_cloudwatch_metric_alarm" "dlq_visible_messages" {
   alarm_name          = "${local.name_prefix}-dlq-messages-alarm"
   comparison_operator = "GreaterThanOrEqualToThreshold"
@@ -211,6 +227,8 @@ resource "aws_cloudwatch_metric_alarm" "dlq_visible_messages" {
   threshold           = 1
   alarm_description   = "Alerta cuando entran mensajes en la Dead-Letter Queue de jobs asíncronos"
   treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alquimia_alerts.arn]
+  ok_actions          = [aws_sns_topic.alquimia_alerts.arn]
 
   dimensions = {
     QueueName = aws_sqs_queue.alquimia_jobs_dlq.name
@@ -228,6 +246,8 @@ resource "aws_cloudwatch_metric_alarm" "lambda_worker_errors" {
   threshold           = 1
   alarm_description   = "Alerta cuando ocurren errores de ejecución en el worker Lambda cerebro-py"
   treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alquimia_alerts.arn]
+  ok_actions          = [aws_sns_topic.alquimia_alerts.arn]
 
   dimensions = {
     FunctionName = aws_lambda_function.alquimia_worker.function_name

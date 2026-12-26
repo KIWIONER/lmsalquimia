@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { validateAdminCredentials, signAdminToken, ADMIN_COOKIE_NAME } from '@/lib/auth/adminAuth';
 import { checkRateLimit } from '@/lib/redis/rateLimiter';
+import { createRequestLogger } from '@/lib/shared/logger';
+import { getErrorMessage } from '@/lib/shared/errors';
 
 function getClientIp(request: Request): string {
   const realIp = request.headers.get('x-real-ip')?.trim();
@@ -65,9 +67,13 @@ export async function POST(request: Request) {
 
     return response;
   } catch (error: unknown) {
-    console.error('Admin Login API Error:', error);
+    const logger = createRequestLogger('/api/admin/auth/login');
+    logger.error('Admin Login API Error', { error: getErrorMessage(error) });
     return NextResponse.json(
-      { error: 'Error interno en el servidor de autenticación' },
+      {
+        error: 'Error interno en el servidor de autenticación',
+        correlation_id: logger.correlationId,
+      },
       { status: 500 }
     );
   }

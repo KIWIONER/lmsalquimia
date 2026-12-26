@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient as createSupabaseAdminClient } from "@supabase/supabase-js";
 import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
 import { createClient } from "@/lib/supabase/server";
+import { createRequestLogger } from "@/lib/shared/logger";
+import { getErrorMessage } from "@/lib/shared/errors";
 
 export const dynamic = "force-dynamic";
 
@@ -65,10 +67,13 @@ export async function GET(
 
     return NextResponse.json({ job: data });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Error interno";
-    console.error("GET /api/jobs/[id] Error:", error);
+    const logger = createRequestLogger("/api/jobs/[id]");
+    logger.error("GET /api/jobs/[id] Error", { error: getErrorMessage(error) });
     return NextResponse.json(
-      { error: "Error consultando estado del trabajo.", details: message },
+      {
+        error: "Error consultando estado del trabajo.",
+        correlation_id: logger.correlationId,
+      },
       { status: 500 }
     );
   }
