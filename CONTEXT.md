@@ -112,7 +112,12 @@ lmsalquimia/
 │   │   ├── login/ & auth/callback/ # Autenticación Supabase SSR
 │   │   └── planificacion/          # Cronograma Gantt de estudio
 │   ├── components/                 # UI modular (lesson/, pdf/, quiz/, admin/)
-│   ├── lib/                        # Capa de datos, Supabase SSR, pdfSync, tracking, auth
+│   ├── lib/                        # Capa modular organizada por dominio y transversales
+│   │   ├── auth/                   # Autenticación admin y utilidades de sesión
+│   │   ├── domain/                 # books, codeFormatter, content, markdownPlugins, pdfSync, tracking
+│   │   ├── security/               # pdfUploadValidation, safePdfFetch
+│   │   ├── shared/                 # cerebroClient, logger, supabase
+│   │   └── supabase/               # Clientes SSR (client/server)
 │   ├── store/                      # Estado global Zustand (chatStore, quizStore, uiStore)
 │   └── types/                      # Tipos TypeScript de base de datos
 ├── cerebro-py/                     # Microservicio / Core Python (FastAPI + Pydantic + PyMuPDF)

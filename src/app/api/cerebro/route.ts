@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
 import { parseCerebroRequest } from "@/lib/schemas/cerebro";
 import { getCerebroHeaders } from "@/lib/shared/cerebroClient";
+import { createRequestLogger } from "@/lib/shared/logger";
+import { getErrorMessage } from "@/lib/shared/errors";
 import {
   buildKnowledgeCacheKey,
   checkRateLimit,
@@ -210,12 +212,12 @@ export async function POST(request: NextRequest) {
       headers: { "X-Cache-Hit": "false" },
     });
   } catch (error: unknown) {
-    const details = error instanceof Error ? error.message : "Error desconocido";
-    console.error("API Cerebro Route Error:", error);
+    const logger = createRequestLogger("/api/cerebro");
+    logger.error("API Cerebro Route Error", { error: getErrorMessage(error) });
     return NextResponse.json(
       {
         error: "El Cerebro de Alquimia no pudo procesar la solicitud en este momento.",
-        details,
+        correlation_id: logger.correlationId,
       },
       { status: 503 }
     );

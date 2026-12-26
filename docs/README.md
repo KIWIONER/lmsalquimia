@@ -26,8 +26,10 @@
 - **Infraestructura AWS / Terraform:** [infra/README.md](../infra/README.md)
 - **Matriz RLS de seguridad SQL:** [supabase/RLS_MATRIX.md](../supabase/RLS_MATRIX.md)
 - **Política de seguridad:** [SECURITY.md](../SECURITY.md)
-- **Planes de trabajo activos (`docs/plans/`):**
-  - [consolidacion-deuda-tecnica-implementation-plan.md](./plans/consolidacion-deuda-tecnica-implementation-plan.md) *(Fases 1–5 aplicadas)*
+- **Planes de trabajo activos (`docs/deuda-tecnica/` y `docs/plans/`):**
+  - [implementation-plan-deuda-tecnica.md](./deuda-tecnica/implementation-plan-deuda-tecnica.md) *(En ejecución)*
+  - [informe-deuda-tecnica.md](./deuda-tecnica/informe-deuda-tecnica.md)
+  - [consolidacion-deuda-tecnica-implementation-plan.md](./deuda-tecnica/consolidacion-deuda-tecnica-implementation-plan.md) *(Fases 1–5 aplicadas)*
   - [pipeline-ingesta-salud-fiable-implementation-plan.md](./plans/pipeline-ingesta-salud-fiable-implementation-plan.md)
   - [salto-9-5-cloud-rag-evals-implementation-plan.md](./plans/salto-9-5-cloud-rag-evals-implementation-plan.md)
 
@@ -35,7 +37,7 @@
 
 - [auditorias/](../auditorias/) — Informes puntuales (seguridad, benchmark AWS, evals RAG).
 - [.github/checklist-audit/](../.github/checklist-audit/) — Checklists e informes de auditoría de seguridad crítica.
-- [.github/audit/AUDIT.md](../.github/audit/AUDIT.md) — Registro consolidado de auditoría.
+- [audit/AUDIT.md](../audit/AUDIT.md) — Registro consolidado de auditoría.
 
 ## Archivo Histórico / Referencia de Fases
 
@@ -44,7 +46,7 @@
 
 ---
 
-## Deuda técnica conocida (pendiente)
+## Deuda técnica conocida (en remediación)
 
-- *Sin deuda de código pendiente.* (`@nanostores/react`, `n8n`, `vectorstore_supabase.py` y el fallback síncrono de `pdf-parse` han sido eliminados; `src/lib/` reorganizado).
+- Ver diagnóstico completo y plan de remediación en [docs/deuda-tecnica/](./deuda-tecnica/informe-deuda-tecnica.md).
 - **Evolución de producto futura:** métricas de tráfico real, pruebas de carga y alertas automatizadas sobre DLQ / latencia `p95`.

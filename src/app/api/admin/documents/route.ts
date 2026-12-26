@@ -3,6 +3,8 @@ import { createClient } from "@supabase/supabase-js";
 import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
 import { toKebabCase } from "@/lib/domain/content";
 import { getCerebroHeaders } from "@/lib/shared/cerebroClient";
+import { createRequestLogger } from "@/lib/shared/logger";
+import { getErrorMessage } from "@/lib/shared/errors";
 
 function getSupabaseAdmin() {
   const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -30,8 +32,16 @@ export async function GET(request: NextRequest) {
 
     if (error) throw error;
     return NextResponse.json({ success: true, documents: data || [] });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    const logger = createRequestLogger("/api/admin/documents [GET]");
+    logger.error("Documents GET Error", { error: getErrorMessage(error) });
+    return NextResponse.json(
+      {
+        error: "No se pudieron obtener los documentos.",
+        correlation_id: logger.correlationId,
+      },
+      { status: 500 }
+    );
   }
 }
 
@@ -87,11 +97,16 @@ export async function POST(request: NextRequest) {
           body: JSON.stringify({ pdf_url }),
         });
         if (!pyRes.ok) {
+          const logger = createRequestLogger("/api/admin/documents [POST:structure]");
           const errText = await pyRes.text().catch(() => "");
+          logger.error("cerebro-py structure failed", {
+            status: pyRes.status,
+            upstream: errText.slice(0, 500),
+          });
           return NextResponse.json(
             {
               error: "cerebro-py no pudo estructurar el PDF.",
-              details: errText || `HTTP ${pyRes.status}`,
+              correlation_id: logger.correlationId,
             },
             { status: 502 }
           );
@@ -107,11 +122,13 @@ export async function POST(request: NextRequest) {
           }));
           joinedContent = blocks.map(b => `## ${b.title}\n${b.content}`).join("\n\n");
         }
-      } catch (pyErr: any) {
+      } catch (pyErr: unknown) {
+        const logger = createRequestLogger("/api/admin/documents [POST:structure]");
+        logger.error("cerebro-py unavailable", { error: getErrorMessage(pyErr) });
         return NextResponse.json(
           {
             error: "El servicio cerebro-py no está disponible para estructurar el PDF.",
-            details: pyErr?.message || "Error de conexión",
+            correlation_id: logger.correlationId,
           },
           { status: 503 }
         );
@@ -295,8 +312,15 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ error: "Acción no válida" }, { status: 400 });
-  } catch (error: any) {
-    console.error("Documents Route Error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    const logger = createRequestLogger("/api/admin/documents [POST]");
+    logger.error("Documents Route Error", { error: getErrorMessage(error) });
+    return NextResponse.json(
+      {
+        error: "Error interno al procesar la operación sobre documentos.",
+        correlation_id: logger.correlationId,
+      },
+      { status: 500 }
+    );
   }
 }

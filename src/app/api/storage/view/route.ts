@@ -6,6 +6,8 @@ import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
 import { getS3BucketName, getS3Client } from "@/lib/aws/clients";
 import { ALLOWED_S3_PREFIXES, PRESIGN_EXPIRES_SECONDS } from "@/lib/aws/jobContracts";
 import { checkRateLimit } from "@/lib/redis/rateLimiter";
+import { createRequestLogger } from "@/lib/shared/logger";
+import { getErrorMessage } from "@/lib/shared/errors";
 
 export const dynamic = "force-dynamic";
 
@@ -139,10 +141,13 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.redirect(signedUrl, { status: 307 });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Error interno";
-    console.error("Storage View Error:", error);
+    const logger = createRequestLogger("/api/storage/view");
+    logger.error("Storage View Error", { error: getErrorMessage(error) });
     return NextResponse.json(
-      { error: "No se pudo resolver la visualización del PDF.", details: message },
+      {
+        error: "No se pudo resolver la visualización del PDF.",
+        correlation_id: logger.correlationId,
+      },
       { status: 500 }
     );
   }

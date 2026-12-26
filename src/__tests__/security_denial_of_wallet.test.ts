@@ -11,6 +11,10 @@ vi.mock("@/lib/supabase/server", () => ({
   })),
 }));
 
+vi.mock("@aws-sdk/s3-request-presigner", () => ({
+  getSignedUrl: vi.fn(async () => "https://test-bucket.s3.eu-west-1.amazonaws.com/signed.pdf"),
+}));
+
 import { POST as cerebroPost } from "../app/api/cerebro/route";
 import { GET as storageViewGet } from "../app/api/storage/view/route";
 
@@ -20,11 +24,18 @@ describe("Anti Denial-of-Wallet & Kill-Switches", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("AWS_S3_BUCKET", "test-bucket");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new Error("connect ECONNREFUSED mock"))
+    );
     delete process.env.PAUSE_CEREBRO_AI;
     delete process.env.DEMO_DAILY_LIMIT;
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     if (originalPause === undefined) delete process.env.PAUSE_CEREBRO_AI;
     else process.env.PAUSE_CEREBRO_AI = originalPause;
 

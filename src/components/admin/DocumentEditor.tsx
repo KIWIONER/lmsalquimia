@@ -839,7 +839,7 @@ const DocumentEditor = () => {
                 return;
             }
             
-            // 1. Llamar al endpoint seguro del servidor que procesa con pdf-parse y sincroniza con Supabase
+            // 1. Llamar al endpoint seguro del servidor que delega en cerebro-py (PyMuPDF) y sincroniza con Supabase
             const res = await fetch('/api/admin/documents', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
