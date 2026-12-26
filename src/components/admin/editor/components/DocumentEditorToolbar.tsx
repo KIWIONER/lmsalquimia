@@ -19,6 +19,7 @@ interface DocumentEditorToolbarProps {
   onAutoStructure: () => void;
   onManualSave: () => void;
   onRunDemoSample: () => void;
+  onOpenDatasets: () => void;
   onLogout: () => void;
 }
 
@@ -36,6 +37,7 @@ export function DocumentEditorToolbar({
   onAutoStructure,
   onManualSave,
   onRunDemoSample,
+  onOpenDatasets,
   onLogout,
 }: DocumentEditorToolbarProps) {
   return (
@@ -59,16 +61,27 @@ export function DocumentEditorToolbar({
             </div>
           </a>
         </div>
-        <button
-          type="button"
-          disabled
-          aria-disabled="true"
-          title="Bloqueado temporalmente"
-          className="px-4 py-2 rounded-xl bg-slate-200 text-slate-400 font-black text-xs cursor-not-allowed select-none flex items-center gap-2 border border-slate-200"
-        >
-          <span>🔒</span>
-          <span>Datasets ML & Cerebro</span>
-        </button>
+        {isDemoTeacher ? (
+          <button
+            type="button"
+            disabled
+            aria-disabled="true"
+            title="No disponible en modo Demo Profesor"
+            className="px-4 py-2 rounded-xl bg-slate-200 text-slate-400 font-black text-xs cursor-not-allowed select-none flex items-center gap-2 border border-slate-200"
+          >
+            <span>🔒</span>
+            <span>Datasets ML & Cerebro</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onOpenDatasets}
+            className="px-4 py-2 rounded-xl bg-slate-900 text-white font-black text-xs hover:bg-medical-green-600 transition-all shadow-sm flex items-center gap-2"
+          >
+            <span>🤖</span>
+            <span>Datasets ML & Cerebro</span>
+          </button>
+        )}
 
         <div className="flex items-center gap-3">
           <button

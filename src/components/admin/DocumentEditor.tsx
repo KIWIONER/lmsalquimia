@@ -63,6 +63,7 @@ const DocumentEditor = () => {
           onAutoStructure={editor.handleAutoStructure}
           onManualSave={actions.handleManualSave}
           onRunDemoSample={editor.handleRunDemoSample}
+          onOpenDatasets={() => editor.setIsDatasetModalOpen(true)}
           onLogout={editor.handleLogout}
         />
 

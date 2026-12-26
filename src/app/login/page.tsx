@@ -1,16 +1,19 @@
 'use client';
 
-import React, { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { Suspense, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { resolvePostLoginPath } from '@/lib/auth/redirect';
 import { getErrorMessage } from '@/lib/shared/errors';
 
-export default function LoginPage() {
+function LoginFormContent() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const rawNext = searchParams.get('next');
   const isDemoDisabled = process.env.NEXT_PUBLIC_DISABLE_DEMO_LOGIN === 'true';
 
   const supabase = createClient();
@@ -23,14 +26,19 @@ export default function LoginPage() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      // Asegurar que cualquier sesión previa de profesor/admin quede cerrada al entrar como alumno
-      await fetch('/api/admin/auth/logout', { method: 'POST' }).catch(() => {});
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email: targetEmail,
         password: targetPassword,
       });
       if (error) throw error;
-      router.push('/dashboard');
+
+      const role =
+        typeof data.user?.app_metadata?.role === 'string'
+          ? data.user.app_metadata.role
+          : 'student';
+
+      const targetRoute = resolvePostLoginPath(role, rawNext);
+      router.push(targetRoute);
       router.refresh();
     } catch (err: unknown) {
       setErrorMsg(getErrorMessage(err) || 'Error en la autenticación');
@@ -104,28 +112,28 @@ export default function LoginPage() {
         </form>
 
         {!isDemoDisabled && (
-        <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-black uppercase tracking-wider text-emerald-800">
-              Modo Demo — Alumno
-            </span>
-            <span className="text-[10px] font-semibold text-emerald-700 bg-white px-2 py-0.5 rounded-md border border-emerald-200">
-              Lectura y Evaluaciones
-            </span>
+          <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-black uppercase tracking-wider text-emerald-800">
+                Modo Demo — Alumno
+              </span>
+              <span className="text-[10px] font-semibold text-emerald-700 bg-white px-2 py-0.5 rounded-md border border-emerald-200">
+                Lectura y Evaluaciones
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              Usuario: <code className="font-mono font-semibold text-slate-800">demo.alumno@alquimia.es</code><br />
+              Clave: <code className="font-mono font-semibold text-slate-800">DemoAlumno2026!</code>
+            </p>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => signInWithEmail('demo.alumno@alquimia.es', 'DemoAlumno2026!')}
+              className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all disabled:opacity-50"
+            >
+              Entrar como Alumno Demo
+            </button>
           </div>
-          <p className="text-[11px] text-slate-600 leading-relaxed">
-            Usuario: <code className="font-mono font-semibold text-slate-800">demo.alumno@alquimia.es</code><br />
-            Clave: <code className="font-mono font-semibold text-slate-800">DemoAlumno2026!</code>
-          </p>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => signInWithEmail('demo.alumno@alquimia.es', 'DemoAlumno2026!')}
-            className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all disabled:opacity-50"
-          >
-            Entrar como Alumno Demo
-          </button>
-        </div>
         )}
 
         <p className="text-[11px] text-center text-slate-400 pt-2 border-t border-slate-100">
@@ -133,5 +141,19 @@ export default function LoginPage() {
         </p>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-full flex items-center justify-center p-6 bg-slate-50 text-xs font-bold uppercase tracking-widest text-slate-400">
+          Cargando acceso...
+        </div>
+      }
+    >
+      <LoginFormContent />
+    </Suspense>
   );
 }
