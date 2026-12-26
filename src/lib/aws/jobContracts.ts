@@ -2,9 +2,11 @@ import { z } from "zod";
 
 export const MAX_PDF_BYTES = 25 * 1024 * 1024; // 25 MB
 export const PRESIGN_EXPIRES_SECONDS = 300; // 5 minutos
+export const DATASET_INLINE_MAX_BYTES = Math.floor(3.5 * 1024 * 1024); // Margen bajo el límite ~4.5 MB de Vercel
 
 export const ALLOWED_S3_PREFIXES = [
   "uploads/pdfs",
+  "datasets",
   "generated/certificates",
   "generated/reports",
 ] as const;
@@ -105,4 +107,15 @@ export function buildS3ObjectKey(
 ): string {
   const safeUserId = userId.replace(/[^a-zA-Z0-9_-]/g, "");
   return `${prefix}/${safeUserId}/${Date.now()}_${fileName}`;
+}
+
+export function buildDatasetObjectKey(
+  asignatura: string,
+  unit: string,
+  fileName: string
+): string {
+  const safeAsignatura = asignatura.replace(/[^a-zA-Z0-9_-]/g, "");
+  const safeUnit = unit.replace(/[^a-zA-Z0-9_-]/g, "");
+  const safeFile = fileName.replace(/[^a-zA-Z0-9._-]/g, "");
+  return `datasets/${safeAsignatura}/${safeUnit}/${safeFile}`;
 }

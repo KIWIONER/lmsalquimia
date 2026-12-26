@@ -58,3 +58,6 @@ ai_prompt.md
 memory/
 .vercel
 .env*
+
+# Migrated local datasets (source of truth is AWS S3: datasets/)
+data/datasets/
