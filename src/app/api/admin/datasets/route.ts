@@ -7,7 +7,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { z } from "zod";
-import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
+import { ADMIN_PANEL_ROLES, requireRole } from "@/lib/auth/sessionAuth";
 import { getS3BucketName, getS3Client } from "@/lib/aws/clients";
 import {
   DATASET_INLINE_MAX_BYTES,
@@ -316,11 +316,11 @@ function loadDatasetsFromLocal(asignatura: string, unit: string) {
 
 export async function GET(request: NextRequest) {
   try {
-    const token = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
-    const session = token ? await verifyAdminToken(token) : null;
-    if (!session) {
-      return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-    }
+    const auth = await requireRole(request, ADMIN_PANEL_ROLES, {
+      unauthorizedMessage: "No autorizado",
+    });
+    if (!auth.ok) return auth.response;
+    const { session } = auth;
     if (session.role === "demo_teacher") {
       return NextResponse.json(
         { error: "El modo Demo Profesor no permite acceder a datasets internos." },

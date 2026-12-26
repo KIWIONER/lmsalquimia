@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 const mockSend = vi.fn();
 const mockGetSignedUrl = vi.fn();
 const mockVerifyAdminToken = vi.fn();
+const mockGetUser = vi.fn();
 
 vi.mock("@/lib/aws/clients", () => ({
   getS3BucketName: () => "alquimia-test-bucket",
@@ -12,6 +13,14 @@ vi.mock("@/lib/aws/clients", () => ({
 
 vi.mock("@aws-sdk/s3-request-presigner", () => ({
   getSignedUrl: (...args: unknown[]) => mockGetSignedUrl(...args),
+}));
+
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: vi.fn(async () => ({
+    auth: {
+      getUser: mockGetUser,
+    },
+  })),
 }));
 
 vi.mock("@/lib/auth/adminAuth", () => ({
@@ -44,10 +53,13 @@ function s3TextBody(text: string) {
 
 describe("GET /api/admin/datasets (S3 backend)", () => {
   const originalSource = process.env.DATASETS_SOURCE;
+  const originalLegacy = process.env.ALLOW_LEGACY_ADMIN_AUTH;
 
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.DATASETS_SOURCE = "s3";
+    process.env.ALLOW_LEGACY_ADMIN_AUTH = "true";
+    mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
     mockVerifyAdminToken.mockResolvedValue({
       email: "admin@alquimia.es",
       role: "admin",
@@ -57,6 +69,7 @@ describe("GET /api/admin/datasets (S3 backend)", () => {
 
   afterEach(() => {
     process.env.DATASETS_SOURCE = originalSource;
+    process.env.ALLOW_LEGACY_ADMIN_AUTH = originalLegacy;
   });
 
   it("lista unidades y parsea JSON/JSONL desde S3 para una UD individual", async () => {

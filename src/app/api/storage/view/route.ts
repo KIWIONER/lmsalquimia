@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createClient } from "@/lib/supabase/server";
-import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
+import { ADMIN_PANEL_ROLES, getAuthenticatedSession } from "@/lib/auth/sessionAuth";
 import { getS3BucketName, getS3Client } from "@/lib/aws/clients";
 import { ALLOWED_S3_PREFIXES, PRESIGN_EXPIRES_SECONDS } from "@/lib/aws/jobContracts";
 import { checkRateLimit } from "@/lib/redis/rateLimiter";
@@ -12,20 +12,12 @@ import { getErrorMessage } from "@/lib/shared/errors";
 export const dynamic = "force-dynamic";
 
 async function resolveActor(request: NextRequest): Promise<{ isAdmin: boolean; userId: string | null }> {
-  const adminToken = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
-  if (adminToken) {
-    const adminSession = await verifyAdminToken(adminToken);
-    if (adminSession?.email) {
-      return { isAdmin: true, userId: null };
-    }
+  const session = await getAuthenticatedSession(request);
+  if (!session) return { isAdmin: false, userId: null };
+  if (ADMIN_PANEL_ROLES.includes(session.role)) {
+    return { isAdmin: true, userId: session.source === "supabase" ? session.userId : null };
   }
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  return { isAdmin: false, userId: user?.id ?? null };
+  return { isAdmin: false, userId: session.userId };
 }
 
 async function canStudentAccessKey(userId: string, key: string): Promise<boolean> {

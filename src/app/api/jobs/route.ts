@@ -4,8 +4,7 @@ import { SendMessageCommand } from "@aws-sdk/client-sqs";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createClient as createSupabaseAdminClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
-import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
-import { createClient } from "@/lib/supabase/server";
+import { getAuthenticatedSession } from "@/lib/auth/sessionAuth";
 import { getS3BucketName, getS3Client, getSQSClient, getSQSQueueUrl } from "@/lib/aws/clients";
 import { AsyncJobEnqueueSchema } from "@/lib/aws/jobContracts";
 import { getCerebroHeaders } from "@/lib/shared/cerebroClient";
@@ -135,15 +134,8 @@ async function runLocalPdfJob(params: {
 
 export async function POST(request: NextRequest) {
   try {
-    const adminToken = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
-    const adminSession = adminToken ? await verifyAdminToken(adminToken) : null;
-
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user && !adminSession) {
+    const session = await getAuthenticatedSession(request);
+    if (!session) {
       return NextResponse.json(
         { error: "No autorizado. Se requiere sesión Supabase o de administrador." },
         { status: 401 }
@@ -171,7 +163,7 @@ export async function POST(request: NextRequest) {
 
     const serviceDb = getServiceSupabase();
 
-    if (adminSession?.role === "demo_teacher") {
+    if (session.role === "demo_teacher") {
       const targetDocId = "documentoId" in payload ? payload.documentoId : undefined;
       if (jobType !== "pdf_structure" || !targetDocId) {
         return NextResponse.json(
@@ -193,7 +185,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const jobUserId = await resolveJobUserId(serviceDb, user?.id);
+    const jobUserId = await resolveJobUserId(
+      serviceDb,
+      session.source === "supabase" ? session.userId : undefined
+    );
 
     const { error: dbError } = await serviceDb.from("async_jobs").insert([
       {

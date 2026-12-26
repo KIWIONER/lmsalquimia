@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { randomUUID } from "node:crypto";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { createClient } from "@supabase/supabase-js";
-import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
+import { ADMIN_PANEL_ROLES, requireRole } from "@/lib/auth/sessionAuth";
 import { getS3BucketName, getS3Client } from "@/lib/aws/clients";
 import { hasPdfMagicBytes, validatePdfUploadMetadata } from "@/lib/security/pdfUploadValidation";
 import { toKebabCase } from "@/lib/domain/content";
@@ -11,12 +11,11 @@ import { getErrorMessage } from "@/lib/shared/errors";
 
 export async function POST(request: NextRequest) {
   try {
-    const token = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
-    const session = token ? await verifyAdminToken(token) : null;
-
-    if (!session) {
-      return NextResponse.json({ error: "No autorizado. Sesión de administrador requerida." }, { status: 401 });
-    }
+    const auth = await requireRole(request, ADMIN_PANEL_ROLES, {
+      unauthorizedMessage: "No autorizado. Sesión de administrador requerida.",
+    });
+    if (!auth.ok) return auth.response;
+    const { session } = auth;
     if (session.role === "demo_teacher") {
       return NextResponse.json(
         { error: "El modo Demo Profesor no permite subir PDFs externos. Usa el PDF de muestra incluido." },

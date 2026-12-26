@@ -50,6 +50,8 @@ describe("Error Hardening (No Internal Error Leakage)", () => {
     vi.stubEnv("AWS_S3_BUCKET", "test-bucket");
     vi.stubEnv("SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role");
+    vi.stubEnv("ALLOW_LEGACY_ADMIN_AUTH", "true");
+    mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
     vi.stubGlobal(
       "fetch",
       vi.fn().mockRejectedValue(new Error("SECRET_DB_TOKEN_CEREBRO_INTERNAL"))

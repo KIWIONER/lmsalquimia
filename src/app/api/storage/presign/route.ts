@@ -1,8 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { createClient } from "@/lib/supabase/server";
-import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
+import { ADMIN_PANEL_ROLES, getAuthenticatedSession } from "@/lib/auth/sessionAuth";
 import { getS3BucketName, getS3Client } from "@/lib/aws/clients";
 import {
   PRESIGN_EXPIRES_SECONDS,
@@ -15,20 +14,14 @@ import { getErrorMessage } from "@/lib/shared/errors";
 export const dynamic = "force-dynamic";
 
 async function resolveAuthenticatedActorId(request: NextRequest): Promise<string | null> {
-  const adminToken = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
-  if (adminToken) {
-    const adminSession = await verifyAdminToken(adminToken);
-    if (adminSession?.email) {
-      return `admin_${adminSession.email.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
-    }
+  const session = await getAuthenticatedSession(request);
+  if (!session) return null;
+  if (session.source === "legacy_cookie" || ADMIN_PANEL_ROLES.includes(session.role)) {
+    return session.source === "supabase"
+      ? session.userId
+      : `admin_${session.email.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
   }
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  return user?.id ?? null;
+  return session.userId;
 }
 
 export async function POST(request: NextRequest) {
