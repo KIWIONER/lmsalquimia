@@ -94,7 +94,6 @@ def synthesize_clinical_question(
     """Construye una pregunta de opción múltiple con rigor clínico y pedagógico."""
     title = fact["title"]
     sentences = fact["sentences"]
-    primary_sentence = sentences[0] if sentences else f"En el estudio de {title}, se deben analizar los procesos bioquímicos y dietéticos fundamentales."
 
     # Plantillas de preguntas clínicas según dificultad
     if difficulty >= 7:
