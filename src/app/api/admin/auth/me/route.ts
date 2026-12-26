@@ -1,30 +1,25 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { verifyAdminToken, ADMIN_COOKIE_NAME } from '@/lib/auth/adminAuth';
+import { ADMIN_PANEL_ROLES, getAuthenticatedSession } from '@/lib/auth/sessionAuth';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   try {
-    const token = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
+    const session = await getAuthenticatedSession(request);
 
-    if (!token) {
-      return NextResponse.json({ authenticated: false }, { status: 401 });
-    }
-
-    const payload = await verifyAdminToken(token);
-
-    if (!payload) {
+    if (!session || !ADMIN_PANEL_ROLES.includes(session.role)) {
       return NextResponse.json({ authenticated: false }, { status: 401 });
     }
 
     return NextResponse.json({
       authenticated: true,
       user: {
-        email: payload.email,
-        role: payload.role,
-      }
+        email: session.email,
+        role: session.role,
+        source: session.source,
+      },
     });
-  } catch (error) {
+  } catch {
     return NextResponse.json({ authenticated: false }, { status: 401 });
   }
 }

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { verifyAdminToken, ADMIN_COOKIE_NAME } from '@/lib/auth/adminAuth';
+import { ADMIN_PANEL_ROLES, requireRole } from '@/lib/auth/sessionAuth';
 import { createRequestLogger } from '@/lib/shared/logger';
 import { getErrorMessage } from '@/lib/shared/errors';
 
@@ -22,9 +22,10 @@ function getSupabaseAdmin() {
 
 export async function GET(request: NextRequest) {
   try {
-    const token = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
-    const session = token ? await verifyAdminToken(token) : null;
-    if (!session) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+    const auth = await requireRole(request, ADMIN_PANEL_ROLES, {
+      unauthorizedMessage: 'No autorizado',
+    });
+    if (!auth.ok) return auth.response;
 
     const { searchParams } = new URL(request.url);
     const docId = searchParams.get('doc_id');
@@ -56,9 +57,11 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const token = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
-    const session = token ? await verifyAdminToken(token) : null;
-    if (!session) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+    const auth = await requireRole(request, ADMIN_PANEL_ROLES, {
+      unauthorizedMessage: 'No autorizado',
+    });
+    if (!auth.ok) return auth.response;
+    const { session } = auth;
 
     const body = await request.json();
     const { action, documento_id, cards, id, fields, card, ids } = body;

@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
+import { getAuthenticatedSession } from "@/lib/auth/sessionAuth";
 import { parseCerebroRequest } from "@/lib/schemas/cerebro";
 import { getCerebroHeaders } from "@/lib/shared/cerebroClient";
 import { createRequestLogger } from "@/lib/shared/logger";
@@ -27,16 +26,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const adminToken = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
-    const adminSession = adminToken ? await verifyAdminToken(adminToken) : null;
-
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
-
-    const actorId = user?.id || (adminSession?.email ? `admin:${adminSession.email}` : null);
-    if (!actorId) {
+    const session = await getAuthenticatedSession(request);
+    const actorId = session
+      ? session.source === "supabase"
+        ? session.userId
+        : `admin:${session.email}`
+      : null;
+    if (!session || !actorId) {
       return NextResponse.json(
         { error: "No autorizado. Se requiere sesión autenticada para consultar a Alquimia IA." },
         {
@@ -70,7 +66,10 @@ export async function POST(request: NextRequest) {
     const body = parsed.data;
     const rateKey = actorId;
 
-    if (user?.email?.toLowerCase() === "demo.alumno@alquimia.es") {
+    if (
+      session.role === "demo_student" ||
+      session.email === "demo.alumno@alquimia.es"
+    ) {
       if (
         process.env.DISABLE_DEMO_LOGIN === "true" ||
         process.env.NEXT_PUBLIC_DISABLE_DEMO_LOGIN === "true"
@@ -80,7 +79,7 @@ export async function POST(request: NextRequest) {
           { status: 403, headers: { "Cache-Control": "no-store" } }
         );
       }
-      const demoRl = await checkRateLimit(user.id, "demo_daily");
+      const demoRl = await checkRateLimit(session.userId, "demo_daily");
       if (!demoRl.allowed) {
         return NextResponse.json(
           {
@@ -189,7 +188,7 @@ export async function POST(request: NextRequest) {
       body: JSON.stringify({
         query: queryText,
         sessionId: body.sessionId || "default",
-        userId: user?.id || "anonymous",
+        userId: session.source === "supabase" ? session.userId : session.email || "anonymous",
         topics: body.topics || [],
         ramaCientifica: body.ramaCientifica || null,
       }),
