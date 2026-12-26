@@ -1,32 +1,11 @@
 'use client';
 import { ListOrdered } from 'lucide-react';
 import DatasetViewerModal from './DatasetViewerModal';
-
-function extractAIText(data: any): string {
-    if (!data) return "";
-    if (typeof data === "string") return data;
-    if (Array.isArray(data)) {
-        if (data.length === 0) return "";
-        for (const item of data) {
-            const res = extractAIText(item);
-            if (res) return res;
-        }
-    }
-    if (typeof data === "object") {
-        return (
-            extractAIText(data.output) ||
-            extractAIText(data.text) ||
-            extractAIText(data.content) ||
-            extractAIText(data.response) ||
-            extractAIText(data.message) ||
-            extractAIText(data.reply) ||
-            extractAIText(data.json) ||
-            extractAIText(data.data) ||
-            ""
-        );
-    }
-    return "";
-}
+import type { Editor } from '@tiptap/react';
+import { extractAIText, type AdminDocument, type AdminCard, type PreviewMode, type PromptModalState } from './editor/types';
+import { DocItem } from './editor/DocItem';
+import { SortableIndexItem } from './editor/SortableIndexItem';
+import { SortableCard } from './editor/SortableCard';
 import { normalizeCardContent } from '@/lib/domain/codeFormatter';
 import { extractCardSearchAnchor, buildPdfViewerUrl } from '@/lib/domain/pdfSync';
 import { PdfCanvasViewer, resolvePdfViewerUrl } from '@/components/pdf/PdfCanvasViewer';
@@ -53,272 +32,18 @@ import {
   SortableContext,
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
-  useSortable,
 } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers';
-
-// --- SUB-COMPONENTES AUXILIARES (DEFINIDOS FUERA PARA EVITAR RE-RENDER) ---
-
-const DocItem: React.FC<any> = ({ doc, isSelected, onSelect, onRename, onDelete }) => {
-    const [isEditing, setIsEditing] = useState(false);
-    const [tempName, setTempName] = useState(doc.nombre);
-    const cardCount = doc.tarjetas?.length || 0;
-    
-    const handleSave = () => { onRename(doc.id, tempName); setIsEditing(false); };
-    
-    return (
-        <div className="mb-1.5 flex items-center group/doc mr-2">
-            <div className={`flex-1 flex items-center gap-3 py-2.5 px-4 rounded-xl border transition-all ${isSelected ? 'bg-white border-medical-green-500 shadow-md ring-2 ring-medical-green-50' : 'border-transparent text-slate-400 hover:bg-white hover:border-slate-100 hover:shadow-sm'}`}>
-                {/* INDICADOR DE ESTADO (PUNTO) */}
-                <div className={`w-2 h-2 rounded-full shrink-0 ${cardCount > 0 ? 'bg-medical-green-500 shadow-[0_0_8px_rgba(34,197,94,0.4)]' : 'bg-slate-200 shadow-inner'}`} />
-                
-                {isEditing ? (
-                    <input autoFocus value={tempName} onChange={e => setTempName(e.target.value)} onBlur={handleSave} onKeyDown={e => e.key === 'Enter' && handleSave()} className="bg-transparent border-none text-slate-900 font-bold text-[11px] uppercase tracking-wider focus:outline-none w-full" />
-                ) : (
-                    <div className="flex-1 flex items-center justify-between gap-2 overflow-hidden">
-                        <div className="flex flex-col min-w-0" onClick={() => onSelect(doc)}>
-                            <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="font-black text-[11px] uppercase tracking-wider cursor-pointer text-left break-words leading-tight text-slate-700 truncate">{doc.nombre}</span>
-                                {doc.estado === 'borrador' && (
-                                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[7px] font-black uppercase tracking-wider shrink-0">Borrador</span>
-                                )}
-                            </div>
-                            <span className={`text-[8px] font-bold uppercase tracking-widest mt-0.5 ${cardCount > 0 ? 'text-medical-green-600' : 'text-slate-300'}`}>
-                                {cardCount > 0 ? `${cardCount} temas listos` : 'Vacío (IA)'}
-                            </span>
-                        </div>
-                        <div className="flex items-center gap-1 opacity-0 group-hover/doc:opacity-100 transition-all shrink-0">
-                            <button onClick={(e) => { e.stopPropagation(); setIsEditing(true); }} className="p-1 hover:text-medical-green-600 transition-all" title="Renombrar Unidad">
-                                <svg xmlns="http://www.w3.org/2000/svg" className="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
-                            </button>
-                            <button onClick={(e) => { e.stopPropagation(); onDelete(doc.id); }} className="p-1 hover:text-red-500 transition-all" title="Eliminar Unidad">
-                                <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                            </button>
-                        </div>
-                    </div>
-                )}
-            </div>
-        </div>
-    );
-};
-
-const SortableIndexItem: React.FC<any> = ({ id, index, titulo, needsReview, onSelect, isActive, isSelected, onToggleSelect, onDelete }) => {
-    const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
-    const style: React.CSSProperties = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.3 : 1, position: 'relative', zIndex: 10 };
-    
-    return (
-        <div ref={setNodeRef} style={style} className="mb-2 relative group/item">
-            {/* CHECKBOX SELECTION */}
-            <div className="absolute -left-9 top-1/2 -translate-y-1/2 flex items-center gap-2">
-                <button 
-                    onClick={(e) => { e.stopPropagation(); onToggleSelect(id); }}
-                    className={`w-5 h-5 rounded-md border-2 transition-all flex items-center justify-center ${isSelected ? 'bg-medical-green-500 border-medical-green-500 text-white shadow-sm' : 'bg-white border-slate-200 hover:border-slate-400'}`}
-                >
-                    {isSelected && <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="4"><path d="M5 13l4 4L19 7" /></svg>}
-                </button>
-            </div>
-
-            <div
-                role="button"
-                tabIndex={0}
-                onClick={onSelect}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(); } }}
-                className={`w-full text-left py-2.5 px-4 rounded-xl flex items-start gap-3 transition-all border-2 cursor-pointer ${
-                    isActive
-                        ? 'bg-medical-green-500 text-white border-medical-green-500 shadow-lg'
-                        : needsReview
-                            ? 'bg-orange-50/40 border-orange-200/80 text-slate-700 hover:border-orange-300 hover:shadow-sm'
-                            : 'bg-white border-slate-50 text-slate-500 hover:border-slate-200 hover:shadow-sm'
-                }`}
-            >
-                <span className={`flex-shrink-0 text-[10px] font-black w-6 h-6 rounded-lg flex items-center justify-center border mt-0.5 ${isActive ? 'bg-medical-green-600 border-medical-green-400' : 'bg-slate-50 border-slate-100'}`}>{index + 1}</span>
-                <span
-                    className={`w-2.5 h-2.5 rounded-full flex-shrink-0 mt-1.5 ${
-                        needsReview
-                            ? 'bg-orange-500 ring-2 ring-white shadow-sm'
-                            : isActive
-                                ? 'bg-emerald-200 ring-2 ring-white/80'
-                                : 'bg-emerald-500'
-                    }`}
-                    title={needsReview ? 'Pendiente de revisión docente' : 'Verificada'}
-                />
-                <span className="text-[13px] font-bold leading-tight whitespace-normal break-words flex-1 tracking-tight">{titulo || 'Sin título'}</span>
-                <div className="flex items-center gap-1 flex-shrink-0">
-                    {/* QUICK DELETE (ROJO) */}
-                    <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); if (confirm('¿Borrar esta tarjeta?')) onDelete(id); }}
-                        className={`opacity-0 group-hover/item:opacity-100 p-1 rounded-lg transition-all ${isActive ? 'text-white/80 hover:text-white hover:bg-white/15' : 'text-red-400 hover:text-red-600 hover:bg-red-50'}`}
-                        title="Eliminar tarjeta"
-                    >
-                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                    </button>
-                    <div {...attributes} {...listeners} className={`p-1 cursor-grab active:cursor-grabbing transition-colors ${isActive ? 'text-medical-green-200 hover:text-white' : 'text-slate-300 hover:text-slate-500'}`}>
-                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M4 8h16M4 16h16" /></svg>
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
-};
-
-const SortableCard = React.forwardRef<HTMLDivElement, any>(({ t, index, selectedCardId, setSelectedCardId, updateLocalTarjeta, deleteTarjeta, onSplitIA, previewModes, setPreviewModes, activeEditorRef, setActiveEditorState, isCollapsed, toggleCollapse }, ref) => {
-    const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: t.id });
-    const style: React.CSSProperties = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1, position: 'relative', zIndex: 1 };
-    const titleRef = React.useRef<HTMLTextAreaElement | null>(null);
-    const markdownRef = React.useRef<HTMLTextAreaElement | null>(null);
-
-    const resizeTextarea = (el: HTMLTextAreaElement | null) => {
-        if (!el) return;
-        el.style.height = 'auto';
-        el.style.height = `${el.scrollHeight}px`;
-    };
-
-    React.useEffect(() => {
-        resizeTextarea(titleRef.current);
-    }, [t.titulo]);
-
-    React.useEffect(() => {
-        if (previewModes[t.id] === 'markdown' && !isCollapsed) {
-            resizeTextarea(markdownRef.current);
-        }
-    }, [t.contenido, previewModes, t.id, isCollapsed]);
-
-    return (
-        <div ref={setNodeRef} style={style} className="group/card relative scroll-mt-6" id={`card-item-${t.id}`}>
-            {/* ANCLA PARA SCROLL */}
-            <div ref={ref} className="absolute -top-32" id={`card-${t.id}`} />
-            
-            <div className={`bg-white rounded-[3rem] border-2 transition-all p-12 ${selectedCardId === t.id ? 'border-medical-green-500 shadow-2xl scale-[1.02]' : 'border-slate-50 shadow-sm opacity-90'}`} onClick={() => setSelectedCardId(t.id)}>
-                <div className="mb-8 pb-8 border-b border-slate-50">
-                    <div className="flex items-center justify-between mb-6 gap-2 flex-wrap">
-                        <div className="flex items-center gap-2.5">
-                            <div {...attributes} {...listeners} className="w-11 h-11 rounded-xl bg-slate-900 text-white flex items-center justify-center font-black cursor-grab active:cursor-grabbing hover:bg-medical-green-600 transition-colors shrink-0">{index + 1}</div>
-                            {t.needs_review ? (
-                                <button
-                                    type="button"
-                                    onClick={(e) => { e.stopPropagation(); updateLocalTarjeta(t.id, { needs_review: false }); }}
-                                    className="px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 hover:bg-amber-100 text-[9px] font-black uppercase tracking-wider transition-all shadow-2xs"
-                                    title="Haz clic cuando hayas revisado esta tarjeta contra el PDF"
-                                >
-                                    Pendiente · Verificar ✓
-                                </button>
-                            ) : (
-                                <button
-                                    type="button"
-                                    onClick={(e) => { e.stopPropagation(); updateLocalTarjeta(t.id, { needs_review: true }); }}
-                                    className="px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-[9px] font-bold uppercase tracking-wider transition-all"
-                                    title="Tarjeta verificada (clic para volver a marcar como pendiente)"
-                                >
-                                    Verificada ✓
-                                </button>
-                            )}
-                        </div>
-                        
-                        <div className="flex items-center gap-3">
-                            <button onClick={(e) => { e.stopPropagation(); onSplitIA(t.id); }} className="p-2 rounded-xl border border-slate-100 bg-slate-50 text-medical-green-600 hover:bg-medical-green-500 hover:text-white transition-all shadow-sm" title="Perfeccionar con IA">
-                                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-                            </button>
-                            <button onClick={(e) => { e.stopPropagation(); toggleCollapse(t.id); }} className={`p-2 rounded-xl border transition-all ${isCollapsed ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-400 border-slate-100 hover:border-slate-300'}`}>
-                                <svg className={`h-5 w-5 transition-transform ${isCollapsed ? '' : 'rotate-180'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3"><path d="M19 9l-7 7-7-7" /></svg>
-                            </button>
-                            <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200/70">
-                                {(['editor', 'markdown', 'preview'] as const).map((mode) => {
-                                    const currentMode = previewModes[t.id] === true ? 'preview' : (previewModes[t.id] || 'editor');
-                                    const isActiveMode = currentMode === mode;
-                                    const label = mode === 'editor' ? 'Editor' : mode === 'markdown' ? 'Markdown' : 'Preview';
-                                    return (
-                                        <button
-                                            key={mode}
-                                            type="button"
-                                            onClick={(e) => { e.stopPropagation(); setPreviewModes((p: any) => ({ ...p, [t.id]: mode })); }}
-                                            className={`text-[10px] font-black px-3 py-1.5 rounded-lg transition-all uppercase tracking-wider ${
-                                                isActiveMode
-                                                    ? 'bg-slate-900 text-white shadow-sm'
-                                                    : 'text-slate-500 hover:text-slate-900'
-                                            }`}
-                                        >
-                                            {label}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                            <button onClick={(e) => { e.stopPropagation(); deleteTarjeta(t.id); }} className="p-2 text-slate-300 hover:text-red-500 transition-colors">
-                                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                            </button>
-                        </div>
-                    </div>
-
-                    <textarea 
-                        ref={titleRef}
-                        value={t.titulo || ''} 
-                        onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
-                            updateLocalTarjeta(t.id, { titulo: e.target.value });
-                            resizeTextarea(e.target);
-                        }} 
-                        rows={1}
-                        className="w-full bg-transparent border-none focus:outline-none font-bold text-2xl text-slate-800 leading-tight py-2 resize-none overflow-hidden" 
-                        placeholder="Título del tema..."
-                        onFocus={(e: React.FocusEvent<HTMLTextAreaElement>) => resizeTextarea(e.target)}
-                    />
-                </div>
-
-                {!isCollapsed && (
-                    <div className="select-text min-h-[300px] animate-in fade-in slide-in-from-top-4 duration-500">
-                        {(previewModes[t.id] === true || previewModes[t.id] === 'preview') ? (
-                            <div className="prose prose-slate max-w-none card-preview"><ReactMarkdown remarkPlugins={defaultRemarkPlugins} rehypePlugins={defaultRehypePlugins}>{t.contenido}</ReactMarkdown></div>
-                        ) : previewModes[t.id] === 'markdown' ? (
-                            <textarea
-                                ref={markdownRef}
-                                value={`## ${t.titulo || ''}\n\n${t.contenido || ''}`}
-                                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
-                                    const raw = e.target.value;
-                                    const match = raw.match(/^\s*#{1,6}[ \t]+([^\n]*)(?:\n{1,2}([\s\S]*))?$/);
-                                    if (match) {
-                                        updateLocalTarjeta(t.id, {
-                                            titulo: match[1],
-                                            contenido: match[2] ?? '',
-                                        });
-                                    } else {
-                                        updateLocalTarjeta(t.id, { contenido: raw });
-                                    }
-                                    resizeTextarea(e.target);
-                                }}
-                                onFocus={(e: React.FocusEvent<HTMLTextAreaElement>) => {
-                                    setSelectedCardId(t.id);
-                                    resizeTextarea(e.target);
-                                }}
-                                spellCheck={false}
-                                rows={4}
-                                className="w-full min-h-[200px] p-5 rounded-2xl bg-slate-50 border border-slate-200 font-mono text-xs text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-medical-green-500 resize-none overflow-hidden"
-                                placeholder="## Título del tema..."
-                            />
-                        ) : (
-                            <RichCardEditor 
-                                content={t.contenido} 
-                                onChange={(val: string) => updateLocalTarjeta(t.id, { contenido: val })} 
-                                onFocus={() => setSelectedCardId(t.id)} 
-                                activeEditorRef={activeEditorRef}
-                                setActiveEditorState={setActiveEditorState}
-                            />
-                        )}
-                    </div>
-                )}
-            </div>
-        </div>
-    );
-});
 
 // --- COMPONENTE PRINCIPAL ---
 
 const DocumentEditor = () => {
-    const [documents, setDocuments] = useState<any[]>([]);
-    const [selectedDoc, setSelectedDoc] = useState<any>(null);
-    const [tarjetas, setTarjetas] = useState<any[]>([]);
+    const [documents, setDocuments] = useState<AdminDocument[]>([]);
+    const [selectedDoc, setSelectedDoc] = useState<AdminDocument | null>(null);
+    const [tarjetas, setTarjetas] = useState<AdminCard[]>([]);
     const [sidebarOpen, setSidebarOpen] = useState(true);
-    const [expandedFolders, setExpandedFolders] = useState<Set<any>>(new Set());
-    const [selectedCardId, setSelectedCardId] = useState<any>(null);
+    const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
+    const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
     const handleSelectCard = useCallback((cardId: string) => {
         setSelectedCardId(cardId);
         setTimeout(() => {
@@ -329,15 +54,15 @@ const DocumentEditor = () => {
         }, 50);
     }, []);
 
-    const [previewModes, setPreviewModes] = useState<Record<string, any>>({});
-    const [activeEditorState, setActiveEditorState] = useState<any>(null);
+    const [previewModes, setPreviewModes] = useState<Record<string, PreviewMode>>({});
+    const [activeEditorState, setActiveEditorState] = useState<Editor | null>(null);
     const [saveStatus, setSaveStatus] = useState('idle');
     const [isProcessing, setIsProcessing] = useState(false);
     const [isPublishing, setIsPublishing] = useState(false);
     const [activeJob, setActiveJob] = useState<{ jobId: string; status: string; label: string } | null>(null);
-    const [selectedBulkIds, setSelectedBulkIds] = useState<Set<any>>(new Set());
+    const [selectedBulkIds, setSelectedBulkIds] = useState<Set<string>>(new Set());
     const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
-    const [collapsedCards, setCollapsedCards] = useState<Set<any>>(new Set());
+    const [collapsedCards, setCollapsedCards] = useState<Set<string>>(new Set());
     const [showPdf, setShowPdf] = useState(false);
     const [pdfSyncEnabled, setPdfSyncEnabled] = useState<boolean>(() => {
         if (typeof window !== "undefined") {
@@ -358,13 +83,13 @@ const DocumentEditor = () => {
     }, []);
     const [pdfWidth, setPdfWidth] = useState(45);
     const [navWidth, setNavWidth] = useState(400);
-    const [resizingMode, setResizingMode] = useState<any>(null); // 'nav' | 'pdf' | null
+    const [resizingMode, setResizingMode] = useState<'nav' | 'pdf' | null>(null); // 'nav' | 'pdf' | null
     const [navLevel, setNavLevel] = useState<'asignaturas' | 'unidades' | 'temas'>('asignaturas');
     const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
     const [asignaturasOpen, setAsignaturasOpen] = useState(false);
     const [isUploading, setIsUploading] = useState(false);
-    const [promptModal, setPromptModal] = useState<any>({ isOpen: false, title: '', defaultValue: '', onConfirm: null, onCancel: null });
-    const [docOrderMaps, setDocOrderMaps] = useState<any>(() => { if (typeof window !== 'undefined') { const saved = localStorage.getItem('alquimia_docs_order'); return saved ? JSON.parse(saved) : {}; } return {}; });
+    const [promptModal, setPromptModal] = useState<PromptModalState>({ isOpen: false, title: '', defaultValue: '' });
+    const [docOrderMaps, setDocOrderMaps] = useState<Record<string, string[]>>(() => { if (typeof window !== 'undefined') { const saved = localStorage.getItem('alquimia_docs_order'); return saved ? JSON.parse(saved) : {}; } return {}; });
     const [adminRole, setAdminRole] = useState<'admin' | 'demo_teacher'>('admin');
     const isDemoTeacher = adminRole === 'demo_teacher';
 
@@ -383,14 +108,14 @@ const DocumentEditor = () => {
         window.location.reload();
     };
     
-    const activeEditorRef = useRef<any>(null);
+    const activeEditorRef = useRef<Editor | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
-    const activeUploadFolderRef = useRef<any>(null);
+    const activeUploadFolderRef = useRef<string | null>(null);
     const cardsScrollRef = useRef<HTMLDivElement | null>(null);
-    const cardRefs = useRef<Record<string, any>>({});
+    const cardRefs = useRef<Record<string, HTMLElement | null>>({});
     const editorScrollContainerRef = useRef<HTMLDivElement>(null);
-    const scrollTimeoutRef = useRef<any>(null);
-    const autosaveTimers = useRef<Record<string, any>>({});
+    const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const autosaveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
     
 
@@ -474,7 +199,7 @@ const DocumentEditor = () => {
         fetchTarjetas(doc.id, doc); 
         setNavLevel('temas');
     };
-    const toggleFolder = (folder: any) => { setExpandedFolders((prev: any) => { const next = new Set(prev); if (next.has(folder)) next.delete(folder); else next.add(folder); return next; }); };
+    const toggleFolder = (folder: string) => { setExpandedFolders((prev) => { const next = new Set(prev); if (next.has(folder)) next.delete(folder); else next.add(folder); return next; }); };
     
     const postAdminApi = async (endpoint: '/api/admin/tarjetas' | '/api/admin/documents', payload: Record<string, any>) => {
         const res = await fetch(endpoint, {
@@ -867,8 +592,8 @@ const DocumentEditor = () => {
         }
     };
 
-    const toggleCardSelection = (id: any) => {
-        setSelectedBulkIds((prev: any) => {
+    const toggleCardSelection = (id: string) => {
+        setSelectedBulkIds((prev) => {
             const next = new Set(prev);
             if (next.has(id)) next.delete(id);
             else next.add(id);
@@ -924,8 +649,8 @@ const DocumentEditor = () => {
         }
     };
 
-    const toggleCollapse = (id: any) => {
-        setCollapsedCards((prev: any) => {
+    const toggleCollapse = (id: string) => {
+        setCollapsedCards((prev) => {
             const next = new Set(prev);
             if (next.has(id)) next.delete(id);
             else next.add(id);
@@ -1716,8 +1441,8 @@ const DocumentEditor = () => {
                             type="text"
                             defaultValue={promptModal.defaultValue}
                             onKeyDown={(e) => { 
-                                if(e.key === 'Enter') promptModal.onConfirm(e.currentTarget.value); 
-                                if(e.key === 'Escape') promptModal.onCancel(); 
+                                if(e.key === 'Enter') promptModal.onConfirm?.(e.currentTarget.value); 
+                                if(e.key === 'Escape') promptModal.onCancel?.(); 
                             }}
                             className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm text-slate-700 outline-none focus:border-medical-green-500 focus:bg-white transition-all shadow-inner font-medium placeholder:text-slate-400"
                         />
@@ -1727,7 +1452,7 @@ const DocumentEditor = () => {
                         <button onClick={() => {
                             const el = document.getElementById('prompt-modal-input') as HTMLInputElement | null;
                             const val = el ? el.value : '';
-                            promptModal.onConfirm(val);
+                            promptModal.onConfirm?.(val);
                         }} className="px-5 py-2.5 rounded-xl text-[10px] font-black text-white bg-medical-green-600 hover:bg-medical-green-700 shadow-md transition-all uppercase tracking-[0.15em]">Confirmar</button>
                     </div>
                 </div>

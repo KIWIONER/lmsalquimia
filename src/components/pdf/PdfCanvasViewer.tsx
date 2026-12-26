@@ -1,51 +1,25 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useCallback, memo } from "react";
-import { 
-    Loader2, 
-    ZoomIn, 
-    ZoomOut, 
-    Search, 
-    AlertCircle,
-    Focus
-} from "lucide-react";
+import { Loader2, AlertCircle } from "lucide-react";
 import * as pdfjsLib from "pdfjs-dist";
+import {
+    type PageTextItem,
+    type PageData,
+    type GlobalHighlight,
+    normalizeSearchText,
+    getCleanTitle,
+    isIndexTitle,
+    isTocPage,
+    isIgnoredPageFooterOrArtifact,
+} from "./pdfTextUtils";
+import { PdfToolbar } from "./PdfToolbar";
+
+export type { GlobalHighlight };
 
 // Configurar Worker de PDF.js
 if (typeof window !== "undefined" && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
     pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-}
-
-interface PageTextItem {
-    str: string;
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-    startChar: number;
-    endChar: number;
-}
-
-interface PageData {
-    pageNumber: number;
-    items: PageTextItem[];
-    fullText: string;
-    originalWidth: number;
-    originalHeight: number;
-}
-
-export interface GlobalHighlight {
-    startPage: number;
-    endPage: number;
-    startUnscaledY: number;
-    endUnscaledBottom: number;
-    minX: number;
-    maxX: number;
-    pageWidth: number;
-    top: number;
-    left: number;
-    width: number;
-    height: number;
 }
 
 interface PdfCanvasViewerProps {
@@ -57,101 +31,6 @@ interface PdfCanvasViewerProps {
     onToggleHighlight?: (enabled: boolean) => void;
     onTextFound?: (pageNumber: number) => void;
     className?: string;
-}
-
-function normalizeSearchText(str: string): string {
-    if (!str) return "";
-    return str
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .replace(/[^a-z0-9\s]/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-}
-
-function getCleanTitle(title?: string) {
-    if (!title) return { normTitle: "", normTitleWithoutNum: "", baseTitle: "" };
-    // Eliminar sufijos automáticos de división como (Parte 1), (Parte 2), etc.
-    const base = title.replace(/\s*\(\s*parte\s*\d+\s*\)/gi, '').trim();
-    const normTitle = normalizeSearchText(base);
-    const normTitleWithoutNum = normTitle.replace(/^[0-9\.\s]+/, '').trim();
-    return { normTitle, normTitleWithoutNum, baseTitle: base };
-}
-
-
-
-function isIndexTitle(line?: string): boolean {
-    if (!line) return false;
-    const t = line.trim()
-        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase()
-        .replace(/[:\s]+$/, '');
-    return (
-        t === 'indice' || t === 'indices' || t === 'tabla de contenidos' || 
-        t === 'tabla de contenido' || t === 'taboa de contidos' || 
-        t === 'taboa de contido' || t === 'table of contents' || 
-        t === 'contenidos' || t === 'contidos' || t === 'sumario' || 
-        t === 'summary' || t === 'indice de contenidos' || t === 'indice de contidos'
-    );
-}
-
-function isTocPage(pageData: PageData): boolean {
-    if (pageData.pageNumber > 6) return false;
-    const norm = normalizeSearchText(pageData.fullText);
-    if (
-        norm.includes('taboa de contidos') || 
-        norm.includes('tabla de contenidos') || 
-        norm.includes('indice') || 
-        norm.includes('sumario') ||
-        norm.includes('table of contents')
-    ) {
-        return true;
-    }
-    // Detección por líneas de puntos guía del índice (e.g. "..... 59", ". . . 61")
-    const dotMatches = (pageData.fullText.match(/\.{3,}|\s\.\s\.\s|\.{2,}\s*\d+/g) || []).length;
-    if (dotMatches >= 3) return true;
-
-    // Detección por alta proporción de líneas que terminan en número de página
-    const lines = pageData.fullText.split('\n');
-    let pageNumLines = 0;
-    for (const line of lines) {
-        if (/\.{2,}\s*\d{1,3}$|\s{3,}\d{1,3}$/.test(line.trim())) {
-            pageNumLines++;
-        }
-    }
-    if (pageNumLines >= 3) return true;
-
-    return false;
-}
-
-function isIgnoredPageFooterOrArtifact(item: PageTextItem, pageHeight?: number): boolean {
-    if (!item.str) return true;
-    const s = item.str.trim();
-    if (!s) return true;
-
-    // 1. URLs y direcciones web (excluir enlaces al pie de página)
-    if (/https?:\/\/|www\.|\.php\b|\.html?\b|\/centros\/|\/aulavirtual\/|\.gal\b|\.es\/|\.com\//i.test(s)) {
-        return true;
-    }
-
-    // 2. Fechas de impresión en márgenes
-    if (/^\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{2,4}(?:,\s*\d{1,2}:\d{2})?/.test(s)) {
-        return true;
-    }
-
-    // 3. Paginación aislada
-    if (/^\d{1,3}\s*\/\s*\d{1,3}$/.test(s)) return true;
-    if (/^(página|páxina|pag\.|pág\.)\s*\d+/i.test(s)) return true;
-
-    // 4. Margen inferior extremo (últimos 42px)
-    if (pageHeight && pageHeight > 0 && item.y > pageHeight - 42) {
-        if (/https?|xunta|gal|print|index|edu|fp|\d+\/\d+|\d+/i.test(s)) {
-            return true;
-        }
-    }
-
-    return false;
 }
 
 // Subcomponente memoizado para renderizar cada página del PDF
@@ -786,96 +665,20 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     return (
         <div className={`flex flex-col h-full w-full bg-slate-900 text-slate-100 overflow-hidden relative select-none ${className}`}>
             {/* Barra de Herramientas del Visor */}
-            <div className="flex items-center justify-between px-3 py-2 bg-slate-950/90 border-b border-slate-800 text-xs shrink-0 z-30 flex-wrap gap-2">
-                <div className="flex items-center gap-1.5">
-                    {onToggleHighlight && (
-                        <button
-                            onClick={() => onToggleHighlight(!enableHighlight)}
-                            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all ${
-                                enableHighlight 
-                                    ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30 shadow-sm" 
-                                    : "bg-slate-800 border-slate-700 text-slate-400 hover:bg-slate-700 hover:text-slate-200"
-                            }`}
-                            title={enableHighlight ? "Desactivar resaltador sincronizado" : "Activar resaltador sincronizado"}
-                        >
-                            <div className={`w-2 h-2 rounded-full ${enableHighlight ? "bg-emerald-400 shadow-[0_0_6px_#10b981]" : "bg-slate-500"}`} />
-                            <span>{enableHighlight ? "Sincronizado: ON" : "Sincronizado: OFF"}</span>
-                        </button>
-                    )}
-                    {globalHighlight && enableHighlight && (
-                        <button
-                            onClick={handleCenterOnHighlight}
-                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black shadow-md shadow-emerald-500/20 transition-all transform active:scale-95 animate-pulse"
-                            title="Desplazarse directamente al bloque verde de la tarjeta"
-                        >
-                            <Focus size={14} className="stroke-[2.5]" />
-                            <span className="text-[11px] uppercase tracking-wider">
-                                {globalHighlight.startPage === globalHighlight.endPage 
-                                    ? `Pág. ${globalHighlight.startPage}` 
-                                    : `Págs. ${globalHighlight.startPage} - ${globalHighlight.endPage}`}
-                            </span>
-                        </button>
-                    )}
-                </div>
-
-                {/* Búsqueda manual dentro del documento */}
-                <div className="flex items-center gap-1">
-                    {showSearchInput ? (
-                        <div className="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-xl px-2 py-1">
-                            <input
-                                type="text"
-                                value={manualSearch}
-                                onChange={(e) => setManualSearch(e.target.value)}
-                                placeholder="Buscar en PDF..."
-                                className="bg-transparent text-xs text-white placeholder-slate-500 outline-none w-28 sm:w-36"
-                                autoFocus
-                            />
-                            {manualSearch && (
-                                <button onClick={() => setManualSearch("")} className="text-slate-400 hover:text-white text-xs">×</button>
-                            )}
-                            <button onClick={() => setShowSearchInput(false)} className="text-slate-400 hover:text-white">
-                                <Search size={12} />
-                            </button>
-                        </div>
-                    ) : (
-                        <button
-                            onClick={() => setShowSearchInput(true)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-                            title="Buscar texto en el documento"
-                        >
-                            <Search size={15} />
-                        </button>
-                    )}
-
-                    {/* Controles de Zoom */}
-                    <div className="flex items-center gap-0.5 bg-slate-900 p-0.5 rounded-xl border border-slate-800">
-                        <button
-                            onClick={handleZoomOut}
-                            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-40"
-                            title="Alejar (-)"
-                        >
-                            <ZoomOut size={15} />
-                        </button>
-                        <span className="text-[11px] font-mono font-bold px-1 text-slate-300 min-w-[38px] text-center">
-                            {Math.round(scale * 100)}%
-                        </span>
-                        <button
-                            onClick={handleZoomIn}
-                            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-40"
-                            title="Acercar (+)"
-                        >
-                            <ZoomIn size={15} />
-                        </button>
-                        <button
-                            onClick={handleFitWidth}
-                            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 text-[10px] font-bold px-1.5"
-                            title="Ajustar al ancho"
-                        >
-                            Ajustar
-                        </button>
-                    </div>
-                </div>
-            </div>
+            <PdfToolbar
+                enableHighlight={enableHighlight}
+                onToggleHighlight={onToggleHighlight}
+                globalHighlight={globalHighlight}
+                onCenterOnHighlight={handleCenterOnHighlight}
+                showSearchInput={showSearchInput}
+                setShowSearchInput={setShowSearchInput}
+                manualSearch={manualSearch}
+                setManualSearch={setManualSearch}
+                scale={scale}
+                onZoomIn={handleZoomIn}
+                onZoomOut={handleZoomOut}
+                onFitWidth={handleFitWidth}
+            />
 
             {/* Contenedor Principal de Páginas con Scroll Continuo */}
             <div
