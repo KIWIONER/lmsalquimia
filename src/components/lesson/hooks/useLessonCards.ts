@@ -8,7 +8,7 @@ export interface LessonBlock {
     contenido: string;
     orden?: number;
     documento_id?: string;
-    [key: string]: any;
+    [key: string]: unknown;
 }
 
 export const useLessonCards = (docId?: string) => {

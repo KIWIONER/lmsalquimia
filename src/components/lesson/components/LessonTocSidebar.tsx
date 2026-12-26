@@ -75,7 +75,7 @@ export const LessonTocSidebar: React.FC<LessonTocSidebarProps> = ({
                 {/* Lista de Tarjetas On-Demand */}
                 <nav className="flex-1 overflow-y-auto p-2.5 space-y-1.5 custom-scrollbar">
                     {blocks.map((b, idx) => {
-                        const isCompleted = completedCardIds.includes(String(b.id)) || completedCardIds.includes(b.id as any);
+                        const isCompleted = completedCardIds.includes(String(b.id));
                         const isTesting = activeTestingCardId === b.id;
                         const isSummarized = summarizedCardIds.includes(String(b.id));
                         const isActive = activeIndex === idx;

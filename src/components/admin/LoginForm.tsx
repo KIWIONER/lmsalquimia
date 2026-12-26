@@ -2,8 +2,15 @@
 
 import React, { useState } from 'react';
 
+interface LoginUser {
+    id?: string;
+    email?: string;
+    role?: string;
+    [key: string]: unknown;
+}
+
 interface LoginFormProps {
-    onLogin?: (session: any) => void;
+    onLogin?: (session: LoginUser) => void;
 }
 
 const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
@@ -33,8 +40,8 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
             if (onLogin) {
                 onLogin(data.user);
             }
-        } catch (err: any) {
-            setError(err.message || 'Error al autenticar en el panel');
+        } catch (err: unknown) {
+            setError(err instanceof Error ? err.message : 'Error al autenticar en el panel');
         } finally {
             setLoading(false);
         }

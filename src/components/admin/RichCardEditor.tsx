@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import { useEditor, EditorContent } from '@tiptap/react';
+import { useEditor, EditorContent, type Editor } from '@tiptap/react';
 import { StarterKit } from '@tiptap/starter-kit';
 import { Highlight } from '@tiptap/extension-highlight';
 import { Table } from '@tiptap/extension-table';
@@ -12,13 +12,19 @@ import { Placeholder } from '@tiptap/extension-placeholder';
 import { TextAlign } from '@tiptap/extension-text-align';
 import { Markdown } from 'tiptap-markdown';
 
+interface MarkdownStorage {
+    markdown?: {
+        getMarkdown?: () => string;
+    };
+}
+
 interface RichCardEditorProps {
     content?: string;
     onChange?: (html: string) => void;
     onFocus?: () => void;
     placeholder?: string;
-    activeEditorRef?: React.MutableRefObject<any>;
-    setActiveEditorState?: (editor: any) => void;
+    activeEditorRef?: React.MutableRefObject<Editor | null>;
+    setActiveEditorState?: (editor: Editor | null) => void;
 }
 
 const RichCardEditor: React.FC<RichCardEditorProps> = ({ 
@@ -49,7 +55,7 @@ const RichCardEditor: React.FC<RichCardEditorProps> = ({
         ],
         content: content || '',
         onUpdate: ({ editor }) => {
-            const md = (editor.storage as any).markdown?.getMarkdown() || editor.getHTML();
+            const md = (editor.storage as MarkdownStorage).markdown?.getMarkdown?.() || editor.getHTML();
             if (onChange) onChange(md);
         },
         onFocus: ({ editor }) => {
@@ -70,7 +76,7 @@ const RichCardEditor: React.FC<RichCardEditorProps> = ({
     // Sincronizar contenido si cambia externamente (ej: cambio de doc)
     useEffect(() => {
         if (editor) {
-            const currentMd = (editor.storage as any).markdown?.getMarkdown() || editor.getHTML();
+            const currentMd = (editor.storage as MarkdownStorage).markdown?.getMarkdown?.() || editor.getHTML();
             if (content !== currentMd) {
                 editor.commands.setContent(content || '');
             }
