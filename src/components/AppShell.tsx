@@ -19,7 +19,7 @@ interface NavLinkItem {
 
 interface ActiveUser {
   email: string;
-  role: 'admin' | 'demo_teacher' | 'demo_student' | 'student';
+  role: 'admin' | 'teacher' | 'demo_student' | 'student';
 }
 
 const BASE_NAV_LINKS: NavLinkItem[] = [
@@ -38,7 +38,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const setIsFullAdmin = useUIStore((state) => state.setIsFullAdmin);
 
   const isPublicPage =
-    pathname === '/' || pathname === '/login' || pathname.startsWith('/auth');
+    pathname === '/' ||
+    pathname === '/login' ||
+    pathname.startsWith('/login/') ||
+    pathname.startsWith('/auth');
 
   useEffect(() => {
     if (isPublicPage) {
@@ -59,7 +62,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           const rawRole = user.app_metadata?.role;
           const role: ActiveUser['role'] =
             rawRole === 'admin' ||
-            rawRole === 'demo_teacher' ||
+            rawRole === 'teacher' ||
             rawRole === 'demo_student'
               ? rawRole
               : 'student';
@@ -87,7 +90,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   const isFullAdmin = activeUser?.role === 'admin';
   const hasPanelAccess =
-    activeUser?.role === 'admin' || activeUser?.role === 'demo_teacher';
+    activeUser?.role === 'admin' || activeUser?.role === 'teacher';
 
   const navLinks = hasPanelAccess
     ? [...BASE_NAV_LINKS, { name: 'Admin', href: '/admin' }]
@@ -147,8 +150,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <span className="text-[10px] text-slate-400 font-bold uppercase">
                 {isFullAdmin
                   ? 'Administrador'
-                  : activeUser?.role === 'demo_teacher'
-                    ? 'Demo Profesor'
+                  : activeUser?.role === 'teacher'
+                    ? 'Docente'
                     : activeUser?.role === 'demo_student'
                       ? 'Demo Alumno'
                       : 'Alumno FP'}
