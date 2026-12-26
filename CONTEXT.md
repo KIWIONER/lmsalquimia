@@ -28,11 +28,11 @@ A diferencia de un chat genérico con IA sobre apuntes, el dominio científico e
 
 ### Estado Actual (_As-Is_)
 
-- **Frontend & BFF:** Next.js 16 (App Router) + React 19 + TypeScript estricto + Tailwind CSS v4 + Zustand / Nano Stores + TipTap (editor docente) + PDF.js (visor sincronizado).
+- **Frontend & BFF:** Next.js 16 (App Router) + React 19 + TypeScript estricto + Tailwind CSS v4 + Zustand + TipTap (editor docente) + PDF.js (visor sincronizado).
 - **Datos, Auth y Realtime:** Supabase (Auth SSR con `@supabase/ssr` y middleware, PostgreSQL con esquemas `public` y `nutricionista`, triggers PL/pgSQL y Realtime).
-- **Motor IA / ETL (`cerebro-py`):** Microservicio Python (FastAPI + Pydantic v2 + PyMuPDF + `pytest`) con extracción de PDFs, generación de quizzes, flujo ETL (`flows/etl_ingest_flow.py`) y guardrail de integridad numérica clínica (`services/guardrails.py`).
-- **Limitación actual:** Las llamadas desde `src/app/api/cerebro/route.ts` hacia `cerebro-py` son **síncronas por HTTP** (timeout 8s) y dependen aún de un webhook legacy en **n8n** como fallback (timeout 15s).
-- **Estado de `n8n`:** **DEPRECADO (en fase de retirada).** Se mantiene únicamente como fallback transitorio en Fase 0 y será eliminado por completo al completarse las Fases 1 y 2 en favor de código propio versionado, observable y testeable (`cerebro-py` + AWS SQS/Lambda + LLM Router).
+- **Motor IA / ETL (`cerebro-py`):** Microservicio Python (FastAPI + Pydantic v2 + PyMuPDF + `pytest`) con extracción de PDFs, generación de quizzes, flujo ETL (`flows/etl_ingest_flow.py`), repositorio vectorial **Qdrant** (`services/vector_repository.py`), guardrail de integridad numérica clínica (`services/guardrails.py`) y middleware defensivo desacoplado **`ais_guard/`** integrado antes de `CORSMiddleware` en `AIS_MODE=shadow`, con *fail-open* (`AIS_REDIS_TIMEOUT_MS=50`), *bulkhead* por `(app_id, route, subject)` y `AIS_EXCLUDED_PATHS`.
+- **Orquestación asíncrona:** AWS **S3** (presigned URLs) + **SQS/DLQ** + **ECR/Lambda** (worker `cerebro-py`).
+- **Estado de `n8n`:** **RETIRADO.** El endpoint legacy `/api/v1/integrations/n8n`, el reenvío desde `/api/v1/integrations/supabase` y el fallback `NEXT_PUBLIC_N8N_CEREBRO_URL` han sido eliminados en favor de código propio versionado, observable y testeable.
 
 ### Arquitectura Objetivo (_To-Be_ — Fin de Fase 4)
 
@@ -91,6 +91,7 @@ flowchart TB
 5. **Infraestructura Reproducible y FinOps Disciplinado:** Toda la infraestructura AWS se declara en **Terraform (`infra/`)** con un objetivo de coste operativo de **0–2 €/mes (AWS Free Tier)** y alertas de presupuesto.
 6. **Observabilidad y Decisiones Basadas en Datos:** No se optimiza a ciegas. Cada fase se contrasta contra la línea base cuantitativa de la Fase 0 (latencia p95, tasa de error/timeout, coste por alumno y score de Evals).
 7. **Separación de Persistencia (Relacional vs. Vectorial):** **Supabase (PostgreSQL)** gestiona identidad (Auth SSR), permisos (RLS), estado relacional y Realtime; **Qdrant** gestiona la recuperación semántica/híbrida de bibliografía científica (vectores densos + dispersos + filtros de payload por rama/asignatura/página) con indexación idempotente por doble hash.
+8. **Defensa Activa Desacoplada en API:** La protección perimetral de `cerebro-py` se mantiene separada del dominio en `ais_guard/`, dividiendo la ejecución en **Hot Path** (`AISGuardMiddleware` ligero en FastAPI con *fail-open* y *bulkhead*) y **Cold Path** (`AISGuardWorker` asíncrono multi-app con muestreo frugal de 1–3 eventos y `auto_apply: false` / revisión **HITL** obligatoria antes de activar reglas).
 
 ---
 
@@ -115,6 +116,7 @@ lmsalquimia/
 │   ├── store/                      # Estado global Zustand (chatStore, quizStore, uiStore)
 │   └── types/                      # Tipos TypeScript de base de datos
 ├── cerebro-py/                     # Microservicio / Core Python (FastAPI + Pydantic + PyMuPDF)
+│   ├── ais_guard/                  # Middleware y worker defensivo desacoplado (Hot + Cold Path)
 │   ├── flows/                      # Pipelines ETL (etl_ingest_flow.py)
 │   ├── schemas/                    # Contratos Pydantic (quiz.py, dataset.py)
 │   ├── services/                   # PDF extractor/cleaner, chunker, quiz, chat, guardrails.py
@@ -143,6 +145,7 @@ lmsalquimia/
 | **Fase 2** | Ingeniería de IA Observable y Evaluable (Zod/Pydantic + Fallback Multi-LLM + **Qdrant RAG Híbrido** + Pipeline 4 Capas + Guardrails + 28 Evals + 10 Evals RAG) | **Completada (`45/45` Pytest)**     | [Pipeline Salud](docs/plans/pipeline-ingesta-salud-fiable-implementation-plan.md) · [Evals RAG](auditorias/2026-11-28-rag-semantic-evals.md)                                                                                                                       |
 | **Fase 3** | Seguridad, Datos y Calidad de Producción (RLS 100% + RBAC + Modo Demo + `/api/health` `200 OK`)                                                                | **Completada y auditada (16/16)**   | [Auditoría Seguridad](auditorias/2026-11-28-auditoria-seguridad-y-funcionamiento.md) · [Implementation Plan](docs/estrategia/fase-3-seguridad-datos-calidad-produccion/fase-3-implementation-plan.md)                                                              |
 | **Fase 4** | Presentación de Ingeniería CTO-Ready (`README.md` definitivo, ADRs de Trade-offs y evidencias cloud)                                                           | **Completada**                      | [Estrategia](docs/estrategia/fase-4-presentacion-ingenieria-cto/fase-4-presentacion-ingenieria-cto.md) · [ADRs](docs/architecture/decisions.md)                                                                                                                    |
+| **Defensa Activa API (Post-Fase 4)** | Integración de `ais_guard/` en `cerebro-py` (*Hot Path* + *Cold Path*, *fail-open*, *bulkhead*, `AIS_MODE=shadow`) y rotación de API key local | **En observación (`shadow`) — `29/29` tests y smoke tests OK** | [README §8 — Defensa Activa de API](README.md#8-defensa-activa-de-api-ais_guard-en-cerebro-py) |
 
 ---
 
