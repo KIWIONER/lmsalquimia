@@ -1,6 +1,7 @@
 import asyncio
 import json
-from typing import AsyncGenerator, Dict, List, Optional
+from typing import AsyncGenerator, Optional
+
 import httpx
 
 from config import GEMINI_API_KEY, OPENAI_API_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL

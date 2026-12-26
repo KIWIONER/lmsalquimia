@@ -3,9 +3,11 @@ Generador de Pares de Instrucción QA en Formato ChatML para Fine-Tuning y Contr
 LMS Alquimia - Fase 4: Transformación de Datos para ML.
 """
 import re
-from typing import List, Dict, Any
+from typing import Any, Dict, List
+
 from schemas.dataset import DatasetRecord
 from services.guardrails import validate_numerical_integrity
+
 PROFESOR_ALQUIMIA_SYSTEM_PROMPT = (
     "Eres el Profesor Alquimia, el tutor clínico y pedagógico de Nutrición y Dietética "
     "en el LMS Alquimia. Tu labor es responder a los estudiantes de Formación Profesional "
@@ -31,7 +33,7 @@ def extract_pedagogical_concept(record: DatasetRecord) -> str:
         "en el", "en la", "para que", "por lo tanto", "así como", "y las", "y los", "con los"
     )
     is_continuation = any(clean_seccion.lower().startswith(s) for s in continuation_starters)
-    
+
     # Si la sección es un título legítimo, formal y conciso
     if clean_seccion and len(clean_seccion) <= 60 and not is_continuation and not clean_seccion.endswith('.'):
         return clean_seccion
@@ -39,19 +41,19 @@ def extract_pedagogical_concept(record: DatasetRecord) -> str:
     # Inferencia semántica según entidades y patrones clínicos del temario
     if "alimentación" in content and "nutrición" in content and ("voluntario" in content or "involuntario" in content):
         return "la diferenciación entre alimentación y nutrición"
-    
+
     if "factores" in content and ("psicosocial" in content or "social" in content or "económic" in content or "cultural" in content):
         return "los factores psicosociales y económicos determinantes de la alimentación"
-        
+
     if "dietista" in content and ("función" in content or "atención" in content or "método" in content or "profesional" in content):
         return "el rol profesional y el método de atención nutricional del dietista"
-        
+
     if "código alimentario" in content or "definición de nutriente" in content or "nutriente:" in content:
         return "el concepto de nutriente y su clasificación según el Código Alimentario"
-        
+
     if "definición de alimento" in content or "alimento:" in content or "sustancia o producto" in content:
         return "el concepto técnico y normativo de alimento"
-        
+
     if "tasa metabólica basal" in content or "gasto energético" in content or "metabolismo basal" in content:
         return "el gasto energético total y la tasa metabólica basal"
 
@@ -136,30 +138,30 @@ def synthesize_clinical_qa(record: DatasetRecord) -> Dict[str, str]:
     """
     Sintetiza una pregunta pedagógica explicativa y una respuesta estructurada
     con la voz del Profesor Alquimia a partir de un micro-chunk hijo.
-    
+
     :param record: DatasetRecord correspondiente al micro-chunk hijo.
     :return: Diccionario con 'question' y 'answer'.
     """
     content = record.contenido_markdown.strip()
-    
+
     # 1. Extraer concepto pedagógico limpio y concreto
     concept = extract_pedagogical_concept(record)
-    
+
     # 2. Formulación de la pregunta pedagógica explicativa
     question = formulate_pedagogical_question(record, concept)
-    
+
     # 3. Construcción de la respuesta del Profesor Alquimia
     body = content
     if "\n\n" in content and content.startswith("[Contexto:"):
         body = content.split("\n\n", 1)[1].strip()
-        
+
     gema = (
         f"\n\n💎 **Gema de Sabiduría Alquimia:** En la práctica dietética, dominar los fundamentos de "
         f"*{concept}* es esencial para formular planes nutricionales seguros y adaptados a cada paciente."
     )
-    
+
     answer = f"Hola, futuro dietista. Vamos a analizar este concepto fundamental de tu formación:\n\n{body}{gema}"
-    
+
     return {
         "question": question,
         "answer": answer
@@ -169,7 +171,7 @@ def format_chatml_record(record: DatasetRecord, qa: Dict[str, str]) -> Dict[str,
     """
     Empaqueta el par QA en la estructura canónica ChatML compatible con Hugging Face,
     SFTTrainer, vLLM y OpenAI API.
-    
+
     :param record: DatasetRecord origen del chunk hijo.
     :param qa: Diccionario con 'question' y 'answer'.
     :return: Registro ChatML con mensajes y metadatos de linaje.
@@ -202,22 +204,22 @@ def generate_instruction_pairs(records: List[DatasetRecord]) -> List[Dict[str, A
     """
     Procesa una lista de chunks y genera pares de instrucción supervisados en ChatML,
     validando que la respuesta respete el guardrail de integridad numérica.
-    
+
     :param records: Lista de micro-chunks hijos.
     :return: Lista de ejemplos de entrenamiento en formato ChatML.
     """
     dataset_chatml: List[Dict[str, Any]] = []
-    
+
     for rec in records:
         qa = synthesize_clinical_qa(rec)
-        
+
         # Validar guardrail de integridad numérica entre el chunk y la respuesta sintética
         is_safe, errs = validate_numerical_integrity(rec.contenido_markdown, qa["answer"])
         if not is_safe:
             # En caso de discrepancia de cifras, se descarta para proteger la calidad del Fine-Tuning
             continue
-            
+
         chatml_entry = format_chatml_record(rec, qa)
         dataset_chatml.append(chatml_entry)
-        
+
     return dataset_chatml

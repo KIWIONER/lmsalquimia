@@ -4,7 +4,8 @@ LMS Alquimia - Fase 5: Carga e Indexación con Prefect y pgvector.
 """
 import hashlib
 import re
-from typing import Optional, Literal
+from typing import Literal, Optional
+
 # Configuración por defecto para el stack oficial de LMS Alquimia
 DEFAULT_EMBEDDING_MODEL_ID = "BAAI/bge-m3"
 DEFAULT_PROMPT_VERSION = "v1.0.0-context-injection"
@@ -41,7 +42,7 @@ def classify_hash_action(
 ) -> HashAction:
     """
     Determina la acción quirúrgica a realizar según la comparativa de hashes:
-    
+
     1. Si no existe en BD o el texto cambió: 'UPSERT_TEXT_AND_VECTOR'
     2. Si el texto no cambió pero el modelo/prompt cambió: 'BACKFILL_VECTOR_ONLY'
     3. Si ambos hashes son idénticos a los de BD: 'SKIP'
@@ -49,10 +50,10 @@ def classify_hash_action(
     # Caso 1: Nuevo fragmento o contenido modificado en el libro
     if not existing_content_hash or existing_content_hash.lower() != new_content_hash.lower():
         return "UPSERT_TEXT_AND_VECTOR"
-        
+
     # Caso 2: Contenido idéntico, pero el embedding no existe o cambió el modelo/prompt
     if not existing_embed_hash or existing_embed_hash.lower() != new_embed_hash.lower():
         return "BACKFILL_VECTOR_ONLY"
-        
+
     # Caso 3: Todo idéntico, fragmento intacto
     return "SKIP"

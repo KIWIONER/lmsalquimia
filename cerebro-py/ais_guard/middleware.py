@@ -9,7 +9,7 @@ import logging
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Awaitable, TypeVar
+from typing import Any, TypeVar
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request

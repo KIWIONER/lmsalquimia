@@ -1,9 +1,9 @@
 import re
 from collections import Counter
-import httpx
+from typing import Any, Dict, List
+
 import pymupdf
 import pymupdf4llm
-from typing import List, Dict, Any
 
 from services.pdf_cleaner import clean_unicode_artifacts, is_non_pedagogical_page
 from services.translator import translate_gl_to_es

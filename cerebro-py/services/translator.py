@@ -3,10 +3,11 @@ Módulo de Normalización Lingüística y Glosario Clínico Gallego -> Castellan
 LMS Alquimia - Fase 3: Motor Neuronal Local 100% Offline (Helsinki-NLP/opus-mt-gl-es).
 """
 
-import re
 import hashlib
-from typing import Dict, List, Optional
-from schemas.dataset import DatasetRecord, ClinicalMetadata
+import re
+from typing import Dict, List
+
+from schemas.dataset import ClinicalMetadata, DatasetRecord
 from services.json_logger import configure_json_logger
 
 logger = configure_json_logger("cerebro-py.translator")
@@ -49,7 +50,7 @@ CLINICAL_GL_ES_MAP: Dict[str, str] = {
     "glicosa": "glucosa",
     "proteínas": "proteínas",
     "lípidos": "lípidos",
-    
+
     # Fisiología y Nutrición Clínica
     "ingestión de": "ingesta de",
     "Ingestión de": "Ingesta de",
@@ -87,7 +88,7 @@ CLINICAL_GL_ES_MAP: Dict[str, str] = {
     "plans": "planes",
     "coñecementos": "conocimientos",
     "coñecemento": "conocimiento",
-    
+
     # Verbos y preposiciones
     "é": "es",
     "son": "son",
@@ -164,25 +165,25 @@ def apply_clinical_glossary(text: str) -> str:
     """
     if not text:
         return ""
-    
+
     normalized = text
     sorted_terms = sorted(CLINICAL_GL_ES_MAP.keys(), key=len, reverse=True)
-    
+
     for gl_term in sorted_terms:
         es_term = CLINICAL_GL_ES_MAP[gl_term]
         pattern_lower = rf'\b{re.escape(gl_term)}\b'
         normalized = re.sub(pattern_lower, es_term, normalized)
-        
+
         gl_cap = gl_term.capitalize()
         es_cap = es_term.capitalize()
         pattern_cap = rf'\b{re.escape(gl_cap)}\b'
         normalized = re.sub(pattern_cap, es_cap, normalized)
-        
+
         gl_upper = gl_term.upper()
         es_upper = es_term.upper()
         pattern_upper = rf'\b{re.escape(gl_upper)}\b'
         normalized = re.sub(pattern_upper, es_upper, normalized)
-        
+
     return normalized
 
 # Reglas morfosintácticas y léxicas esenciales Gallego -> Castellano
@@ -301,18 +302,18 @@ def translate_gl_to_es(text_markdown: str) -> str:
     """
     if not text_markdown:
         return ""
-    
+
     lines = text_markdown.split('\n')
     translated_lines = []
-    
+
     for line in lines:
         stripped = line.strip()
-        
+
         # 1. Separador de tabla Markdown (| --- | --- |)
         if re.match(r"^\|(\s*:?-+:?\s*\|)+$", stripped):
             translated_lines.append(line)
             continue
-            
+
         # 2. Fila de tabla Markdown (| Col 1 | Col 2 |)
         if stripped.startswith("|") and stripped.endswith("|"):
             cells = [c.strip() for c in stripped.split("|")[1:-1]]
@@ -320,7 +321,7 @@ def translate_gl_to_es(text_markdown: str) -> str:
             translated_line = "| " + " | ".join(translated_cells) + " |"
             translated_lines.append(translated_line)
             continue
-            
+
         # 3. Encabezados Markdown (## Título)
         if stripped.startswith("#"):
             prefix_match = re.match(r"^(#+)\s*(.*)", line)
@@ -328,10 +329,10 @@ def translate_gl_to_es(text_markdown: str) -> str:
                 hashes, title = prefix_match.groups()
                 translated_lines.append(f"{hashes} {translate_sentence_segment(title)}")
                 continue
-                
+
         # 4. Líneas de texto normal o párrafos
         translated_lines.append(translate_sentence_segment(line))
-        
+
     return '\n'.join(translated_lines)
 
 
@@ -347,14 +348,14 @@ def normalize_records_to_spanish(records: List[DatasetRecord]) -> List[DatasetRe
     recalculando sus hashes SHA-256 y actualizando metadatos clínicos.
     """
     translated_records: List[DatasetRecord] = []
-    
+
     for rec in records:
         es_content = translate_gl_to_es(rec.contenido_markdown)
         es_section = translate_gl_to_es(rec.seccion)
-        
+
         new_word_count = len(es_content.split())
         new_sha256 = compute_sha256(es_content)
-        
+
         new_metadata = ClinicalMetadata(
             nutrientes=rec.metadata.nutrientes,
             poblacion=rec.metadata.poblacion,
@@ -362,7 +363,7 @@ def normalize_records_to_spanish(records: List[DatasetRecord]) -> List[DatasetRe
             contiene_tablas=rec.metadata.contiene_tablas,
             content_sha256=new_sha256
         )
-        
+
         es_record = DatasetRecord(
             id=rec.id,
             parent_id=rec.parent_id,
@@ -378,5 +379,5 @@ def normalize_records_to_spanish(records: List[DatasetRecord]) -> List[DatasetRe
             metadata=new_metadata
         )
         translated_records.append(es_record)
-        
+
     return translated_records

@@ -5,9 +5,11 @@ LMS Alquimia - Hito 1: Formato de Salida e Intercambio.
 import json
 import re
 from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
-from schemas.dataset import DatasetRecord, ClinicalMetadata
+
+from schemas.dataset import ClinicalMetadata, DatasetRecord
 
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "sample_dataset.jsonl"
 
@@ -17,11 +19,11 @@ def parse_markdown_table_columns(markdown_text: str) -> list[int]:
     Extrae el número de celdas por fila en todas las tablas Markdown del texto.
     """
     lines = markdown_text.strip().split("\n")
-    table_rows = [l.strip() for l in lines if l.strip().startswith("|") and l.strip().endswith("|")]
-    
+    table_rows = [line.strip() for line in lines if line.strip().startswith("|") and line.strip().endswith("|")]
+
     # Excluir la fila separadora (| --- | --- |)
     data_rows = [r for r in table_rows if not re.match(r"^\|(\s*:?-+:?\s*\|)+$", r)]
-    
+
     # Contar columnas separando por '|' (restando los bordes vacíos)
     counts = []
     for row in data_rows:
@@ -38,7 +40,7 @@ def test_valid_fixture_loading():
     assert len(records) == 3
     assert records[0].tipo_contenido == "texto"
     assert records[1].tipo_contenido == "tabla"
-    assert records[2].tipo_contenido == "formula"  
+    assert records[2].tipo_contenido == "formula"
 
 def test_rejection_of_short_text():
     """Verifica que Pydantic rechaza fragmentos con menos de 40 caracteres (ruido de paginado)."""
@@ -80,7 +82,7 @@ def test_rejection_of_invalid_sha256():
 
 def test_table_squareness_in_fixture():
     """
-    Verifica matemáticamente que la tabla del fixture tiene exactamente 
+    Verifica matemáticamente que la tabla del fixture tiene exactamente
     el mismo número de columnas en la cabecera y en todas las filas de datos.
     """
     with open(FIXTURE_PATH, "r", encoding="utf-8") as f:
@@ -90,7 +92,7 @@ def test_table_squareness_in_fixture():
     assert len(counts) >= 2, "La tabla debe tener al menos cabecera y una fila"
     header_cols = counts[0]
     assert header_cols == 4, f"La cabecera de la tabla de prueba debe tener 4 columnas, tiene {header_cols}"
-    
+
     # Todas las filas deben coincidir con la cabecera (tabla cuadrada)
     for idx, row_cols in enumerate(counts[1:], start=1):
         assert row_cols == header_cols, f"Fila {idx} tiene {row_cols} columnas, se esperaban {header_cols}"

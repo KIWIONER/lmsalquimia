@@ -1,4 +1,5 @@
 from typing import Any, Dict, Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 JobType = Literal["pdf_structure", "generate_quiz_long", "progress_report"]

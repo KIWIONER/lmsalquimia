@@ -1,7 +1,6 @@
 import io
 import json
 import threading
-import time
 from typing import Any, Dict, List, Optional
 
 import pymupdf

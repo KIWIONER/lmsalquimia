@@ -2,14 +2,14 @@
 Suite de Pruebas Unitarias para el Módulo de Normalización Lingüística (Gallego -> Castellano).
 LMS Alquimia - Fase 3: Normalización Lingüística.
 """
-import pytest
-from schemas.dataset import DatasetRecord, ClinicalMetadata
+from schemas.dataset import ClinicalMetadata, DatasetRecord
 from services.translator import (
     apply_clinical_glossary,
-    translate_gl_to_es,
+    compute_sha256,
     normalize_records_to_spanish,
-    compute_sha256
+    translate_gl_to_es,
 )
+
 
 def test_clinical_glossary_replacement():
     """Verifica la traducción de términos clave y respeto a mayúsculas/minúsculas."""
@@ -35,14 +35,14 @@ def test_markdown_table_translation_integrity():
         "| Glícidos Complexos | 50-55% | Regulación |\n"
     )
     translated = translate_gl_to_es(raw_table)
-    
+
     assert "## 1.1 Ingesta de lípidos" in translated
     assert "| Grasas Saturadas |" in translated
     assert "| Glúcidos Complexos |" in translated or "| Glúcidos" in translated
     assert "| :--- | :--- | :--- |" in translated
-    
+
     # Comprobar cuadratura de la tabla resultante
-    lines = [l.strip() for l in translated.strip().split("\n") if l.strip().startswith("|")]
+    lines = [line.strip() for line in translated.strip().split("\n") if line.strip().startswith("|")]
     assert len(lines) == 4  # Cabecera, separador, 2 filas de datos
     for row in lines:
         cells = [c.strip() for c in row.split("|")[1:-1]]
@@ -71,10 +71,10 @@ def test_normalize_records_to_spanish_reproducibility():
             content_sha256="0" * 64
         )
     )
-    
+
     translated_records = normalize_records_to_spanish([sample])
     assert len(translated_records) == 1
-    
+
     res = translated_records[0]
     assert res.id == "test_ae_001"
     assert "Ingesta de grasas" in res.seccion

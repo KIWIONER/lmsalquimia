@@ -1,17 +1,19 @@
 import hmac
 import logging
 import os
+
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from schemas.quiz import QuizGenerationRequest, QuizGenerationResponse
-from services.quiz_service import generate_adaptive_quiz
-from services.pdf_service import process_pdf_from_url
-from services.chat_service import stream_rag_tutor
-from services.url_security import fetch_safe_pdf_bytes
-from config import ALQUIMIA_BACKEND_API_KEY, ALLOWED_ORIGINS, HOST, PORT
+
 from ais_guard import AISGuardMiddleware, load_config
+from config import ALLOWED_ORIGINS, ALQUIMIA_BACKEND_API_KEY, HOST, PORT
+from schemas.quiz import QuizGenerationRequest, QuizGenerationResponse
+from services.chat_service import stream_rag_tutor
+from services.pdf_service import process_pdf_from_url
+from services.quiz_service import generate_adaptive_quiz
+from services.url_security import fetch_safe_pdf_bytes
 
 logger = logging.getLogger("cerebro-py")
 
@@ -127,6 +129,7 @@ async def structure_pdf_4layers_endpoint(payload: dict):
 async def index_document_vectors(payload: dict):
     """Indexa las tarjetas publicadas de un documento en Qdrant (best-effort)."""
     import hashlib
+
     from services.vector_repository import HybridVectorRecord, QdrantVectorRepository
 
     documento_id = str(payload.get("documento_id") or "")
