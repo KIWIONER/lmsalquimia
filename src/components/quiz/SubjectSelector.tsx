@@ -6,7 +6,19 @@ import DifficultySelector from './DifficultySelector';
 import { BookOpen, Check } from 'lucide-react';
 import AIStudyButton from '../AIStudyButton';
 
-const SubjectSelector = ({ modules, onGenerate }: { modules: any[]; onGenerate: () => void }) => {
+export interface QuizUnit {
+    slug: string;
+    nombre: string;
+    completado?: boolean;
+}
+
+export interface QuizModule {
+    id: string;
+    name: string;
+    units: QuizUnit[];
+}
+
+const SubjectSelector = ({ modules, onGenerate }: { modules: QuizModule[]; onGenerate: () => void }) => {
     const { selectedTopics, toggleTopic, difficulty, mode, setMode, numQuestions, setNumQuestions } = useQuizStore();
 
     return (
@@ -85,14 +97,14 @@ const SubjectSelector = ({ modules, onGenerate }: { modules: any[]; onGenerate: 
                 <div className="space-y-4 md:space-y-6">
                     <h2 className="text-xs md:text-sm font-bold text-slate-400 uppercase tracking-widest mb-2">Currículo Disponible</h2>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
-                        {modules.map((mod: any) => (
+                        {modules.map((mod) => (
                             <div key={mod.id} className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
                                 <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-3">
                                     <BookOpen className="w-4 h-4 text-slate-400" />
                                     <h3 className="font-bold text-slate-700 text-sm">{mod.name}</h3>
                                 </div>
                                 <div className="divide-y divide-slate-50">
-                                    {mod.units.map((unit: any) => {
+                                    {mod.units.map((unit) => {
                                         const uniqueId = `${mod.id}/${unit.slug}`;
                                         const isSelected = selectedTopics.includes(uniqueId);
                                         return (

@@ -4,12 +4,22 @@ import React, { useState } from 'react';
 import { useQuizStore } from '../../store/quizStore';
 import QuestionCard from './QuestionCard';
 import ProgressBar from './ProgressBar';
-import SubjectSelector from './SubjectSelector';
+import SubjectSelector, { type QuizModule } from './SubjectSelector';
 import { Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import AIStudyButton from '../AIStudyButton';
 
-const normalizeSingleQuestion = (q: any, idx: number) => {
+interface NormalizedQuestion {
+    id: string;
+    text: string;
+    options: string[];
+    correctAnswer: number;
+    rationale: string;
+    hint: string;
+}
+
+const normalizeSingleQuestion = (raw: unknown, idx: number): NormalizedQuestion => {
+    const q = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
     let answerIndex = 0;
     if (typeof q.correctAnswer === 'number') {
         answerIndex = Math.min(Math.max(0, Math.floor(q.correctAnswer)), 3);
@@ -23,7 +33,7 @@ const normalizeSingleQuestion = (q: any, idx: number) => {
 
     const rawOptions = Array.isArray(q.options) ? q.options : [];
     const options = rawOptions.length >= 2
-        ? rawOptions.slice(0, 4).map((opt: any) => String(opt))
+        ? rawOptions.slice(0, 4).map((opt) => String(opt))
         : ['Opción A', 'Opción B', 'Opción C', 'Opción D'];
 
     while (options.length < 4) {
@@ -40,7 +50,7 @@ const normalizeSingleQuestion = (q: any, idx: number) => {
     };
 };
 
-const extractAndNormalizeQuestions = (rawOutput: any): any[] => {
+const extractAndNormalizeQuestions = (rawOutput: unknown): NormalizedQuestion[] => {
     if (!rawOutput) return [];
 
     if (Array.isArray(rawOutput)) {
@@ -49,9 +59,11 @@ const extractAndNormalizeQuestions = (rawOutput: any): any[] => {
 
     let jsonText = '';
     if (typeof rawOutput === 'object') {
-        if (Array.isArray(rawOutput.questions)) return rawOutput.questions.map(normalizeSingleQuestion);
-        if (Array.isArray(rawOutput.items)) return rawOutput.items.map(normalizeSingleQuestion);
-        jsonText = rawOutput.output || rawOutput.response || rawOutput.text || JSON.stringify(rawOutput);
+        const obj = rawOutput as Record<string, unknown>;
+        if (Array.isArray(obj.questions)) return obj.questions.map(normalizeSingleQuestion);
+        if (Array.isArray(obj.items)) return obj.items.map(normalizeSingleQuestion);
+        const maybeText = obj.output || obj.response || obj.text;
+        jsonText = typeof maybeText === 'string' ? maybeText : JSON.stringify(rawOutput);
     } else if (typeof rawOutput === 'string') {
         jsonText = rawOutput;
     }
@@ -159,7 +171,7 @@ const generateFallbackQuestions = (topics: string[], difficulty: number, targetC
     return result;
 };
 
-const QuizEngine = ({ modules }: { modules: any[] }) => {
+const QuizEngine = ({ modules }: { modules: QuizModule[] }) => {
     const { 
         questions, 
         currentIndex, 
@@ -237,7 +249,7 @@ REGLA OBLIGATORIA: Responde ÚNICAMENTE con un arreglo JSON puro de ${numQuestio
                     setQuestions(parsedQuestions.slice(0, numQuestions));
                 }
             }
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error('Error generando examen:', err);
             const fallback = generateFallbackQuestions(selectedTopics, difficulty, numQuestions);
             setQuestions(fallback);

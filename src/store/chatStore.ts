@@ -15,7 +15,7 @@ export interface ChatContext {
   blockContent?: string;
   sessionId?: string;
   current_slug?: string;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export interface ChatState {

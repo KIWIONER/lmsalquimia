@@ -338,7 +338,7 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
                             /* Modo Continuo */
                             <div>
                                 {blocks.map((block, index) => {
-                                    const isCompleted = completedCardIds.includes(String(block.id)) || completedCardIds.includes(block.id as any);
+                                    const isCompleted = completedCardIds.includes(String(block.id));
                                     const isTesting = activeTestingCardId === block.id;
                                     const isSummarized = summarizedCardIds.includes(String(block.id));
                                     const isHighlightMode = highlightModeCardId === block.id;

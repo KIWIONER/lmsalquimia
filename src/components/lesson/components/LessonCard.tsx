@@ -155,7 +155,7 @@ export const LessonCard: React.FC<LessonCardProps> = ({
                     remarkPlugins={defaultRemarkPlugins}
                     rehypePlugins={defaultRehypePlugins}
                     components={{
-                        ol({ node: _node, children, ...props }: any) {
+                        ol({ children, ...props }: React.ComponentPropsWithoutRef<'ol'>) {
                             return (
                                 <ol
                                     className="list-decimal pl-6 my-3 space-y-1.5 text-left"
@@ -166,7 +166,7 @@ export const LessonCard: React.FC<LessonCardProps> = ({
                                 </ol>
                             );
                         },
-                        ul({ node: _node, children, ...props }: any) {
+                        ul({ children, ...props }: React.ComponentPropsWithoutRef<'ul'>) {
                             return (
                                 <ul
                                     className="list-disc pl-6 my-3 space-y-1.5 text-left"
@@ -177,19 +177,19 @@ export const LessonCard: React.FC<LessonCardProps> = ({
                                 </ul>
                             );
                         },
-                        li({ node: _node, children, ...props }: any) {
+                        li({ children, ...props }: React.ComponentPropsWithoutRef<'li'>) {
                             return <li className="leading-relaxed" style={{ display: "list-item" }} {...props}>{children}</li>;
                         },
-                        h2({ children, ...props }: any) {
+                        h2({ children, ...props }: React.ComponentPropsWithoutRef<'h2'>) {
                             return <h2 className="text-lg font-bold text-slate-900 mt-5 mb-2 text-left" {...props}>{children}</h2>;
                         },
-                        h3({ children, ...props }: any) {
+                        h3({ children, ...props }: React.ComponentPropsWithoutRef<'h3'>) {
                             return <h3 className="text-base font-bold text-slate-900 mt-4 mb-2 text-left" {...props}>{children}</h3>;
                         },
-                        h4({ children, ...props }: any) {
+                        h4({ children, ...props }: React.ComponentPropsWithoutRef<'h4'>) {
                             return <h4 className="text-sm font-bold text-slate-800 mt-3 mb-1.5 text-left" {...props}>{children}</h4>;
                         },
-                        code({ node, inline, className, children, ...props }: any) {
+                        code({ inline, className, children, ...props }: React.ComponentPropsWithoutRef<'code'> & { inline?: boolean }) {
                             const match = /language-(\w+)/.exec(className || "");
                             const codeString = String(children).replace(/\n$/, "");
                             const isInline = inline || (!className && !codeString.includes("\n"));

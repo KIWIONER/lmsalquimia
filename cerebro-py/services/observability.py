@@ -4,6 +4,7 @@ import os
 import time
 import uuid
 from typing import Any, Dict, List, Optional
+
 import httpx
 
 logger = logging.getLogger("alquimia_observability")

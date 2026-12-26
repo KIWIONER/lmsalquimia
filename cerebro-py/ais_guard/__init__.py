@@ -1,6 +1,6 @@
 """Reusable, decoupled AIS Guard package for FastAPI services."""
 
-from ais_guard.config import AISGuardConfig, VALID_MODES, load_config
+from ais_guard.config import VALID_MODES, AISGuardConfig, load_config
 from ais_guard.middleware import AISGuardMiddleware
 from ais_guard.worker import (
     AISGuardWorker,

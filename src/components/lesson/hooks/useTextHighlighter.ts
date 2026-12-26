@@ -39,7 +39,7 @@ export const useTextHighlighter = (blocks: LessonBlock[]) => {
             console.warn('Could not calculate selection occurrence offset:', err);
         }
 
-        const existing: (string | HighlightItem)[] = (cardHighlights[block.id] || []) as any;
+        const existing: (string | HighlightItem)[] = cardHighlights[block.id] || [];
         const newItem: string | HighlightItem = occurrence > 0 ? { text: selectedText, occurrence } : selectedText;
         
         const isDuplicate = existing.some(item => {
@@ -49,7 +49,7 @@ export const useTextHighlighter = (blocks: LessonBlock[]) => {
         });
 
         if (!isDuplicate) {
-            setCardHighlights(String(block.id), [...existing, newItem as any]);
+            setCardHighlights(String(block.id), [...existing, newItem] as string[]);
         }
         selection.removeAllRanges();
     };

@@ -5,7 +5,9 @@ LMS Alquimia - Fase 4: Transformación de Datos para ML.
 import hashlib
 import re
 from typing import List, Tuple
-from schemas.dataset import DatasetRecord, ClinicalMetadata
+
+from schemas.dataset import ClinicalMetadata, DatasetRecord
+
 
 def compute_sha256(text: str) -> str:
     """Calcula el hash SHA-256 de 64 caracteres de un texto normalizado."""
@@ -47,7 +49,7 @@ def create_hierarchical_chunks(
     Toma una lista de DatasetRecord y genera la estructura jerárquica:
     - Lista de Chunks Padres (Macro-contexto)
     - Lista de Chunks Hijos (Micro-tarjetas con parent_id e inyección de contexto)
-    
+
     :param records: Registros normalizados en castellano.
     :return: Tupla (padres, hijos).
     """
@@ -55,7 +57,7 @@ def create_hierarchical_chunks(
     children: List[DatasetRecord] = []
     for r_idx, parent_rec in enumerate(records, start=1):
         parent_id = f"{parent_rec.asignatura}_p{parent_rec.pagina_inicio:03d}_{r_idx:03d}_padre"
-        
+
         # 1. Crear el Macro-chunk Padre
         parent_record = DatasetRecord(
             id=parent_id,
@@ -78,7 +80,7 @@ def create_hierarchical_chunks(
             if len(sub_text.strip()) < 30:
                 continue
             child_id = f"{parent_id}_hijo_{c_idx:02d}"
-            
+
             # Formatear el Context Header Injection
             asig_name = parent_rec.asignatura.replace("-", " ").title()
             context_prefix = f"[Contexto: {asig_name} > {parent_rec.seccion}]\n\n"

@@ -1,4 +1,5 @@
 from typing import Any, Dict, List, Literal, Optional
+
 from pydantic import BaseModel, ConfigDict, Field
 
 FeatureType = Literal["tutor_chat", "quiz_gen", "itinerary", "card_structure"]

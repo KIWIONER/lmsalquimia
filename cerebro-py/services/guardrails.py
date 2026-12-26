@@ -3,7 +3,7 @@ Guardrails de Seguridad Numérica, Dosificación Clínica y Anti-Inyección.
 LMS Alquimia - Fase 2: Ingeniería de IA Observable y Evaluable.
 """
 import re
-from typing import Tuple, List, Set, Dict, Any
+from typing import Any, Dict, List, Set, Tuple
 
 # Patrón regex para capturar cifras asociadas a unidades nutricionales, clínicas y científicas
 NUMERICAL_DOSAGE_PATTERN = re.compile(

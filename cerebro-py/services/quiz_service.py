@@ -1,9 +1,11 @@
-import re
 import random
+import re
+from typing import Any, Dict, List
+
 import httpx
-from typing import List, Dict, Any, Optional
-from schemas.quiz import QuizQuestion, QuizGenerationRequest, QuizGenerationResponse
-from config import SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+
+from config import SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL
+from schemas.quiz import QuizGenerationRequest, QuizGenerationResponse, QuizQuestion
 from services.json_logger import configure_json_logger
 
 logger = configure_json_logger("cerebro-py.quiz_service")
@@ -35,10 +37,10 @@ async def fetch_cards_for_topics(topics: List[str], limit: int = 25) -> List[Dic
             )
             if docs_res.status_code != 200:
                 return []
-            
+
             all_docs = docs_res.json()
             matched_doc_ids = []
-            
+
             if topics:
                 for doc in all_docs:
                     doc_nombre = doc.get("nombre", "").lower()
@@ -47,7 +49,7 @@ async def fetch_cards_for_topics(topics: List[str], limit: int = 25) -> List[Dic
                         t_clean = t.lower().replace("-", " ")
                         if t_clean in doc_nombre or t_clean in doc_carpeta or doc.get("id") == t:
                             matched_doc_ids.append(doc.get("id"))
-            
+
             # Si no hubo match específico, usar los primeros documentos disponibles
             if not matched_doc_ids:
                 matched_doc_ids = [d.get("id") for d in all_docs if not d.get("nombre", "").startswith(".empty")][:10]
@@ -75,7 +77,7 @@ def extract_key_concepts_and_facts(card: Dict[str, Any]) -> Dict[str, Any]:
     clean_content = clean_markdown_text(raw_content)
 
     sentences = [s.strip() for s in re.split(r'[.!?]+', clean_content) if len(s.strip()) > 35]
-    
+
     return {
         "title": title,
         "sentences": sentences[:8],
@@ -83,8 +85,8 @@ def extract_key_concepts_and_facts(card: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 def synthesize_clinical_question(
-    fact: Dict[str, Any], 
-    q_index: int, 
+    fact: Dict[str, Any],
+    q_index: int,
     difficulty: int,
     mode: str,
     topic_label: str
@@ -92,7 +94,6 @@ def synthesize_clinical_question(
     """Construye una pregunta de opción múltiple con rigor clínico y pedagógico."""
     title = fact["title"]
     sentences = fact["sentences"]
-    primary_sentence = sentences[0] if sentences else f"En el estudio de {title}, se deben analizar los procesos bioquímicos y dietéticos fundamentales."
 
     # Plantillas de preguntas clínicas según dificultad
     if difficulty >= 7:
@@ -124,10 +125,10 @@ def synthesize_clinical_question(
     # Generación de distractores plausibles pero clínicamente incorrectos
     distractor_pool = [
         f"Inhibir la absorción luminal completa sin requerir regulación enzimática en {title}.",
-        f"Restringir de forma no selectiva el aporte basal independientemente del balance nitrogenado.",
-        f"Sustituir los sustratos metabólicos primarios por soluciones hidrosolubles de baja osmolaridad.",
-        f"Priorizar la depleción de reservas endógenas antes de iniciar la intervención dietética.",
-        f"Limitar el consumo hídrico y osmótico por debajo de los valores basales recomendados.",
+        "Restringir de forma no selectiva el aporte basal independientemente del balance nitrogenado.",
+        "Sustituir los sustratos metabólicos primarios por soluciones hidrosolubles de baja osmolaridad.",
+        "Priorizar la depleción de reservas endógenas antes de iniciar la intervención dietética.",
+        "Limitar el consumo hídrico y osmótico por debajo de los valores basales recomendados.",
         f"Prescribir una pauta rígida sin considerar la variabilidad individual ni los marcadores bioquímicos de {title}."
     ]
     random.shuffle(distractor_pool)
@@ -136,7 +137,7 @@ def synthesize_clinical_question(
     # Mezclar y asignar posición aleatoria (0..3)
     options = [correct_explanation] + distractors
     correct_answer_index = random.randint(0, 3)
-    
+
     # Swap
     options[0], options[correct_answer_index] = options[correct_answer_index], options[0]
 
@@ -162,7 +163,7 @@ def synthesize_clinical_question(
 async def generate_adaptive_quiz(req: QuizGenerationRequest) -> QuizGenerationResponse:
     """Punto de entrada principal: genera el cuestionario adaptativo con preguntas reales."""
     cards = await fetch_cards_for_topics(req.topics, limit=max(req.numQuestions * 2, 20))
-    
+
     facts = []
     if cards:
         for c in cards:

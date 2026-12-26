@@ -1,8 +1,9 @@
+
 import pytest
-import asyncio
 from fastapi.testclient import TestClient
+
 from main import app
-from schemas.quiz import QuizQuestion, QuizGenerationRequest
+from schemas.quiz import QuizGenerationRequest, QuizQuestion
 from services.quiz_service import generate_adaptive_quiz
 
 client = TestClient(app)

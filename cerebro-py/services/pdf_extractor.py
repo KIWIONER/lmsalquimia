@@ -5,9 +5,12 @@ LMS Alquimia - Fase 2: Extracción y Limpieza de Ruido Editorial.
 import hashlib
 import re
 from typing import List, Union
+
 import pymupdf
-from schemas.dataset import DatasetRecord, ClinicalMetadata
+
+from schemas.dataset import ClinicalMetadata, DatasetRecord
 from services.pdf_cleaner import crop_page_margins, is_non_pedagogical_page
+
 
 def compute_sha256(text: str) -> str:
     """Calcula el hash SHA-256 de 64 caracteres de un texto normalizado."""
@@ -23,7 +26,7 @@ def extract_pdf_to_clean_records(
     """
     Procesa un documento PDF completo, eliminando ruido editorial y generando
     registros limpios validados con Pydantic.
-    
+
     :param pdf_source: Ruta al archivo PDF o bytes en memoria.
     :param asignatura: Slug de la asignatura (ej. 'alimentacion-equilibrada').
     :param doc_name: Nombre del archivo de origen (ej. 'ud1-conceptos.pdf').
@@ -48,16 +51,16 @@ def extract_pdf_to_clean_records(
             continue
         # 3. Detectar si contiene tablas Markdown (| col | col |)
         has_tables = bool(re.search(r'\|.+\|.+\|', clean_text))
-        
+
         # 4. Inferir título de sección pedagógico sin capturar fragmentos de oraciones huérfanas
         lines = [line.strip() for line in clean_text.split('\n') if line.strip()]
         clean_section = f"{doc_name.replace('.pdf', '').replace('.PDF', '')} - Pág. {display_page}"
-        
+
         continuation_starters = (
             "es un", "son los", "desempeñan", "consiste", "que consiste", "de los", "de las",
             "en el", "en la", "para que", "por lo tanto", "así como", "y las", "y los", "con los"
         )
-        
+
         # Buscar encabezados estructurados (#, numeración formal 1.1, UD, etc.)
         for line in lines[:6]:
             cleaned_line = re.sub(r'^[#*\-\s_]+', '', line).strip()
@@ -67,7 +70,7 @@ def extract_pdf_to_clean_records(
             if line.startswith('#') and len(cleaned_line) <= 70:
                 clean_section = cleaned_line
                 break
-                
+
         # Si no hubo encabezado explícito, verificar si la primera línea califica como título corto
         if clean_section.startswith(f"{doc_name.replace('.pdf', '').replace('.PDF', '')} - Pág.") and lines:
             first_line = re.sub(r'^[#*\-\s_]+', '', lines[0]).strip()
@@ -77,7 +80,7 @@ def extract_pdf_to_clean_records(
         # 5. Calcular metadatos clínicos
         word_count = len(clean_text.split())
         sha256_hash = compute_sha256(clean_text)
-        
+
         # Asignar tipo estructural
         content_type = "tabla" if has_tables and clean_text.count("|") > 6 else "texto"
         # 6. Generar instancia canónica Pydantic

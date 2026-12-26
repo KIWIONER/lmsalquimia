@@ -2,18 +2,19 @@
 Flow Orquestador Principal de Ingesta, Transformación y Carga Idempotente.
 LMS Alquimia - Carga e Indexación Idempotente en Qdrant.
 """
-from typing import List, Dict, Any, Optional
 import logging
+from typing import Any, Dict, List, Optional
+
 from schemas.dataset import DatasetRecord
-from services.translator import normalize_records_to_spanish
 from services.chunker import create_hierarchical_chunks
-from services.qa_generator import generate_instruction_pairs
 from services.hash_manager import (
+    DEFAULT_EMBEDDING_MODEL_ID,
+    classify_hash_action,
     compute_content_hash,
     compute_embed_hash,
-    classify_hash_action,
-    DEFAULT_EMBEDDING_MODEL_ID
 )
+from services.qa_generator import generate_instruction_pairs
+from services.translator import normalize_records_to_spanish
 from services.vector_repository import (
     HybridVectorRecord,
     QdrantVectorRepository,
@@ -63,31 +64,31 @@ def task_idempotent_load(
     """
     chunk_ids = [c.id for c in children]
     existing_hashes = repo.get_existing_hashes(chunk_ids)
-    
+
     stats = {
         "skipped": 0,
         "upserted": 0,
         "backfilled": 0,
         "total_evaluated": len(children)
     }
-    
+
     for child in children:
         c_hash = compute_content_hash(child.contenido_markdown)
         e_hash = compute_embed_hash(c_hash, model_id=model_id)
-        
+
         exist_c_hash, exist_e_hash = existing_hashes.get(child.id, (None, None))
         action = classify_hash_action(exist_c_hash, exist_e_hash, c_hash, e_hash)
-        
+
         if action == "SKIP":
             stats["skipped"] += 1
             continue
-            
+
         elif action == "BACKFILL_VECTOR_ONLY":
             # Simular embedding de 1024 dimensiones para BAAI/bge-m3
             simulated_vec = [0.01] * 1024
             repo.backfill_embedding(child.id, e_hash, simulated_vec)
             stats["backfilled"] += 1
-            
+
         elif action == "UPSERT_TEXT_AND_VECTOR":
             simulated_vec = [0.01] * 1024
             vec_rec = HybridVectorRecord(
@@ -111,7 +112,7 @@ def task_idempotent_load(
             )
             repo.upsert_chunk(vec_rec)
             stats["upserted"] += 1
-            
+
     return stats
 
 
@@ -123,7 +124,7 @@ def run_etl_pipeline(
 ) -> Dict[str, Any]:
     """
     Punto de entrada orquestado que ejecuta el pipeline ETL completo con idempotencia.
-    
+
     :param records: Registros extraídos en gallego.
     :param repo: Repositorio vectorial Qdrant (se crea uno por defecto si no se pasa).
     :param model_id: Modelo de embeddings utilizado.
@@ -131,19 +132,19 @@ def run_etl_pipeline(
     """
     if repo is None:
         repo = QdrantVectorRepository()
-        
+
     # 1. Normalizar a castellano
     es_records = task_normalize_to_spanish(records)
-    
+
     # 2. Chunking Jerárquico Padre/Hijo
     parents, children = task_hierarchical_chunking(es_records)
-    
+
     # 3. Pares de Instrucción ChatML
     chatml_pairs = task_generate_qa_pairs(children)
-    
+
     # 4. Carga Idempotente con Doble Hash
     load_stats = task_idempotent_load(children, repo, model_id=model_id)
-    
+
     return {
         "status": "SUCCESS",
         "parents_count": len(parents),

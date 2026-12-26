@@ -1,6 +1,8 @@
 import { supabase } from '../shared/supabase';
 
-export const trackEvent = async (eventName: string, details: Record<string, any> = {}): Promise<void> => {
+import { getErrorMessage } from '../shared/errors';
+
+export const trackEvent = async (eventName: string, details: Record<string, unknown> = {}): Promise<void> => {
     try {
         const { error } = await supabase
             .schema('nutricionista')
@@ -18,7 +20,7 @@ export const trackEvent = async (eventName: string, details: Record<string, any>
             return;
         }
         console.log(`Tracked: ${eventName}`, details);
-    } catch (err: any) {
-        console.warn('Aviso Tracking:', err?.message || err);
+    } catch (err: unknown) {
+        console.warn('Aviso Tracking:', getErrorMessage(err));
     }
 };

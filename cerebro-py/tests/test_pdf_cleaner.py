@@ -2,10 +2,11 @@
 Suite de Pruebas Unitarias para el Pipeline de Extracción y Limpieza de PDFs.
 LMS Alquimia - Fase 2: Extracción y Limpieza de Ruido Editorial.
 """
-import pytest
 import pymupdf
-from services.pdf_cleaner import clean_hyphenation_and_newlines, is_non_pedagogical_page, crop_page_margins
-from services.pdf_extractor import extract_pdf_to_clean_records, compute_sha256
+
+from services.pdf_cleaner import clean_hyphenation_and_newlines, is_non_pedagogical_page
+from services.pdf_extractor import compute_sha256, extract_pdf_to_clean_records
+
 
 def test_hyphenation_reconstruction():
     """Verifica que las palabras partidas se unen y los guiones de nutrientes se preservan."""
@@ -28,22 +29,22 @@ def test_preliminary_page_filtering():
 def test_pdf_extraction_pipeline_with_bbox_crop():
     """Crea un PDF en memoria y verifica que el extractor descarta cabeceras y genera DatasetRecord válidos."""
     doc = pymupdf.open()
-    
+
     # Página 1: Copyright (descartada)
     p1 = doc.new_page()
     p1.insert_text((50, 100), "ISBN: 978-84-1234-56-7. Depósito Legal VG-2024. Todos os dereitos reservados.")
-    
+
     # Página 2: Lectiva (con cabecera en y=20 y pie en y=800)
     p2 = doc.new_page()
     p2.insert_text((50, 20), "CABECERA EDITORIAL REPETITIVA QUE DEBE DESAPARECER")
     p2.insert_text((50, 250), "## 2.1 Requerementos Enerxéticos\nO gasto enerxético total calcúlase sumando a taxa metabólica basal e o factor de actividade física.")
     p2.insert_text((50, 800), "- 14 -")
-    
+
     pdf_bytes = doc.tobytes()
     doc.close()
-    
+
     records = extract_pdf_to_clean_records(pdf_bytes, "alimentacion-equilibrada", "modulo1.pdf")
-    
+
     assert len(records) == 1
     rec = records[0]
     assert rec.asignatura == "alimentacion-equilibrada"

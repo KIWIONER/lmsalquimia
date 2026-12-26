@@ -1,5 +1,7 @@
-from pydantic import BaseModel, Field
 from typing import List, Optional
+
+from pydantic import BaseModel, Field
+
 
 class QuizQuestion(BaseModel):
     id: str = Field(..., description="Identificador único de la pregunta")

@@ -1,6 +1,6 @@
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
-import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
+import type { PluggableList } from 'unified';
 
 const safeSanitizeSchema = {
   ...defaultSchema,
@@ -15,4 +15,6 @@ const safeSanitizeSchema = {
 };
 
 export const defaultRemarkPlugins = [remarkGfm];
-export const defaultRehypePlugins: any[] = [rehypeRaw, [rehypeSanitize, safeSanitizeSchema]];
+import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
+
+export const defaultRehypePlugins: PluggableList = [rehypeRaw, [rehypeSanitize, safeSanitizeSchema]];

@@ -1,6 +1,7 @@
-from functools import lru_cache
 import os
+from functools import lru_cache
 from typing import Any, Dict, Optional, Protocol
+
 import httpx
 
 
