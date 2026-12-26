@@ -68,35 +68,12 @@ export async function POST(request: NextRequest) {
 
     const supabaseAdmin = getSupabaseAdmin();
 
-    if (session.role === 'demo_teacher') {
-      let targetDocId = documento_id || card?.documento_id;
-      if (!targetDocId && id) {
-        const { data: cRow } = await supabaseAdmin
-          .schema('nutricionista')
-          .from('tarjetas')
-          .select('documento_id')
-          .eq('id', id)
-          .maybeSingle();
-        targetDocId = cRow?.documento_id;
-      }
-      if (!targetDocId && Array.isArray(ids) && ids.length > 0) {
-        const { data: cRow } = await supabaseAdmin
-          .schema('nutricionista')
-          .from('tarjetas')
-          .select('documento_id')
-          .eq('id', ids[0])
-          .maybeSingle();
-        targetDocId = cRow?.documento_id;
-      }
-      const { data: docRow } = targetDocId
-        ? await supabaseAdmin.schema('nutricionista').from('documentos').select('carpeta').eq('id', targetDocId).maybeSingle()
-        : { data: null };
-      if (!docRow || docRow.carpeta !== 'demo-muestra') {
-        return NextResponse.json(
-          { error: 'En modo Demo Profesor solo puedes editar tarjetas en la unidad de muestra (demo-muestra).' },
-          { status: 403 }
-        );
-      }
+    // El borrado masivo queda restringido exclusivamente a admin
+    if (action === 'bulk_delete' && session.role !== 'admin') {
+      return NextResponse.json(
+        { error: 'Solo el administrador puede realizar borrados masivos de tarjetas.' },
+        { status: 403 }
+      );
     }
 
     if (action === 'update_card' && id && fields && typeof fields === 'object') {

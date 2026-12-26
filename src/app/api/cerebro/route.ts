@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getAuthenticatedSession } from "@/lib/auth/sessionAuth";
+import { getAuthenticatedSession, isDemoStudentEnabled } from "@/lib/auth/sessionAuth";
 import { parseCerebroRequest } from "@/lib/schemas/cerebro";
 import { getCerebroHeaders } from "@/lib/shared/cerebroClient";
 import { createRequestLogger } from "@/lib/shared/logger";
@@ -62,16 +62,10 @@ export async function POST(request: NextRequest) {
     const body = parsed.data;
     const rateKey = actorId;
 
-    if (
-      session.role === "demo_student" ||
-      session.email === "demo.alumno@alquimia.es"
-    ) {
-      if (
-        process.env.DISABLE_DEMO_LOGIN === "true" ||
-        process.env.NEXT_PUBLIC_DISABLE_DEMO_LOGIN === "true"
-      ) {
+    if (session.role === "demo_student") {
+      if (!isDemoStudentEnabled()) {
         return NextResponse.json(
-          { error: "El acceso demo está desactivado temporalmente." },
+          { error: "El acceso Demo Alumno está desactivado temporalmente." },
           { status: 403, headers: { "Cache-Control": "no-store" } }
         );
       }

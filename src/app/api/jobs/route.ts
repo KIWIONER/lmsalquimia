@@ -4,7 +4,7 @@ import { SendMessageCommand } from "@aws-sdk/client-sqs";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createClient as createSupabaseAdminClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
-import { getAuthenticatedSession } from "@/lib/auth/sessionAuth";
+import { ADMIN_PANEL_ROLES, getAuthenticatedSession } from "@/lib/auth/sessionAuth";
 import { getS3BucketName, getS3Client, getSQSClient, getSQSQueueUrl } from "@/lib/aws/clients";
 import { AsyncJobEnqueueSchema } from "@/lib/aws/jobContracts";
 import { getCerebroHeaders } from "@/lib/shared/cerebroClient";
@@ -163,26 +163,11 @@ export async function POST(request: NextRequest) {
 
     const serviceDb = getServiceSupabase();
 
-    if (session.role === "demo_teacher") {
-      const targetDocId = "documentoId" in payload ? payload.documentoId : undefined;
-      if (jobType !== "pdf_structure" || !targetDocId) {
-        return NextResponse.json(
-          { error: "En modo Demo Profesor solo se permite probar el procesado del PDF de muestra." },
-          { status: 403 }
-        );
-      }
-      const { data: docRow } = await serviceDb
-        .schema("nutricionista")
-        .from("documentos")
-        .select("carpeta")
-        .eq("id", targetDocId)
-        .maybeSingle();
-      if (!docRow || docRow.carpeta !== "demo-muestra") {
-        return NextResponse.json(
-          { error: "En modo Demo Profesor solo se permite procesar la unidad de muestra." },
-          { status: 403 }
-        );
-      }
+    if (jobType === "pdf_structure" && !ADMIN_PANEL_ROLES.includes(session.role)) {
+      return NextResponse.json(
+        { error: "Solo docentes aprobados o administradores pueden estructurar PDFs." },
+        { status: 403 }
+      );
     }
 
     const jobUserId = await resolveJobUserId(serviceDb, session.userId);

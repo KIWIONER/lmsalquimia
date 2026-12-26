@@ -17,6 +17,7 @@ export async function GET(request: NextRequest) {
         id: session.userId,
         email: session.email,
         role: session.role,
+        approved: session.approved,
       },
     });
   } catch {

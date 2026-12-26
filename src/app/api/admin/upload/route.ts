@@ -12,16 +12,9 @@ import { getErrorMessage } from "@/lib/shared/errors";
 export async function POST(request: NextRequest) {
   try {
     const auth = await requireRole(request, ADMIN_PANEL_ROLES, {
-      unauthorizedMessage: "No autorizado. Sesión de administrador requerida.",
+      unauthorizedMessage: "No autorizado. Sesión docente o de administrador requerida.",
     });
     if (!auth.ok) return auth.response;
-    const { session } = auth;
-    if (session.role === "demo_teacher") {
-      return NextResponse.json(
-        { error: "El modo Demo Profesor no permite subir PDFs externos. Usa el PDF de muestra incluido." },
-        { status: 403 }
-      );
-    }
 
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
