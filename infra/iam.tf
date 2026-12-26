@@ -61,6 +61,17 @@ resource "aws_iam_role_policy" "lambda_worker_policy" {
         ]
       },
       {
+        Sid    = "ReadWriteDatasetsInS3"
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject",
+          "s3:PutObject"
+        ]
+        Resource = [
+          "${aws_s3_bucket.alquimia_assets.arn}/datasets/*"
+        ]
+      },
+      {
         Sid    = "WriteCloudWatchLogsOnlyToWorkerGroup"
         Effect = "Allow"
         Action = [
@@ -106,8 +117,27 @@ resource "aws_iam_user_policy" "bff_nextjs_policy" {
         ]
         Resource = [
           "${aws_s3_bucket.alquimia_assets.arn}/uploads/pdfs/*",
-          "${aws_s3_bucket.alquimia_assets.arn}/generated/*"
+          "${aws_s3_bucket.alquimia_assets.arn}/generated/*",
+          "${aws_s3_bucket.alquimia_assets.arn}/datasets/*"
         ]
+      },
+      {
+        Sid    = "ListDatasetsPrefixOnly"
+        Effect = "Allow"
+        Action = [
+          "s3:ListBucket"
+        ]
+        Resource = [
+          aws_s3_bucket.alquimia_assets.arn
+        ]
+        Condition = {
+          StringLike = {
+            "s3:prefix" = [
+              "datasets/",
+              "datasets/*"
+            ]
+          }
+        }
       },
       {
         Sid    = "EnqueueAsyncJobsToMainSQS"
