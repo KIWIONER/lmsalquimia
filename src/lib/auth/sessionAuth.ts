@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { ADMIN_COOKIE_NAME, verifyAdminToken } from '@/lib/auth/adminAuth';
 
 export type AppRole = 'student' | 'demo_student' | 'demo_teacher' | 'admin';
 
@@ -17,11 +16,6 @@ export interface AuthenticatedSession {
   userId: string;
   email: string;
   role: AppRole;
-  source: 'supabase' | 'legacy_cookie';
-}
-
-export function isLegacyAdminAuthEnabled(): boolean {
-  return process.env.ALLOW_LEGACY_ADMIN_AUTH === 'true';
 }
 
 /**
@@ -39,13 +33,11 @@ export function extractRoleFromSupabaseUser(user: {
 }
 
 /**
- * Resuelve la sesión autenticada en modo dual:
- * 1. Prioriza siempre la sesión de Supabase Auth (app_metadata.role).
- * 2. Solo si no hay sesión Supabase y ALLOW_LEGACY_ADMIN_AUTH === 'true',
- *    acepta la cookie legacy alquimia_admin_session.
+ * Resuelve la sesión autenticada exclusivamente mediante Supabase Auth.
+ * Ignora cualquier cookie legacy manipulada.
  */
 export async function getAuthenticatedSession(
-  request: NextRequest
+  _request?: NextRequest
 ): Promise<AuthenticatedSession | null> {
   try {
     const supabase = await createClient();
@@ -53,34 +45,16 @@ export async function getAuthenticatedSession(
       data: { user },
     } = await supabase.auth.getUser();
 
-    if (user) {
-      return {
-        userId: user.id,
-        email: (user.email || '').trim().toLowerCase(),
-        role: extractRoleFromSupabaseUser(user),
-        source: 'supabase',
-      };
-    }
+    if (!user) return null;
+
+    return {
+      userId: user.id,
+      email: (user.email || '').trim().toLowerCase(),
+      role: extractRoleFromSupabaseUser(user),
+    };
   } catch {
-    // Continúa únicamente al fallback legacy si está habilitado explícitamente
+    return null;
   }
-
-  if (isLegacyAdminAuthEnabled()) {
-    const legacyToken = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
-    if (legacyToken) {
-      const payload = await verifyAdminToken(legacyToken);
-      if (payload?.email && VALID_APP_ROLES.has(payload.role)) {
-        return {
-          userId: `legacy:${payload.email.trim().toLowerCase()}`,
-          email: payload.email.trim().toLowerCase(),
-          role: payload.role,
-          source: 'legacy_cookie',
-        };
-      }
-    }
-  }
-
-  return null;
 }
 
 export type RoleCheckResult =

@@ -185,10 +185,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const jobUserId = await resolveJobUserId(
-      serviceDb,
-      session.source === "supabase" ? session.userId : undefined
-    );
+    const jobUserId = await resolveJobUserId(serviceDb, session.userId);
 
     const { error: dbError } = await serviceDb.from("async_jobs").insert([
       {

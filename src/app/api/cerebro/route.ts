@@ -27,12 +27,7 @@ export async function POST(request: NextRequest) {
     }
 
     const session = await getAuthenticatedSession(request);
-    const actorId = session
-      ? session.source === "supabase"
-        ? session.userId
-        : `admin:${session.email}`
-      : null;
-    if (!session || !actorId) {
+    if (!session) {
       return NextResponse.json(
         { error: "No autorizado. Se requiere sesión autenticada para consultar a Alquimia IA." },
         {
@@ -41,6 +36,7 @@ export async function POST(request: NextRequest) {
         }
       );
     }
+    const actorId = session.userId;
 
     const contentType = request.headers.get("content-type") || "";
     if (!contentType.toLowerCase().includes("application/json")) {
@@ -188,7 +184,7 @@ export async function POST(request: NextRequest) {
       body: JSON.stringify({
         query: queryText,
         sessionId: body.sessionId || "default",
-        userId: session.source === "supabase" ? session.userId : session.email || "anonymous",
+        userId: session.userId,
         topics: body.topics || [],
         ramaCientifica: body.ramaCientifica || null,
       }),

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import type { Editor } from '@tiptap/react';
-import { supabase } from '@/lib/shared/supabase';
+import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
 import { splitIntoBlocks } from '@/lib/domain/content';
 import { getErrorMessage } from '@/lib/shared/errors';
 import type {
@@ -92,9 +92,10 @@ export function useDocumentEditor() {
   }, []);
 
   const handleLogout = useCallback(async () => {
+    const supabaseClient = createBrowserSupabase();
     await fetch('/api/admin/auth/logout', { method: 'POST' }).catch(() => {});
-    await supabase.auth.signOut();
-    window.location.reload();
+    await supabaseClient.auth.signOut().catch(() => {});
+    window.location.href = '/login';
   }, []);
 
   const fetchDocuments = useCallback(async () => {

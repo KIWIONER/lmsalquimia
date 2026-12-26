@@ -1,12 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
-import { ADMIN_COOKIE_NAME, verifyAdminToken } from '@/lib/auth/adminAuth';
 
 const ADMIN_PANEL_ROLES = new Set(['admin', 'demo_teacher']);
-
-function isLegacyAdminAuthEnabled(): boolean {
-  return process.env.ALLOW_LEGACY_ADMIN_AUTH === 'true';
-}
 
 function redirectToLogin(request: NextRequest, nextPath: string): NextResponse {
   const loginUrl = request.nextUrl.clone();
@@ -62,7 +57,7 @@ export async function updateSession(request: NextRequest) {
     // En rutas públicas se ignora; en /admin/* se deniega abajo (fail-closed)
   }
 
-  // Protección server-side del panel /admin/*
+  // Protección server-side del panel /admin/* (solo Supabase Auth con app_metadata.role)
   if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) {
     const supabaseRole =
       typeof authenticatedUser?.app_metadata?.role === 'string'
@@ -71,16 +66,6 @@ export async function updateSession(request: NextRequest) {
 
     if (authenticatedUser && supabaseRole && ADMIN_PANEL_ROLES.has(supabaseRole)) {
       return supabaseResponse;
-    }
-
-    if (isLegacyAdminAuthEnabled()) {
-      const legacyToken = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
-      if (legacyToken) {
-        const legacyPayload = await verifyAdminToken(legacyToken);
-        if (legacyPayload?.role && ADMIN_PANEL_ROLES.has(legacyPayload.role)) {
-          return supabaseResponse;
-        }
-      }
     }
 
     return redirectToLogin(request, `${url.pathname}${url.search}`);
