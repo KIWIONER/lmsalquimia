@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
+import { extractRoleFromSupabaseUser, isUserApproved } from '@/lib/auth/roles';
 
 interface LoginUser {
     id?: string;
@@ -13,8 +15,6 @@ interface LoginUser {
 interface LoginFormProps {
     onLogin?: (session: LoginUser) => void;
 }
-
-const ALLOWED_PANEL_ROLES = new Set(['admin', 'demo_teacher']);
 
 const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
     const [email, setEmail] = useState('');
@@ -31,7 +31,7 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
 
         try {
             const { data, error: authError } = await supabase.auth.signInWithPassword({
-                email,
+                email: email.trim(),
                 password,
             });
 
@@ -39,14 +39,17 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
                 throw new Error(authError?.message || 'Credenciales incorrectas');
             }
 
-            const role =
-                typeof data.user.app_metadata?.role === 'string'
-                    ? data.user.app_metadata.role
-                    : 'student';
+            const role = extractRoleFromSupabaseUser(data.user);
+            const approved = isUserApproved(data.user);
 
-            if (!ALLOWED_PANEL_ROLES.has(role)) {
-                await supabase.auth.signOut();
-                throw new Error('Esta cuenta no tiene permisos de administración.');
+            if (role !== 'admin' && role !== 'teacher') {
+                await supabase.auth.signOut().catch(() => {});
+                throw new Error('Esta cuenta no tiene permisos para acceder al panel docente.');
+            }
+
+            if (role === 'teacher' && !approved) {
+                await supabase.auth.signOut().catch(() => {});
+                throw new Error('Tu cuenta docente está pendiente de aprobación por el administrador.');
             }
 
             if (onLogin) {
@@ -67,7 +70,7 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
         <div className="min-h-screen flex items-center justify-center bg-slate-950 p-6">
             <div className="w-full max-w-md bg-white rounded-[2.5rem] shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-500">
                 <div className="p-10 pb-6 text-center border-b border-slate-50 bg-slate-50/50">
-                    <div className="w-20 h-20 rounded-[2rem] bg-white shadow-xl flex items-center justify-center text-5xl mx-auto mb-6 border border-slate-100 transition-transform hover:rotate-12 duration-500">
+                    <div className="w-20 h-20 rounded-[2rem] bg-white shadow-xl flex items-center justify-center text-5xl mx-auto mb-6 border border-slate-100">
                         🏺
                     </div>
                     <h2 className="text-2xl font-black text-slate-800 tracking-tight uppercase">
@@ -111,11 +114,8 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
                     </div>
 
                     {error && (
-                        <div className="p-4 bg-red-50 border border-red-100 rounded-2xl flex items-center gap-3 animate-shake">
-                            <div className="w-8 h-8 rounded-lg bg-red-500 text-white flex items-center justify-center shrink-0 shadow-lg shadow-red-500/20">
-                                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3"><path d="M6 18L18 6M6 6l12 12" /></svg>
-                            </div>
-                            <p className="text-[10px] font-black text-red-600 uppercase tracking-tight">{error}</p>
+                        <div className="p-4 bg-red-50 border border-red-100 rounded-2xl flex items-center gap-3">
+                            <p className="text-[11px] font-bold text-red-600">{error}</p>
                         </div>
                     )}
 
@@ -127,30 +127,23 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
                         {loading ? (
                             <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
                         ) : (
-                            <>
-                                <span>Entrar al Panel</span>
-                                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3"><path d="M13 7l5 5m0 0l-5 5m5-5H6" /></svg>
-                            </>
+                            <span>Entrar al Panel</span>
                         )}
                     </button>
                 </form>
 
-                <div className="px-10 pb-10 space-y-4">
-                    <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest leading-relaxed text-center">
-                        Acceso protegido por Supabase Auth y RBAC.<br />
-                        Solo cuentas con rol admin o demo_teacher.
+                <div className="px-10 pb-10 space-y-3 text-center">
+                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-relaxed">
+                        Solo cuentas con rol admin o teacher aprobado.
                     </p>
+                    <Link
+                        href="/login/profesor?tab=request"
+                        className="text-xs font-bold text-emerald-700 hover:underline"
+                    >
+                        Solicitar acceso docente
+                    </Link>
                 </div>
             </div>
-
-            <style dangerouslySetInnerHTML={{ __html: `
-                @keyframes shake {
-                    0%, 100% { transform: translateX(0); }
-                    25% { transform: translateX(-4px); }
-                    75% { transform: translateX(4px); }
-                }
-                .animate-shake { animation: shake 0.2s ease-in-out 0s 2; }
-            `}} />
         </div>
     );
 };

@@ -51,8 +51,8 @@ export function useDocumentEditor() {
     title: '',
     defaultValue: '',
   });
-  const [adminRole, setAdminRole] = useState<AdminRole>('admin');
-  const isDemoTeacher = adminRole === 'demo_teacher';
+  const [adminRole, setAdminRole] = useState<AdminRole>('teacher');
+  const isFullAdmin = adminRole === 'admin';
 
   const activeEditorRef = useRef<Editor | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -86,7 +86,8 @@ export function useDocumentEditor() {
     fetch('/api/admin/auth/me', { headers: { 'Cache-Control': 'no-cache' } })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { user?: { role?: string } } | null) => {
-        if (d?.user?.role === 'demo_teacher') setAdminRole('demo_teacher');
+        if (d?.user?.role === 'admin') setAdminRole('admin');
+        else if (d?.user?.role === 'teacher') setAdminRole('teacher');
       })
       .catch(() => {});
   }, []);
@@ -95,7 +96,7 @@ export function useDocumentEditor() {
     const supabaseClient = createBrowserSupabase();
     await fetch('/api/admin/auth/logout', { method: 'POST' }).catch(() => {});
     await supabaseClient.auth.signOut().catch(() => {});
-    window.location.href = '/login';
+    window.location.href = '/login/profesor';
   }, []);
 
   const fetchDocuments = useCallback(async () => {
@@ -416,19 +417,6 @@ export function useDocumentEditor() {
     [fetchDocuments, openPrompt, runAsyncPdfStructureJob]
   );
 
-  const handleRunDemoSample = useCallback(async () => {
-    const sampleDoc = documents.find((d) => d.carpeta === 'demo-muestra');
-    if (!sampleDoc || !sampleDoc.url) {
-      alert('No se encontró la unidad de muestra (demo-muestra).');
-      return;
-    }
-    setSelectedFolder('demo-muestra');
-    setSelectedDoc(sampleDoc);
-    setNavLevel('temas');
-    const s3Key = sampleDoc.url.replace(/^s3:\/\/[^/]+\//, '');
-    await runAsyncPdfStructureJob(s3Key, sampleDoc.id, 'demo-muestra', sampleDoc.nombre);
-  }, [documents, runAsyncPdfStructureJob]);
-
   const handlePublishDocument = useCallback(async () => {
     if (!selectedDoc) return;
     setIsPublishing(true);
@@ -582,7 +570,7 @@ export function useDocumentEditor() {
     setSelectedFolder,
     isUploading,
     promptModal,
-    isDemoTeacher,
+    isFullAdmin,
     groupedDocs,
     handleLogout,
     handleSelectDoc,
@@ -593,7 +581,6 @@ export function useDocumentEditor() {
     triggerUpload,
     handleCreateAsignatura,
     handleFileUpload,
-    handleRunDemoSample,
     handlePublishDocument,
     handleAutoStructure,
   };

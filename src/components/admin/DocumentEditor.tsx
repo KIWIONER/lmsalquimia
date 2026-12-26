@@ -1,9 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import AdminProtectedRoute from './AdminProtectedRoute';
+import AccessRequestsPanel from './AccessRequestsPanel';
 import DatasetViewerModal from './DatasetViewerModal';
 import { useDocumentEditor } from './editor/hooks/useDocumentEditor';
 import { useCardActions } from './editor/hooks/useCardActions';
@@ -31,6 +32,7 @@ const EDITOR_STYLES = `
 
 const DocumentEditor = () => {
   const editor = useDocumentEditor();
+  const [activeView, setActiveView] = useState<'editor' | 'requests'>('editor');
   const actions = useCardActions({
     selectedDoc: editor.selectedDoc,
     tarjetas: editor.tarjetas,
@@ -51,8 +53,9 @@ const DocumentEditor = () => {
       <div className="flex flex-col h-full w-full bg-[#fcfcfc] overflow-hidden text-slate-900 font-sans">
         <DocumentEditorToolbar
           saveStatus={editor.saveStatus}
-          isDemoTeacher={editor.isDemoTeacher}
-          isProcessing={editor.isProcessing}
+          isFullAdmin={editor.isFullAdmin}
+          activeView={editor.isFullAdmin ? activeView : 'editor'}
+          onChangeView={setActiveView}
           toolsMenuOpen={editor.toolsMenuOpen}
           setToolsMenuOpen={editor.setToolsMenuOpen}
           activeEditorRef={editor.activeEditorRef}
@@ -62,16 +65,18 @@ const DocumentEditor = () => {
           onAddCard={actions.handleAddCard}
           onAutoStructure={editor.handleAutoStructure}
           onManualSave={actions.handleManualSave}
-          onRunDemoSample={editor.handleRunDemoSample}
           onOpenDatasets={() => editor.setIsDatasetModalOpen(true)}
           onLogout={editor.handleLogout}
         />
 
+        {editor.isFullAdmin && activeView === 'requests' ? (
+          <AccessRequestsPanel />
+        ) : (
         <div className="flex flex-1 overflow-hidden">
           <DocumentListSidebar
             sidebarOpen={editor.sidebarOpen}
             navWidth={editor.navWidth}
-            isDemoTeacher={editor.isDemoTeacher}
+            isFullAdmin={editor.isFullAdmin}
             isUploading={editor.isUploading}
             fileInputRef={editor.fileInputRef}
             navLevel={editor.navLevel}
@@ -150,6 +155,7 @@ const DocumentEditor = () => {
             onPersistCardOrder={actions.persistCardOrder}
           />
         </div>
+        )}
 
         <style dangerouslySetInnerHTML={{ __html: EDITOR_STYLES }} />
 

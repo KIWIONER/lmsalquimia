@@ -10,7 +10,7 @@ import type { AdminCard, AdminDocument, NavLevel } from '../types';
 interface DocumentListSidebarProps {
   sidebarOpen: boolean;
   navWidth: number;
-  isDemoTeacher: boolean;
+  isFullAdmin: boolean;
   isUploading: boolean;
   fileInputRef: React.MutableRefObject<HTMLInputElement | null>;
   navLevel: NavLevel;
@@ -43,7 +43,7 @@ interface DocumentListSidebarProps {
 export function DocumentListSidebar({
   sidebarOpen,
   navWidth,
-  isDemoTeacher,
+  isFullAdmin,
   isUploading,
   fileInputRef,
   navLevel,
@@ -91,10 +91,9 @@ export function DocumentListSidebar({
             </p>
           </div>
         </div>
-        {!isDemoTeacher && (
-          <div className="flex items-center gap-2">
-            <button
-              onClick={onCreateAsignatura}
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onCreateAsignatura}
               className="w-10 h-10 rounded-xl bg-slate-50 flex items-center justify-center text-slate-400 border border-slate-100 hover:bg-slate-900 hover:text-white transition-all shadow-sm shrink-0"
               title="Crear nueva asignatura"
             >
@@ -114,10 +113,9 @@ export function DocumentListSidebar({
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
                 </svg>
-              )}
-            </button>
-          </div>
-        )}
+            )}
+          </button>
+        </div>
         <input type="file" ref={fileInputRef} onChange={onFileUpload} accept=".pdf" className="hidden" />
       </div>
 
@@ -158,20 +156,20 @@ export function DocumentListSidebar({
                     </span>
                   </div>
                 </div>
-                {!isDemoTeacher && (
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onTriggerUpload(folder);
-                      }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-medical-green-600 hover:bg-medical-green-50 transition-all opacity-0 group-hover/folder:opacity-100"
-                      title="Subir PDF a esta asignatura"
-                    >
-                      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                        <path d="M12 4v16m8-8H4" />
-                      </svg>
-                    </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onTriggerUpload(folder);
+                    }}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-medical-green-600 hover:bg-medical-green-50 transition-all opacity-0 group-hover/folder:opacity-100"
+                    title="Subir PDF a esta asignatura"
+                  >
+                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                      <path d="M12 4v16m8-8H4" />
+                    </svg>
+                  </button>
+                  {isFullAdmin && (
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -184,11 +182,11 @@ export function DocumentListSidebar({
                         <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                       </svg>
                     </button>
-                    <svg className="h-4 w-4 text-slate-300 group-hover/folder:text-medical-green-500 transition-colors ml-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
-                      <path d="M9 5l7 7-7 7" />
-                    </svg>
-                  </div>
-                )}
+                  )}
+                  <svg className="h-4 w-4 text-slate-300 group-hover/folder:text-medical-green-500 transition-colors ml-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
+                    <path d="M9 5l7 7-7 7" />
+                  </svg>
+                </div>
               </div>
             ))}
           </div>
@@ -270,7 +268,7 @@ export function DocumentListSidebar({
                     {selectedBulkIds.size > 0 ? `Verificar (${selectedBulkIds.size})` : 'Verificar todo'}
                   </button>
                 )}
-                {selectedBulkIds.size > 0 && (
+                {isFullAdmin && selectedBulkIds.size > 0 && (
                   <button
                     onClick={onDeleteBulk}
                     className="px-2 py-1 rounded-lg text-[9px] font-bold uppercase bg-red-50 text-red-600 hover:bg-red-600 hover:text-white"
