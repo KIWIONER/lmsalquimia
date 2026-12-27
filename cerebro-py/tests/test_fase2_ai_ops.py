@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 from typing import Any, Dict, List
+from urllib.parse import urlparse
 
 import pytest
 from pydantic import BaseModel
@@ -209,7 +210,8 @@ async def test_default_gemini_caller_normalizes_model_uses_header_and_falls_back
 
         async def post(self, url: str, headers: Dict[str, str] | None = None, json: Dict[str, Any] | None = None):
             captured_calls.append({"url": url, "headers": headers or {}, "timeout": self.timeout})
-            if "generativelanguage.googleapis.com" in url:
+            parsed_url = urlparse(url)
+            if parsed_url.hostname == "generativelanguage.googleapis.com":
                 raise httpx.ReadTimeout("Gemini timeout simulated")
             return FakeResponse(
                 200,
