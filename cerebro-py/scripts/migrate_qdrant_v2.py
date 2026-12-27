@@ -204,7 +204,7 @@ def fetch_supabase_catalog_rows(
                 headers=headers,
                 params={
                     "documento_id": f"eq.{doc['id']}",
-                    "select": "id,titulo,contenido,orden,pagina,s3_key,content_hash",
+                    "select": "id,titulo,contenido,orden,s3_key,content_hash",
                     "order": "orden.asc",
                 },
             )
