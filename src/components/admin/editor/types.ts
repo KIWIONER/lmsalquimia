@@ -51,6 +51,7 @@ export interface AdminApiResponse {
   error?: string;
   qdrantIndexed?: boolean;
   indexedCount?: number;
+  qdrantWarning?: string | null;
   total?: number;
   cards?: AdminCard[];
   documents?: AdminDocument[];

@@ -23,8 +23,23 @@ SUPABASE_ANON_KEY = (
 SUPABASE_SERVICE_ROLE_KEY = (
     os.getenv("SUPABASE_SERVICE_ROLE_KEY")
     or os.getenv("SUPABASE_SECRET_KEY")
-    or SUPABASE_ANON_KEY
-)
+    or ""
+).strip()
+
+
+def require_supabase_service_role_key() -> str:
+    """Devuelve SUPABASE_SERVICE_ROLE_KEY (o SUPABASE_SECRET_KEY) o falla cerrado."""
+    key = (
+        os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+        or os.getenv("SUPABASE_SECRET_KEY")
+        or SUPABASE_SERVICE_ROLE_KEY
+        or ""
+    ).strip()
+    if not key:
+        raise RuntimeError(
+            "SUPABASE_SERVICE_ROLE_KEY (o SUPABASE_SECRET_KEY) es obligatorio para operaciones privilegiadas de servidor."
+        )
+    return key
 
 # Qdrant Vector DB (Fase 3: alquimia_ciencia_v2 + BAAI/bge-m3 1024d)
 QDRANT_URL = os.getenv("QDRANT_URL", "http://127.0.0.1:6333")

@@ -4,21 +4,59 @@ from typing import AsyncGenerator, Optional
 
 import httpx
 
-from config import GEMINI_API_KEY, OPENAI_API_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL
+from config import (
+    EMBEDDING_DIMENSION,
+    GEMINI_API_KEY,
+    OPENAI_API_KEY,
+    QDRANT_API_KEY,
+    QDRANT_COLLECTION,
+    QDRANT_URL,
+    SUPABASE_URL,
+    require_supabase_service_role_key,
+)
 from schemas.llm import LLMRouterRequest
+from services.embedding_client import EmbeddingUnavailableError
 from services.guardrails import detect_prompt_injection
 from services.llm_router import LLMRouter
 from services.observability import default_observer
-from services.vector_repository import InMemoryVectorRepository, VectorRepository
+from services.vector_repository import QdrantVectorRepository, VectorRepository
 
-HEADERS = {
-    "apikey": SUPABASE_SERVICE_ROLE_KEY,
-    "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
-    "Accept-Profile": "nutricionista",
-}
-
-_default_vector_repo = InMemoryVectorRepository()
+_default_vector_repo: Optional[VectorRepository] = None
 _default_router = LLMRouter(observer=default_observer)
+
+
+def _get_supabase_headers() -> dict[str, str]:
+    service_key = require_supabase_service_role_key()
+    return {
+        "apikey": service_key,
+        "Authorization": f"Bearer {service_key}",
+        "Accept-Profile": "nutricionista",
+    }
+
+
+def get_default_vector_repo() -> VectorRepository:
+    """
+    Devuelve el repositorio vectorial Qdrant configurado desde settings (fail-closed).
+    Nunca degrada silenciosamente a InMemoryVectorRepository en runtime.
+    """
+    global _default_vector_repo
+    if _default_vector_repo is not None:
+        return _default_vector_repo
+
+    qdrant_url = (QDRANT_URL or "").strip()
+    qdrant_collection = (QDRANT_COLLECTION or "").strip()
+    if not qdrant_url or not qdrant_collection:
+        raise EmbeddingUnavailableError(
+            "QDRANT_URL y QDRANT_COLLECTION son obligatorios para el flujo RAG en runtime."
+        )
+
+    _default_vector_repo = QdrantVectorRepository(
+        url=qdrant_url,
+        api_key=QDRANT_API_KEY,
+        collection=qdrant_collection,
+        vector_size=EMBEDDING_DIMENSION,
+    )
+    return _default_vector_repo
 
 
 def _escape_postgrest_like(value: str) -> str:
@@ -30,6 +68,7 @@ def _escape_postgrest_like(value: str) -> str:
 
 
 async def _fetch_supabase_context(query: str) -> str:
+    headers = _get_supabase_headers()
     try:
         from urllib.parse import quote
 
@@ -45,7 +84,7 @@ async def _fetch_supabase_context(query: str) -> str:
                     "&documentos.estado=eq.publicado"
                     "&limit=2"
                 ),
-                headers=HEADERS,
+                headers=headers,
             )
             if res.status_code == 200 and res.json():
                 items = [
@@ -83,7 +122,7 @@ async def stream_rag_tutor(
         yield "data: [DONE]\n\n"
         return
 
-    repo = vector_repo or _default_vector_repo
+    repo = vector_repo if vector_repo is not None else get_default_vector_repo()
     filters: dict[str, str] = {}
     if rama_cientifica:
         filters["rama_cientifica"] = rama_cientifica

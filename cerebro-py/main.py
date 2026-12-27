@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
 from ais_guard import AISGuardMiddleware, load_config
-from config import ALLOWED_ORIGINS, ALQUIMIA_BACKEND_API_KEY, HOST, PORT
+from config import ALLOWED_ORIGINS, ALQUIMIA_BACKEND_API_KEY, EMBEDDING_MODEL, HOST, PORT
 from schemas.quiz import QuizGenerationRequest, QuizGenerationResponse
 from services.chat_service import stream_rag_tutor
 from services.embedding_client import EmbeddingDimensionError, EmbeddingUnavailableError
@@ -168,13 +168,14 @@ async def index_document_vectors(
             if not markdown:
                 continue
             card_id = str(c.get("id") or "").strip()
+            chunk_index = int(c.get("chunk_index") or 0) if card_id else idx
             point_id = compute_deterministic_point_id(
                 "tarjeta" if card_id else "documento",
                 card_id or documento_id,
-                idx,
+                chunk_index,
             )
-            content_hash = str(c.get("content_hash") or compute_content_hash(markdown))
-            embed_hash = compute_embed_hash(content_hash)
+            content_hash = str(c.get("content_hash") or compute_content_hash(markdown)).strip()
+            embed_hash = compute_embed_hash(content_hash, model_id=EMBEDDING_MODEL)
             record = HybridVectorRecord(
                 id=point_id,
                 parent_id=documento_id,

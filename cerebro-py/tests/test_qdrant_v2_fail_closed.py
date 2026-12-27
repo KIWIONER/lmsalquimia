@@ -388,3 +388,160 @@ def test_tokenize_scientific_terms_unicode_spanish_and_units():
     assert "µg" in tokens_3
     assert "proteinas" in tokens_3
 
+
+def test_chat_service_uses_qdrant_repo_from_settings_and_fails_closed(monkeypatch):
+    import services.chat_service as chat_service
+
+    monkeypatch.setattr(chat_service, "_default_vector_repo", None)
+    monkeypatch.setattr(chat_service, "QDRANT_URL", "https://qdrant-test.example.io")
+    monkeypatch.setattr(chat_service, "QDRANT_API_KEY", "dummy-key")
+    monkeypatch.setattr(chat_service, "QDRANT_COLLECTION", "alquimia_ciencia_v2")
+    monkeypatch.setattr(chat_service, "EMBEDDING_DIMENSION", 1024)
+
+    repo = chat_service.get_default_vector_repo()
+    assert isinstance(repo, QdrantVectorRepository)
+    assert repo.url == "https://qdrant-test.example.io"
+    assert repo.collection == "alquimia_ciencia_v2"
+    assert repo.vector_size == 1024
+
+    # Fail-closed: si falta QDRANT_URL o QDRANT_COLLECTION, NO cae a InMemoryVectorRepository
+    monkeypatch.setattr(chat_service, "_default_vector_repo", None)
+    monkeypatch.setattr(chat_service, "QDRANT_URL", "")
+    with pytest.raises(EmbeddingUnavailableError):
+        chat_service.get_default_vector_repo()
+
+
+@pytest.mark.asyncio
+async def test_stream_rag_tutor_uses_default_qdrant_repo_with_published_filter(monkeypatch):
+    import services.chat_service as chat_service
+
+    captured: dict[str, Any] = {}
+
+    class _FakeQdrantRepo:
+        def hybrid_search(self, query_text, top_k=5, filters=None, include_drafts=False):
+            captured["query_text"] = query_text
+            captured["filters"] = filters
+            captured["include_drafts"] = include_drafts
+            return [
+                {
+                    "id": "pub-1",
+                    "estado": "publicado",
+                    "contenido_markdown": "Las alteraciones intrínsecas incluyen pH y actividad de agua.",
+                },
+                {
+                    "id": "draft-1",
+                    "estado": "borrador",
+                    "contenido_markdown": "CONTENIDO DE BORRADOR PROHIBIDO",
+                },
+            ]
+
+    monkeypatch.setattr(chat_service, "get_default_vector_repo", lambda: _FakeQdrantRepo())
+    monkeypatch.setattr(chat_service, "GEMINI_API_KEY", "")
+    monkeypatch.setattr(chat_service, "OPENAI_API_KEY", "")
+
+    chunks = [
+        chunk
+        async for chunk in chat_service.stream_rag_tutor(
+            "alteraciones intrínsecas de los alimentos",
+            rama_cientifica="nutricion",
+            include_drafts=False,
+        )
+    ]
+    full_text = "".join(
+        json.loads(c[6:].strip()).get("token", "")
+        for c in chunks
+        if c.startswith("data: ") and not c.startswith("data: [DONE]")
+    )
+    assert captured["include_drafts"] is False
+    assert captured["filters"] == {"rama_cientifica": "nutricion", "estado": "publicado"}
+    assert "CONTENIDO DE BORRADOR PROHIBIDO" not in full_text
+    assert "alteraciones intrínsecas" in full_text
+
+
+def test_index_document_matches_migrate_qdrant_v2_point_id_and_embed_hash(monkeypatch):
+    import main as main_module
+    import services.vector_repository as vr
+
+    captured_records: list[HybridVectorRecord] = []
+
+    class _FakeQdrant:
+        def __init__(self, *args, **kwargs):
+            self.collection = "alquimia_ciencia_v2"
+
+        def ensure_collection(self):
+            return None
+
+        def upsert_chunk(self, record: HybridVectorRecord) -> bool:
+            captured_records.append(record)
+            return True
+
+    monkeypatch.setattr(main_module, "EMBEDDING_MODEL", "bge-m3")
+    monkeypatch.setattr(vr, "QdrantVectorRepository", _FakeQdrant)
+
+    card_markdown = "## Tema 2\nContenido sobre proteínas."
+    rows = [
+        {
+            "documento_id": "doc-10",
+            "tarjeta_id": "card-10",
+            "chunk_index": 0,
+            "asignatura": "nutricion",
+            "estado": "publicado",
+            "contenido_markdown": card_markdown,
+        }
+    ]
+    candidates, _, _, _ = build_candidates_from_records(rows, model_id="bge-m3")
+    assert len(candidates) == 1
+
+    client = TestClient(app)
+    res = client.post(
+        "/api/vector/index-document",
+        json={
+            "documento_id": "doc-10",
+            "asignatura": "nutricion",
+            "estado": "publicado",
+            "cards": [
+                {"id": "card-9", "titulo": "Tema 1", "contenido": "Intro.", "orden": 0},
+                {"id": "card-10", "titulo": "Tema 2", "contenido": "Contenido sobre proteínas.", "orden": 1},
+            ],
+        },
+    )
+    assert res.status_code == 200
+    assert res.json()["indexed"] == 2
+    # La segunda tarjeta (idx=1) debe seguir usando chunk_index=0 y EMBEDDING_MODEL='bge-m3'
+    second = captured_records[1]
+    assert second.id == candidates[0].point_id
+    assert second.embed_hash == candidates[0].embed_hash
+
+
+def test_config_service_role_key_has_no_anon_fallback_and_fails_closed(monkeypatch):
+    import importlib
+
+    import config
+
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+    monkeypatch.delenv("SUPABASE_SECRET_KEY", raising=False)
+    monkeypatch.setenv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key-only")
+
+    reloaded = importlib.reload(config)
+    assert reloaded.SUPABASE_SERVICE_ROLE_KEY == ""
+    assert reloaded.SUPABASE_ANON_KEY == "anon-key-only"
+    with pytest.raises(RuntimeError, match="SUPABASE_SERVICE_ROLE_KEY"):
+        reloaded.require_supabase_service_role_key()
+
+
+def test_embedding_client_404_without_v1_gives_clear_hint():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"error": "not found"})
+
+    transport = httpx.MockTransport(handler)
+    with httpx.Client(transport=transport) as http_client:
+        client = HttpEmbeddingClient(
+            provider="openai_compat",
+            base_url="http://127.0.0.1:11434",
+            model="bge-m3",
+            dimension=1024,
+            http_client=http_client,
+        )
+        with pytest.raises(EmbeddingUnavailableError, match="/v1"):
+            client.embed_query("glucemia")
+
