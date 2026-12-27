@@ -3,7 +3,8 @@ import { redirect } from 'next/navigation';
 import LessonContentViewer from '@/components/lesson/LessonContentViewer';
 import AIStudyButton from '@/components/AIStudyButton';
 import { getLibraryStructure } from '@/lib/domain/books';
-import { supabase } from '@/lib/shared/supabase';
+import { requirePageSession } from '@/lib/auth/sessionAuth';
+import { createClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,24 +14,13 @@ export interface LessonPageProps {
   }>;
 }
 
-export async function generateStaticParams() {
-  const structure = await getLibraryStructure();
-  const paths: { path: string[] }[] = [];
-
-  structure.forEach((mod) => {
-    mod.units.forEach((unit) => {
-      paths.push({
-        path: [mod.id, unit.slug],
-      });
-    });
-  });
-
-  return paths;
-}
-
 export default async function LessonPage({ params }: LessonPageProps) {
   const resolvedParams = await params;
   const path = resolvedParams.path || [];
+  const nextPath = path.length > 0 ? `/leccion/${path.join('/')}` : '/leccion';
+
+  const session = await requirePageSession({ nextPath });
+  const supabase = await createClient();
 
   if (path.length === 0) {
     redirect('/biblioteca');
@@ -39,7 +29,7 @@ export default async function LessonPage({ params }: LessonPageProps) {
   const moduleSlug = path[0];
   const unitSlug = path.slice(1).join('/');
 
-  const structure = await getLibraryStructure();
+  const structure = await getLibraryStructure(session.userId, supabase);
   const activeModule = structure.find((m) => m.id === moduleSlug);
 
   if (!activeModule) {

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import {
   ADMIN_ONLY_ROLES,
@@ -102,4 +103,70 @@ export async function requireRole(
   }
 
   return { ok: true, session };
+}
+
+export interface RequirePageSessionOptions {
+  nextPath: string;
+  allowedRoles?: readonly AppRole[];
+  loginPath?: '/login/alumno' | '/login/profesor';
+}
+
+/**
+ * Guard server-side fail-closed para Server Components y layouts protegidos.
+ * Replica exactamente las reglas de rol y aprobación manual de updateSession()
+ * y redirige antes de renderizar cualquier contenido privado.
+ */
+export async function requirePageSession(
+  options: RequirePageSessionOptions
+): Promise<AuthenticatedSession> {
+  const { nextPath, allowedRoles } = options;
+  const isAdminPanel =
+    Array.isArray(allowedRoles) &&
+    allowedRoles.length > 0 &&
+    allowedRoles.every((r) => ADMIN_PANEL_ROLES.includes(r));
+
+  let user: {
+    id: string;
+    email?: string | null;
+    app_metadata?: Record<string, unknown> | null;
+  } | null = null;
+
+  try {
+    const supabase = await createClient();
+    const { data } = await supabase.auth.getUser();
+    user = data?.user ?? null;
+  } catch {
+    user = null;
+  }
+
+  const role = user ? extractRoleFromSupabaseUser(user) : null;
+  const approved = user ? isUserApproved(user) : false;
+  const accessAllowed = role ? isRoleAllowedAccess(role, approved) : false;
+
+  const targetLoginPath =
+    options.loginPath ??
+    (isAdminPanel || role === 'teacher' ? '/login/profesor' : '/login/alumno');
+
+  if (!user) {
+    redirect(`${targetLoginPath}?next=${encodeURIComponent(nextPath)}`);
+  }
+
+  if (!role || (allowedRoles && !allowedRoles.includes(role))) {
+    redirect(
+      `${targetLoginPath}?next=${encodeURIComponent(nextPath)}&error=unauthorized`
+    );
+  }
+
+  if (!accessAllowed) {
+    redirect(
+      `${targetLoginPath}?next=${encodeURIComponent(nextPath)}&error=pending_approval`
+    );
+  }
+
+  return {
+    userId: user.id,
+    email: (user.email || '').trim().toLowerCase(),
+    role,
+    approved,
+  };
 }

@@ -1,20 +1,17 @@
 import React from 'react';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 import { BookOpen, GraduationCap, Clock } from 'lucide-react';
 import { getLibraryStructure } from '@/lib/domain/books';
+import { requirePageSession } from '@/lib/auth/sessionAuth';
 import { createClient } from '@/lib/supabase/server';
 import AIStudyButton from '@/components/AIStudyButton';
 
+export const dynamic = 'force-dynamic';
+
 export default async function DashboardPage() {
+  const session = await requirePageSession({ nextPath: '/dashboard' });
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
-    redirect('/login/alumno?next=%2Fdashboard');
-  }
-  const structure = await getLibraryStructure(user.id);
+  const structure = await getLibraryStructure(session.userId, supabase);
 
   const allUnits = structure.flatMap((m) => m.units);
   const totalUnits = allUnits.length;

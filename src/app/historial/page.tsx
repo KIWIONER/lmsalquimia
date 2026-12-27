@@ -1,6 +1,11 @@
 import React from 'react';
+import { requirePageSession } from '@/lib/auth/sessionAuth';
 
-export default function HistorialPage() {
+export const dynamic = 'force-dynamic';
+
+export default async function HistorialPage() {
+  await requirePageSession({ nextPath: '/historial' });
+
   return (
     <div className="p-6 max-w-4xl mx-auto">
       <header className="mb-8">

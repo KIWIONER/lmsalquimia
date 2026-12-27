@@ -144,18 +144,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
         <div className="flex items-center gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3">
-            <div className="hidden sm:flex flex-col items-end">
-              <span className="text-[10px] text-slate-400 font-bold uppercase">
-                {isFullAdmin
-                  ? 'Administrador'
-                  : activeUser?.role === 'teacher'
-                    ? 'Docente'
-                    : 'Alumno FP'}
-              </span>
-              <span className="text-xs font-semibold text-slate-900">
-                {activeUser?.email || 'User Alquimia'}
-              </span>
-            </div>
+            {activeUser && (
+              <div className="hidden sm:flex flex-col items-end">
+                <span className="text-[10px] text-slate-400 font-bold uppercase">
+                  {isFullAdmin
+                    ? 'Administrador'
+                    : activeUser.role === 'teacher'
+                      ? 'Docente'
+                      : 'Alumno'}
+                </span>
+                <span className="text-xs font-semibold text-slate-900">
+                  {activeUser.email}
+                </span>
+              </div>
+            )}
             {activeUser ? (
               <button
                 type="button"
