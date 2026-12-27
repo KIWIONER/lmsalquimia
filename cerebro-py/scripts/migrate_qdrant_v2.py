@@ -30,6 +30,7 @@ if str(CEREBRO_DIR) not in sys.path:
 
 from config import (  # noqa: E402
     EMBEDDING_DIMENSION,
+    EMBEDDING_HASH_MODEL_ID,
     EMBEDDING_MODEL,
     QDRANT_API_KEY,
     QDRANT_COLLECTION,
@@ -98,12 +99,13 @@ def build_candidates_from_records(
     *,
     only_published: bool = True,
     asignatura_filter: Optional[str] = None,
-    model_id: str = EMBEDDING_MODEL,
+    model_id: Optional[str] = None,
 ) -> tuple[List[MigrationCandidate], int, int, List[str]]:
     """
     Valida y transforma registros de catálogo/JSONL en candidatos deterministas para Qdrant v2.
     Retorna: (candidates, skipped_drafts, invalid_s3_count, errors)
     """
+    effective_hash_model_id = model_id or EMBEDDING_HASH_MODEL_ID or EMBEDDING_MODEL
     candidates: List[MigrationCandidate] = []
     skipped_drafts = 0
     invalid_s3_count = 0
@@ -146,7 +148,7 @@ def build_candidates_from_records(
         point_id = compute_deterministic_point_id(entity_type, entity_id, chunk_index)
 
         content_hash = str(row.get("content_hash") or compute_content_hash(markdown)).strip()
-        embed_hash = compute_embed_hash(content_hash, model_id=model_id)
+        embed_hash = compute_embed_hash(content_hash, model_id=effective_hash_model_id)
 
         candidates.append(
             MigrationCandidate(
@@ -258,11 +260,13 @@ def execute_migration(
     only_published: bool = True,
     asignatura_filter: Optional[str] = None,
     model_id: str = EMBEDDING_MODEL,
+    hash_model_id: Optional[str] = None,
     repo: Optional[VectorRepository] = None,
     embedding_client: Optional[EmbeddingClient] = None,
     existing_hashes_override: Optional[Dict[str, tuple[str, str]]] = None,
 ) -> MigrationReport:
     """Ejecuta la migración en modo dry-run (por defecto) o apply (explícito)."""
+    effective_hash_model_id = hash_model_id or EMBEDDING_HASH_MODEL_ID or model_id
     report = MigrationReport(
         mode="apply" if apply else "dry-run",
         collection=collection,
@@ -272,7 +276,7 @@ def execute_migration(
         rows,
         only_published=only_published,
         asignatura_filter=asignatura_filter,
-        model_id=model_id,
+        model_id=effective_hash_model_id,
     )
     report.eligible = len(candidates)
     report.skipped_drafts = skipped_drafts

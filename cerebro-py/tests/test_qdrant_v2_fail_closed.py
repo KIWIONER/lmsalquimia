@@ -545,3 +545,128 @@ def test_embedding_client_404_without_v1_gives_clear_hint():
         with pytest.raises(EmbeddingUnavailableError, match="/v1"):
             client.embed_query("glucemia")
 
+
+def test_embedding_hash_model_id_decoupled_from_http_model_slug(monkeypatch):
+    import json as _json
+
+    import main as main_module
+    import scripts.migrate_qdrant_v2 as migrate_module
+    import services.vector_repository as vr
+
+    captured_records: list[HybridVectorRecord] = []
+
+    class _FakeQdrant:
+        def __init__(self, *args, **kwargs):
+            self.collection = "alquimia_ciencia_v2"
+
+        def ensure_collection(self):
+            return None
+
+        def upsert_chunk(self, record: HybridVectorRecord) -> bool:
+            captured_records.append(record)
+            return True
+
+    monkeypatch.setattr(vr, "QdrantVectorRepository", _FakeQdrant)
+
+    card_markdown = "## Tema 1\nGlucemia en ayunas."
+    content_hash = compute_content_hash(card_markdown)
+    rows = [
+        {
+            "documento_id": "doc-hash-1",
+            "tarjeta_id": "card-hash-1",
+            "chunk_index": 0,
+            "asignatura": "nutricion",
+            "estado": "publicado",
+            "contenido_markdown": card_markdown,
+        }
+    ]
+
+    # (a) Sin EMBEDDING_HASH_MODEL_ID, el hash usa EMBEDDING_MODEL
+    monkeypatch.setattr(main_module, "EMBEDDING_MODEL", "@cf/baai/bge-m3")
+    monkeypatch.setattr(main_module, "EMBEDDING_HASH_MODEL_ID", None)
+    monkeypatch.setattr(migrate_module, "EMBEDDING_MODEL", "@cf/baai/bge-m3")
+    monkeypatch.setattr(migrate_module, "EMBEDDING_HASH_MODEL_ID", None)
+
+    client = TestClient(app)
+    res_a = client.post(
+        "/api/vector/index-document",
+        json={
+            "documento_id": "doc-hash-1",
+            "asignatura": "nutricion",
+            "estado": "publicado",
+            "cards": [{"id": "card-hash-1", "titulo": "Tema 1", "contenido": "Glucemia en ayunas."}],
+        },
+    )
+    assert res_a.status_code == 200
+    expected_hash_a = compute_embed_hash(content_hash, model_id="@cf/baai/bge-m3")
+    assert captured_records[-1].embed_hash == expected_hash_a
+
+    candidates_a, _, _, _ = migrate_module.build_candidates_from_records(rows)
+    assert candidates_a[0].embed_hash == expected_hash_a
+
+    # (b) Con EMBEDDING_MODEL=@cf/baai/bge-m3 y EMBEDDING_HASH_MODEL_ID=bge-m3:
+    #     payload HTTP envía @cf/baai/bge-m3 y el hash coincide con bge-m3
+    monkeypatch.setattr(main_module, "EMBEDDING_HASH_MODEL_ID", "bge-m3")
+    monkeypatch.setattr(migrate_module, "EMBEDDING_HASH_MODEL_ID", "bge-m3")
+
+    seen_http_models: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = _json.loads(request.content.decode("utf-8"))
+        seen_http_models.append(body["model"])
+        return httpx.Response(
+            200,
+            json={"data": [{"index": 0, "embedding": [0.1] * 1024}]},
+        )
+
+    transport = httpx.MockTransport(handler)
+    with httpx.Client(transport=transport) as http_client:
+        emb_client = HttpEmbeddingClient(
+            provider="openai_compat",
+            base_url="https://embeddings.example.com/v1",
+            model="@cf/baai/bge-m3",
+            dimension=1024,
+            http_client=http_client,
+        )
+        emb_client.embed_query("glucemia")
+
+    assert seen_http_models == ["@cf/baai/bge-m3"]
+
+    res_b = client.post(
+        "/api/vector/index-document",
+        json={
+            "documento_id": "doc-hash-1",
+            "asignatura": "nutricion",
+            "estado": "publicado",
+            "cards": [{"id": "card-hash-1", "titulo": "Tema 1", "contenido": "Glucemia en ayunas."}],
+        },
+    )
+    assert res_b.status_code == 200
+    expected_hash_b = compute_embed_hash(content_hash, model_id="bge-m3")
+    assert captured_records[-1].embed_hash == expected_hash_b
+
+    candidates_b, _, _, _ = migrate_module.build_candidates_from_records(rows)
+    assert candidates_b[0].embed_hash == expected_hash_b
+
+
+def test_qdrant_repository_rejects_empty_url():
+    with pytest.raises(EmbeddingUnavailableError, match="QDRANT_URL"):
+        QdrantVectorRepository(url="", collection="alquimia_ciencia_v2")
+
+
+def test_config_qdrant_url_no_localhost_fallback_in_prod(monkeypatch):
+    import importlib
+
+    import config
+
+    monkeypatch.delenv("QDRANT_URL", raising=False)
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setenv("ENVIRONMENT", "production")
+
+    reloaded = importlib.reload(config)
+    assert reloaded.QDRANT_URL == ""
+
+    # Restaurar entorno local/test al recargar
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    importlib.reload(config)
+

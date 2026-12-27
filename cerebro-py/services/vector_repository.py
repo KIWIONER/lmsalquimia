@@ -26,6 +26,7 @@ from config import EMBEDDING_DIMENSION, QDRANT_API_KEY, QDRANT_COLLECTION, QDRAN
 from services.embedding_client import (
     EmbeddingClient,
     EmbeddingDimensionError,
+    EmbeddingUnavailableError,
     HttpEmbeddingClient,
     validate_embedding_vector,
 )
@@ -338,7 +339,12 @@ class QdrantVectorRepository:
         max_retries: int = 2,
         retry_backoff_s: float = 0.2,
     ) -> None:
-        self.url = url.rstrip("/")
+        cleaned_url = (url or "").strip().rstrip("/")
+        if not cleaned_url:
+            raise EmbeddingUnavailableError(
+                "QDRANT_URL no está configurado. Prohibido usar fallback local 127.0.0.1:6333 en producción."
+            )
+        self.url = cleaned_url
         self.api_key = api_key
         self.collection = collection
         self.vector_size = int(vector_size)

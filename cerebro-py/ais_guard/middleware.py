@@ -72,6 +72,7 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
         self.config = config if config is not None else AISGuardConfig.from_env()
         self._external_redis = redis_client
         self._lazy_redis: Any | None = None
+        self._missing_redis_warned = False
 
     def _get_redis(self) -> Any:
         if self._external_redis is not None:
@@ -236,6 +237,21 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
         request.state.would_action = "allow"
         request.state.ais_fail_open_triggered = False
         request.state.suspected_prompt_injection = False
+
+        if self._external_redis is None and not (cfg.redis_url or "").strip():
+            if not self._missing_redis_warned:
+                self._missing_redis_warned = True
+                logger.warning(
+                    "ais_guard AIS_REDIS_URL no configurada (app_id=%s mode=%s fail_open=%s); "
+                    "omitiendo conexión TCP a Redis.",
+                    cfg.app_id,
+                    cfg.mode,
+                    cfg.fail_open,
+                )
+            request.state.ais_fail_open_triggered = True
+            if cfg.mode == "enforce" and not cfg.fail_open:
+                return self._fail_closed_response()
+            return await call_next(request)
 
         try:
             redis = self._get_redis()

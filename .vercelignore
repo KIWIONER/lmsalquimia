@@ -1,0 +1,10 @@
+.env*
+.venv/
+cerebro-py/.venv/
+**/__pycache__/
+cerebro-py/.pytest_cache/
+cerebro-py/tests/
+cerebro-py/scripts/
+cerebro-py/evals/
+cerebro-py/Dockerfile.lambda
+infra/

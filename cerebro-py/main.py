@@ -4,13 +4,19 @@ import os
 import uuid
 from contextlib import asynccontextmanager
 
-import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
 from ais_guard import AISGuardMiddleware, load_config
-from config import ALLOWED_ORIGINS, ALQUIMIA_BACKEND_API_KEY, EMBEDDING_MODEL, HOST, PORT
+from config import (
+    ALLOWED_ORIGINS,
+    ALQUIMIA_BACKEND_API_KEY,
+    EMBEDDING_HASH_MODEL_ID,
+    EMBEDDING_MODEL,
+    HOST,
+    PORT,
+)
 from schemas.quiz import QuizGenerationRequest, QuizGenerationResponse
 from services.chat_service import (
     close_default_vector_repo,
@@ -18,7 +24,6 @@ from services.chat_service import (
     stream_rag_tutor,
 )
 from services.embedding_client import EmbeddingDimensionError, EmbeddingUnavailableError
-from services.pdf_service import process_pdf_from_url
 from services.quiz_service import generate_adaptive_quiz
 from services.url_security import fetch_safe_pdf_bytes
 from services.vector_repository import QdrantSchemaMismatchError, QdrantVectorRepository
@@ -112,12 +117,20 @@ async def structure_pdf_endpoint(payload: dict):
     if not pdf_url and not s3_key:
         raise HTTPException(status_code=400, detail="pdf_url o s3_key es requerido")
     try:
+        from services.pdf_service import process_pdf_from_url
+
         cards = await process_pdf_from_url(pdf_url or "", s3_key=s3_key)
         return {
             "success": True,
             "total": len(cards),
             "cards": cards
         }
+    except ImportError:
+        logger.warning("pymupdf no disponible en este runtime para /api/pdf/structure")
+        raise HTTPException(
+            status_code=501,
+            detail="Procesamiento síncrono de PDF no disponible en este runtime (sin pymupdf). Delega la estructuración al worker SQS/Lambda.",
+        )
     except ValueError:
         logger.warning("Solicitud inválida en /api/pdf/structure")
         raise HTTPException(status_code=400, detail="Parámetros de PDF inválidos")
@@ -146,6 +159,12 @@ async def structure_pdf_4layers_endpoint(payload: dict):
             "cards": cards,
             "report": outcome.get("report", {}),
         }
+    except ImportError:
+        logger.warning("pymupdf no disponible en este runtime para /api/pdf/structure-4layers")
+        raise HTTPException(
+            status_code=501,
+            detail="Procesamiento síncrono de PDF (4 capas) no disponible en este runtime (sin pymupdf). Delega la estructuración al worker SQS/Lambda.",
+        )
     except ValueError:
         logger.warning("Solicitud inválida en /api/pdf/structure-4layers")
         raise HTTPException(status_code=400, detail="Parámetros de PDF inválidos")
@@ -201,7 +220,8 @@ async def index_document_vectors(
                 chunk_index,
             )
             content_hash = str(c.get("content_hash") or compute_content_hash(markdown)).strip()
-            embed_hash = compute_embed_hash(content_hash, model_id=EMBEDDING_MODEL)
+            hash_model_id = EMBEDDING_HASH_MODEL_ID or EMBEDDING_MODEL
+            embed_hash = compute_embed_hash(content_hash, model_id=hash_model_id)
             record = HybridVectorRecord(
                 id=point_id,
                 parent_id=documento_id,
@@ -485,4 +505,6 @@ async def chat_sync_endpoint(
     return {"response": "".join(collected).strip()}
 
 if __name__ == "__main__":
+    import uvicorn
+
     uvicorn.run("main:app", host=HOST, port=PORT, reload=False)

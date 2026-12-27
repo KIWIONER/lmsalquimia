@@ -113,7 +113,8 @@ resource "aws_iam_user_policy" "bff_nextjs_policy" {
         Effect = "Allow"
         Action = [
           "s3:PutObject",
-          "s3:GetObject"
+          "s3:GetObject",
+          "s3:DeleteObject"
         ]
         Resource = [
           "${aws_s3_bucket.alquimia_assets.arn}/uploads/pdfs/*",

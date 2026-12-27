@@ -109,10 +109,22 @@ class AISGuardConfig:
     @classmethod
     def from_env(cls) -> "AISGuardConfig":
         """Build an AISGuardConfig instance from environment variables."""
+        env_name = os.getenv("ENVIRONMENT", "").strip().lower()
+        is_prod_runtime = env_name in ("prod", "production") or bool(
+            os.getenv("VERCEL", "").strip()
+        )
+        in_pytest = bool(os.getenv("PYTEST_CURRENT_TEST"))
+        default_redis_url = (
+            "" if (is_prod_runtime and not in_pytest) else "redis://localhost:6379/0"
+        )
+        raw_redis_url = os.getenv("AIS_REDIS_URL")
+        resolved_redis_url = (
+            raw_redis_url.strip() if raw_redis_url is not None else default_redis_url
+        )
         return cls(
             app_id=os.getenv("AIS_APP_ID", "default_app"),
             mode=_parse_mode(os.getenv("AIS_MODE"), "shadow"),
-            redis_url=os.getenv("AIS_REDIS_URL", "redis://localhost:6379/0"),
+            redis_url=resolved_redis_url,
             redis_timeout_ms=_parse_int(os.getenv("AIS_REDIS_TIMEOUT_MS"), 50, min_value=1),
             fail_open=_parse_bool(os.getenv("AIS_FAIL_OPEN"), True),
             excluded_paths=_parse_csv(os.getenv("AIS_EXCLUDED_PATHS"), DEFAULT_EXCLUDED_PATHS),
