@@ -26,10 +26,26 @@ SUPABASE_SERVICE_ROLE_KEY = (
     or SUPABASE_ANON_KEY
 )
 
-# Qdrant Vector DB (Fase 2)
+# Qdrant Vector DB (Fase 3: alquimia_ciencia_v2 + BAAI/bge-m3 1024d)
 QDRANT_URL = os.getenv("QDRANT_URL", "http://127.0.0.1:6333")
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", "")
-QDRANT_COLLECTION = os.getenv("QDRANT_COLLECTION", "alquimia_ciencia")
+QDRANT_COLLECTION = os.getenv("QDRANT_COLLECTION", "alquimia_ciencia_v2")
+QDRANT_COLLECTION_ROLLBACK = os.getenv("QDRANT_COLLECTION_ROLLBACK", "alquimia_ciencia")
+
+# Embeddings (Fail-closed: sin fallback a vectores cero, aleatorios o mock)
+EMBEDDING_PROVIDER = os.getenv("EMBEDDING_PROVIDER", "openai_compat").strip().lower()
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "BAAI/bge-m3").strip()
+EMBEDDING_DIMENSION = int(os.getenv("EMBEDDING_DIMENSION", "1024"))
+EMBEDDINGS_BASE_URL = os.getenv("EMBEDDINGS_BASE_URL", "").strip()
+EMBEDDINGS_API_KEY = os.getenv("EMBEDDINGS_API_KEY", "").strip()
+EMBEDDINGS_TIMEOUT_S = float(os.getenv("EMBEDDINGS_TIMEOUT_S", "15.0"))
+
+# Prefijos S3 permitidos para lectura unificada de catálogo y datasets
+ALLOWED_S3_PREFIXES = tuple(
+    p.strip().lstrip("/")
+    for p in os.getenv("ALLOWED_S3_PREFIXES", "uploads/pdfs/,datasets/,catalog/").split(",")
+    if p.strip()
+)
 
 # LLM Router (Fase 2 + Modalidad Dev GPU Local)
 LLM_MODE = os.getenv("LLM_MODE", "prod_api")
