@@ -3,6 +3,14 @@ import { NextRequest } from "next/server";
 
 const mockGetUser = vi.fn();
 const mockFrom = vi.fn();
+const mockS3Send = vi.fn();
+
+vi.mock("@/lib/aws/clients", () => ({
+  getS3BucketName: vi.fn(() => "test-alquimia-bucket"),
+  getS3Client: vi.fn(() => ({
+    send: mockS3Send,
+  })),
+}));
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
@@ -176,5 +184,166 @@ describe("/api/admin/documents puerto default 8155 y avisos Qdrant", () => {
     expect(res.status).toBe(200);
     expect(data.qdrantIndexed).toBe(false);
     expect(data.qdrantWarning).toContain("Timeout (30000 ms)");
+  });
+
+  it("unpublish_document pasa a borrador y propaga set-estado a Qdrant", async () => {
+    const fetchCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        fetchCalls.push({ url, body: JSON.parse(String(init?.body || "{}")) });
+        return new Response(JSON.stringify({ success: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      })
+    );
+
+    const req = new NextRequest("http://localhost:3100/api/admin/documents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "unpublish_document", id: "doc-1" }),
+    });
+
+    const res = await documentsPost(req);
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.estado).toBe("borrador");
+    expect(data.qdrantSynced).toBe(true);
+    expect(fetchCalls).toEqual([
+      {
+        url: "http://127.0.0.1:8155/api/vector/set-estado",
+        body: { documento_id: "doc-1", estado: "borrador" },
+      },
+    ]);
+  });
+
+  it("delete_document elimina vectores en Qdrant y borra s3_key solo si existe", async () => {
+    mockS3Send.mockResolvedValue({});
+    const fetchCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        fetchCalls.push({ url, body: JSON.parse(String(init?.body || "{}")) });
+        return new Response(JSON.stringify({ success: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      })
+    );
+
+    // Caso 1: sin s3_key
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "documentos") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: { id: "doc-no-s3", s3_key: null }, error: null }),
+            }),
+          }),
+          delete: () => ({ eq: async () => ({ error: null }) }),
+        };
+      }
+      return { delete: () => ({ eq: async () => ({ error: null }) }) };
+    });
+
+    const req1 = new NextRequest("http://localhost:3100/api/admin/documents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "delete_document", id: "doc-no-s3" }),
+    });
+    const res1 = await documentsPost(req1);
+    expect(res1.status).toBe(200);
+    expect(mockS3Send).not.toHaveBeenCalled();
+    expect(fetchCalls[0]).toEqual({
+      url: "http://127.0.0.1:8155/api/vector/delete-document",
+      body: { documento_id: "doc-no-s3" },
+    });
+
+    // Caso 2: con s3_key
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "documentos") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { id: "doc-with-s3", s3_key: "uploads/pdfs/doc.pdf" },
+                error: null,
+              }),
+            }),
+          }),
+          delete: () => ({ eq: async () => ({ error: null }) }),
+        };
+      }
+      return { delete: () => ({ eq: async () => ({ error: null }) }) };
+    });
+
+    const req2 = new NextRequest("http://localhost:3100/api/admin/documents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "delete_document", id: "doc-with-s3" }),
+    });
+    const res2 = await documentsPost(req2);
+    const data2 = await res2.json();
+    expect(res2.status).toBe(200);
+    expect(data2.s3Warning).toBeNull();
+    expect(mockS3Send).toHaveBeenCalledTimes(1);
+    expect(mockS3Send.mock.calls[0][0].input).toEqual({
+      Bucket: "test-alquimia-bucket",
+      Key: "uploads/pdfs/doc.pdf",
+    });
+  });
+
+  it("delete_asignatura propaga borrado a Qdrant y limpia s3_keys de la carpeta", async () => {
+    mockS3Send.mockResolvedValue({});
+    const fetchCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        fetchCalls.push({ url, body: JSON.parse(String(init?.body || "{}")) });
+        return new Response(JSON.stringify({ success: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      })
+    );
+
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "documentos") {
+        return {
+          select: () => ({
+            eq: async () => ({
+              data: [
+                { id: "d1", s3_key: "uploads/pdfs/a.pdf" },
+                { id: "d2", s3_key: null },
+              ],
+              error: null,
+            }),
+          }),
+          delete: () => ({ eq: async () => ({ error: null }) }),
+        };
+      }
+      return { delete: () => ({ eq: async () => ({ error: null }) }) };
+    });
+
+    const req = new NextRequest("http://localhost:3100/api/admin/documents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "delete_asignatura", folder: "nutricion" }),
+    });
+    const res = await documentsPost(req);
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.qdrantSynced).toBe(true);
+    expect(data.s3Warning).toBeNull();
+    expect(mockS3Send).toHaveBeenCalledTimes(1);
+    expect(fetchCalls).toEqual([
+      {
+        url: "http://127.0.0.1:8155/api/vector/delete-asignatura",
+        body: { asignatura: "nutricion" },
+      },
+    ]);
   });
 });

@@ -1,10 +1,42 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { createClient } from "@supabase/supabase-js";
 import { ADMIN_PANEL_ROLES, requireRole } from "@/lib/auth/sessionAuth";
+import { getS3BucketName, getS3Client } from "@/lib/aws/clients";
 import { toKebabCase } from "@/lib/domain/content";
-import { getCerebroHeaders } from "@/lib/shared/cerebroClient";
+import { callCerebroVector, getCerebroHeaders, getCerebroPyUrl } from "@/lib/shared/cerebroClient";
 import { createRequestLogger } from "@/lib/shared/logger";
 import { getErrorMessage } from "@/lib/shared/errors";
+
+async function tryDeleteS3Keys(
+  s3Keys: string[],
+  logContext: string
+): Promise<string | null> {
+  const uniqueKeys = [...new Set(s3Keys.map((k) => k.trim()).filter(Boolean))];
+  if (uniqueKeys.length === 0) return null;
+
+  const logger = createRequestLogger(logContext);
+  try {
+    const bucket = getS3BucketName();
+    const s3 = getS3Client();
+    let failed = 0;
+    for (const key of uniqueKeys) {
+      try {
+        await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+      } catch (err: unknown) {
+        failed += 1;
+        logger.error("S3 DeleteObject failed", { error: getErrorMessage(err) });
+      }
+    }
+    if (failed > 0) {
+      return `No se pudo eliminar ${failed} archivo(s) en S3 [correlation_id=${logger.correlationId}].`;
+    }
+    return null;
+  } catch (err: unknown) {
+    logger.error("S3 cleanup unavailable", { error: getErrorMessage(err) });
+    return `No se pudo conectar con S3 para limpiar archivos [correlation_id=${logger.correlationId}].`;
+  }
+}
 
 function getSupabaseAdmin() {
   const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -74,7 +106,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "doc_id y pdf_url son requeridos" }, { status: 400 });
       }
 
-      const cerebroPyUrl = process.env.CEREBRO_PY_URL || "http://127.0.0.1:8155";
+      const cerebroPyUrl = getCerebroPyUrl();
       interface StructuredBlock {
         id: number;
         title: string;
@@ -214,25 +246,98 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true });
     }
 
-    // 4. Borrar Documento
+    // 4. Borrar Documento (Supabase + Qdrant + S3 si existe s3_key)
     if (action === "delete_document" && id) {
+      const { data: docMeta } = await supabaseAdmin
+        .schema("nutricionista")
+        .from("documentos")
+        .select("id, s3_key")
+        .eq("id", id)
+        .maybeSingle();
+
       await supabaseAdmin.schema("nutricionista").from("tarjetas").delete().eq("documento_id", id);
       const { error } = await supabaseAdmin.schema("nutricionista").from("documentos").delete().eq("id", id);
       if (error) throw error;
-      return NextResponse.json({ success: true });
+
+      const vecRes = await callCerebroVector(
+        "/api/vector/delete-document",
+        { documento_id: id },
+        "/api/admin/documents [POST:delete_document]",
+        "eliminar el documento"
+      );
+      const s3Key = docMeta && typeof docMeta.s3_key === "string" ? docMeta.s3_key : "";
+      const s3Warning = s3Key
+        ? await tryDeleteS3Keys([s3Key], "/api/admin/documents [POST:delete_document]")
+        : null;
+
+      return NextResponse.json({
+        success: true,
+        qdrantSynced: vecRes.ok,
+        qdrantWarning: vecRes.warning,
+        s3Warning,
+      });
     }
 
-    // 5. Borrar Asignatura
+    // 5. Borrar Asignatura (Supabase + Qdrant + S3 si existen s3_key)
     if (action === "delete_asignatura" && folder) {
-      const { data: docs } = await supabaseAdmin.schema("nutricionista").from("documentos").select("id").eq("carpeta", folder);
+      const { data: docs } = await supabaseAdmin
+        .schema("nutricionista")
+        .from("documentos")
+        .select("id, s3_key")
+        .eq("carpeta", folder);
+      const s3Keys: string[] = [];
       if (docs && docs.length > 0) {
         for (const doc of docs) {
+          if (doc && typeof doc.s3_key === "string" && doc.s3_key.trim()) {
+            s3Keys.push(doc.s3_key);
+          }
           await supabaseAdmin.schema("nutricionista").from("tarjetas").delete().eq("documento_id", doc.id);
         }
       }
       const { error } = await supabaseAdmin.schema("nutricionista").from("documentos").delete().eq("carpeta", folder);
       if (error) throw error;
-      return NextResponse.json({ success: true });
+
+      const vecRes = await callCerebroVector(
+        "/api/vector/delete-asignatura",
+        { asignatura: folder },
+        "/api/admin/documents [POST:delete_asignatura]",
+        "eliminar la asignatura"
+      );
+      const s3Warning = await tryDeleteS3Keys(
+        s3Keys,
+        "/api/admin/documents [POST:delete_asignatura]"
+      );
+
+      return NextResponse.json({
+        success: true,
+        qdrantSynced: vecRes.ok,
+        qdrantWarning: vecRes.warning,
+        s3Warning,
+      });
+    }
+
+    // 5b. Despublicar Documento (publicado -> borrador + actualización estado en Qdrant)
+    if (action === "unpublish_document" && id) {
+      const { error: unpubErr } = await supabaseAdmin
+        .schema("nutricionista")
+        .from("documentos")
+        .update({ estado: "borrador" })
+        .eq("id", id);
+      if (unpubErr) throw unpubErr;
+
+      const vecRes = await callCerebroVector(
+        "/api/vector/set-estado",
+        { documento_id: id, estado: "borrador" },
+        "/api/admin/documents [POST:unpublish_document]",
+        "despublicar"
+      );
+
+      return NextResponse.json({
+        success: true,
+        estado: "borrador",
+        qdrantSynced: vecRes.ok,
+        qdrantWarning: vecRes.warning,
+      });
     }
 
     // 6. Publicar Documento (Flujo Docente Fase B: borrador -> publicado + indexación Qdrant)
@@ -273,72 +378,22 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      let qdrantIndexed = false;
-      let indexedCount = 0;
-      let qdrantWarning: string | null = null;
-      const cerebroPyUrl = process.env.CEREBRO_PY_URL || "http://127.0.0.1:8155";
-      const parsedTimeout = Number(process.env.CEREBRO_INDEX_TIMEOUT_MS || "30000");
-      const indexTimeoutMs = Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 30000;
-      try {
-        const vecRes = await fetch(`${cerebroPyUrl}/api/vector/index-document`, {
-          method: "POST",
-          headers: getCerebroHeaders(),
-          body: JSON.stringify({
-            documento_id: doc.id,
-            asignatura: doc.carpeta || "general",
-            documento_origen: doc.nombre,
-            estado: "publicado",
-            s3_key: doc.s3_key || undefined,
-            cards: cards || [],
-          }),
-          signal: AbortSignal.timeout(indexTimeoutMs),
-        });
-        if (vecRes.ok) {
-          const vecData = await vecRes.json().catch(() => ({}));
-          qdrantIndexed = Boolean(vecData.success);
-          indexedCount = Number(vecData.indexed || 0);
-          if (!qdrantIndexed) {
-            qdrantWarning = String(
-              vecData.error || "cerebro-py no confirmó la indexación en Qdrant."
-            );
-          }
-        } else {
-          const errBody = await vecRes.json().catch(() => null);
-          const detail =
-            errBody && typeof errBody === "object"
-              ? (errBody as { detail?: { error?: string; correlation_id?: string } | string; error?: string })
-              : null;
-          const upstreamError =
-            (typeof detail?.detail === "object" && detail.detail?.error) ||
-            (typeof detail?.detail === "string" && detail.detail) ||
-            detail?.error ||
-            "Error al indexar en Qdrant.";
-          const corrId =
-            typeof detail?.detail === "object" && detail.detail?.correlation_id
-              ? ` [correlation_id=${detail.detail.correlation_id}]`
-              : "";
-          qdrantWarning = `HTTP ${vecRes.status} al indexar en Qdrant: ${upstreamError}${corrId}`;
-          const logger = createRequestLogger("/api/admin/documents [POST:publish_document]");
-          logger.error("Qdrant index-document failed", {
-            status: vecRes.status,
-            documento_id: doc.id,
-          });
-        }
-      } catch (vecErr: unknown) {
-        const isTimeout =
-          vecErr instanceof Error &&
-          (vecErr.name === "TimeoutError" || vecErr.name === "AbortError");
-        qdrantWarning = isTimeout
-          ? `Timeout (${indexTimeoutMs} ms) al indexar en Qdrant.`
-          : vecErr instanceof Error
-            ? `Error al conectar con cerebro-py para indexar en Qdrant: ${vecErr.message}`
-            : "Qdrant no disponible";
-        const logger = createRequestLogger("/api/admin/documents [POST:publish_document]");
-        logger.error("Qdrant index-document request error", {
-          error: getErrorMessage(vecErr),
+      const vecRes = await callCerebroVector(
+        "/api/vector/index-document",
+        {
           documento_id: doc.id,
-        });
-      }
+          asignatura: doc.carpeta || "general",
+          documento_origen: doc.nombre,
+          estado: "publicado",
+          s3_key: doc.s3_key || undefined,
+          cards: cards || [],
+        },
+        "/api/admin/documents [POST:publish_document]",
+        "indexar"
+      );
+      const qdrantIndexed = vecRes.ok;
+      const indexedCount = vecRes.ok ? Number(vecRes.data?.indexed || 0) : 0;
+      const qdrantWarning = vecRes.warning;
 
       const { error: pubErr } = await supabaseAdmin
         .schema("nutricionista")

@@ -1,0 +1,192 @@
+"""Tests unitarios PR 2: mutaciones vectoriales en Qdrant y endpoints /api/vector/*."""
+import json
+from typing import Any, List
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from main import app
+from services.hash_manager import compute_content_hash, compute_embed_hash
+from services.vector_repository import (
+    HybridVectorRecord,
+    InMemoryVectorRepository,
+    QdrantVectorRepository,
+)
+
+
+def _make_record(
+    point_id: str,
+    documento_id: str,
+    tarjeta_id: str,
+    asignatura: str,
+    estado: str = "publicado",
+    text: str = "Glucemia normal 5 mmol/L",
+) -> HybridVectorRecord:
+    return HybridVectorRecord(
+        id=point_id,
+        documento_id=documento_id,
+        tarjeta_id=tarjeta_id,
+        asignatura=asignatura,
+        estado=estado,
+        contenido_markdown=text,
+        content_hash=compute_content_hash(text),
+        embed_hash=compute_embed_hash("a" * 64),
+    )
+
+
+def test_in_memory_mutations_and_validation():
+    repo = InMemoryVectorRepository()
+    repo.upsert_chunk(_make_record("p1", "doc-1", "t1", "nutricion", "publicado"))
+    repo.upsert_chunk(_make_record("p2", "doc-1", "t2", "nutricion", "publicado"))
+    repo.upsert_chunk(_make_record("p3", "doc-2", "t3", "quimica", "publicado"))
+
+    # set_estado_by_documento_id: publicado -> borrador oculta doc-1 del RAG público
+    assert repo.set_estado_by_documento_id("doc-1", "borrador") == 2
+    hits = repo.hybrid_search("glucemia", top_k=10)
+    assert [h["id"] for h in hits] == ["p3"]
+
+    with pytest.raises(ValueError, match="estado"):
+        repo.set_estado_by_documento_id("doc-1", "archivado")
+    with pytest.raises(ValueError, match="documento_id"):
+        repo.set_estado_by_documento_id("", "borrador")
+
+    # delete_by_tarjeta_ids
+    assert repo.delete_by_tarjeta_ids(["t1", " "]) == 1
+    assert "p1" not in repo._store
+    assert repo.delete_by_tarjeta_ids([]) == 0
+
+    # delete_by_documento_id
+    assert repo.delete_by_documento_id("doc-1") == 1
+    assert "p2" not in repo._store
+
+    # delete_by_asignatura
+    assert repo.delete_by_asignatura("quimica") == 1
+    assert repo._store == {}
+
+
+def test_qdrant_repo_mutation_http_payloads():
+    calls: List[tuple[str, str, dict[str, Any]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url.path, json.loads(request.content.decode("utf-8"))))
+        return httpx.Response(200, json={"status": "ok", "result": {}})
+
+    transport = httpx.MockTransport(handler)
+    with httpx.Client(transport=transport) as http_client:
+        repo = QdrantVectorRepository(
+            url="http://qdrant.local:6333",
+            collection="alquimia_ciencia_v2",
+            vector_size=1024,
+            http_client=http_client,
+        )
+        assert repo.set_estado_by_documento_id("doc-1", "borrador") is True
+        assert repo.delete_by_documento_id("doc-1") is True
+        assert repo.delete_by_tarjeta_ids(["t1", "t2", "t1"]) is True
+        assert repo.delete_by_asignatura("nutricion") is True
+        assert repo.delete_by_tarjeta_ids([]) is False
+
+    assert calls == [
+        (
+            "POST",
+            "/collections/alquimia_ciencia_v2/points/payload",
+            {
+                "payload": {"estado": "borrador"},
+                "filter": {"must": [{"key": "documento_id", "match": {"value": "doc-1"}}]},
+            },
+        ),
+        (
+            "POST",
+            "/collections/alquimia_ciencia_v2/points/delete",
+            {"filter": {"must": [{"key": "documento_id", "match": {"value": "doc-1"}}]}},
+        ),
+        (
+            "POST",
+            "/collections/alquimia_ciencia_v2/points/delete",
+            {"filter": {"must": [{"key": "tarjeta_id", "match": {"any": ["t1", "t2"]}}]}},
+        ),
+        (
+            "POST",
+            "/collections/alquimia_ciencia_v2/points/delete",
+            {"filter": {"must": [{"key": "asignatura", "match": {"value": "nutricion"}}]}},
+        ),
+    ]
+
+
+def test_vector_mutation_endpoints_validation_and_success(monkeypatch):
+    import services.vector_repository as vr
+
+    events: list[tuple[str, Any]] = []
+
+    class _FakeQdrant:
+        def __init__(self, *args, **kwargs):
+            self.collection = "alquimia_ciencia_v2"
+
+        def set_estado_by_documento_id(self, documento_id: str, estado: str):
+            events.append(("set_estado", (documento_id, estado)))
+            return True
+
+        def delete_by_documento_id(self, documento_id: str):
+            events.append(("delete_document", documento_id))
+            return True
+
+        def delete_by_tarjeta_ids(self, tarjeta_ids: list[str]):
+            events.append(("delete_cards", tarjeta_ids))
+            return True
+
+        def delete_by_asignatura(self, asignatura: str):
+            events.append(("delete_asignatura", asignatura))
+            return True
+
+    monkeypatch.setattr(vr, "QdrantVectorRepository", _FakeQdrant)
+    client = TestClient(app)
+
+    # Validación 400
+    assert client.post("/api/vector/set-estado", json={"documento_id": "", "estado": "borrador"}).status_code == 400
+    assert client.post("/api/vector/set-estado", json={"documento_id": "doc-1", "estado": "invalid"}).status_code == 400
+    assert client.post("/api/vector/delete-document", json={}).status_code == 400
+    assert client.post("/api/vector/delete-cards", json={}).status_code == 400
+    assert client.post("/api/vector/delete-asignatura", json={}).status_code == 400
+
+    # Mutaciones válidas
+    assert client.post("/api/vector/set-estado", json={"documento_id": "doc-1", "estado": "borrador"}).status_code == 200
+    assert client.post("/api/vector/delete-document", json={"documento_id": "doc-1"}).status_code == 200
+    assert client.post("/api/vector/delete-cards", json={"tarjeta_ids": ["t1", "t2"]}).status_code == 200
+    assert client.post("/api/vector/delete-cards", json={"documento_id": "doc-2"}).status_code == 200
+    assert client.post("/api/vector/delete-asignatura", json={"asignatura": "bioquimica"}).status_code == 200
+
+    assert events == [
+        ("set_estado", ("doc-1", "borrador")),
+        ("delete_document", "doc-1"),
+        ("delete_cards", ["t1", "t2"]),
+        ("delete_document", "doc-2"),
+        ("delete_asignatura", "bioquimica"),
+    ]
+
+
+def test_vector_mutation_endpoints_sanitized_500_and_m2m_auth(monkeypatch):
+    import services.vector_repository as vr
+
+    class _ExplodingQdrant:
+        def __init__(self, *args, **kwargs):
+            self.collection = "alquimia_ciencia_v2"
+
+        def delete_by_documento_id(self, documento_id: str):
+            raise RuntimeError("secret internal qdrant trace")
+
+    monkeypatch.setattr(vr, "QdrantVectorRepository", _ExplodingQdrant)
+    client = TestClient(app)
+
+    res = client.post(
+        "/api/vector/delete-document",
+        json={"documento_id": "doc-1"},
+        headers={"X-Correlation-Id": "corr-del-500"},
+    )
+    assert res.status_code == 500
+    body = res.json()
+    assert body["detail"]["correlation_id"] == "corr-del-500"
+    assert "secret internal qdrant trace" not in json.dumps(body)
+
+    # M2M auth enforcement
+    monkeypatch.setenv("ALQUIMIA_BACKEND_API_KEY", "super-secret-m2m-key")
+    assert client.post("/api/vector/delete-document", json={"documento_id": "doc-1"}).status_code == 401

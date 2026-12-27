@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { ADMIN_PANEL_ROLES, requireRole } from '@/lib/auth/sessionAuth';
+import { callCerebroVector } from '@/lib/shared/cerebroClient';
 import { createRequestLogger } from '@/lib/shared/logger';
 import { getErrorMessage } from '@/lib/shared/errors';
 
@@ -9,6 +10,15 @@ interface CardInput {
   titulo?: string;
   contenido?: string;
   orden?: number;
+  needs_review?: boolean;
+}
+
+interface DocumentMeta {
+  id: string;
+  nombre?: string | null;
+  carpeta?: string | null;
+  estado?: string | null;
+  s3_key?: string | null;
 }
 
 function getSupabaseAdmin() {
@@ -18,6 +28,43 @@ function getSupabaseAdmin() {
     throw new Error('Configuración de Supabase de servidor incompleta.');
   }
   return createClient(supabaseUrl, serviceRoleKey);
+}
+
+async function syncPublishedCardsToQdrant(
+  supabaseAdmin: ReturnType<typeof getSupabaseAdmin>,
+  documentoId: string,
+  cards: Record<string, unknown>[],
+  logContext: string
+): Promise<{ synced: boolean; warning: string | null }> {
+  if (cards.length === 0) {
+    return { synced: true, warning: null };
+  }
+  const { data: doc } = await supabaseAdmin
+    .schema('nutricionista')
+    .from('documentos')
+    .select('id, nombre, carpeta, estado, s3_key')
+    .eq('id', documentoId)
+    .maybeSingle();
+
+  const meta = doc as DocumentMeta | null;
+  if (!meta || meta.estado !== 'publicado') {
+    return { synced: false, warning: null };
+  }
+
+  const res = await callCerebroVector(
+    '/api/vector/index-document',
+    {
+      documento_id: meta.id,
+      asignatura: meta.carpeta || 'general',
+      documento_origen: meta.nombre || meta.id,
+      estado: 'publicado',
+      s3_key: meta.s3_key || undefined,
+      cards,
+    },
+    logContext,
+    'reindexar tarjetas'
+  );
+  return { synced: res.ok, warning: res.warning };
 }
 
 export async function GET(request: NextRequest) {
@@ -68,10 +115,13 @@ export async function POST(request: NextRequest) {
 
     const supabaseAdmin = getSupabaseAdmin();
 
-    // El borrado masivo queda restringido exclusivamente a admin
-    if (action === 'bulk_delete' && session.role !== 'admin') {
+    // Borrados y reemplazo completo de tarjetas quedan restringidos exclusivamente a admin
+    if (
+      (action === 'bulk_delete' || action === 'delete_card' || action === 'save_cards') &&
+      session.role !== 'admin'
+    ) {
       return NextResponse.json(
-        { error: 'Solo el administrador puede realizar borrados masivos de tarjetas.' },
+        { error: 'Solo el administrador puede eliminar o reemplazar tarjetas.' },
         { status: 403 }
       );
     }
@@ -91,7 +141,21 @@ export async function POST(request: NextRequest) {
         .select()
         .single();
       if (error) throw error;
-      return NextResponse.json({ success: true, card: data });
+
+      let qdrantSynced = false;
+      let qdrantWarning: string | null = null;
+      if (data && typeof data.documento_id === 'string') {
+        const syncRes = await syncPublishedCardsToQdrant(
+          supabaseAdmin,
+          data.documento_id,
+          [data as Record<string, unknown>],
+          '/api/admin/tarjetas [POST:update_card]'
+        );
+        qdrantSynced = syncRes.synced;
+        qdrantWarning = syncRes.warning;
+      }
+
+      return NextResponse.json({ success: true, card: data, qdrantSynced, qdrantWarning });
     }
 
     if (action === 'upsert_cards' && documento_id && Array.isArray(cards)) {
@@ -111,14 +175,35 @@ export async function POST(request: NextRequest) {
         .upsert(rows)
         .select();
       if (error) throw error;
-      return NextResponse.json({ success: true, cards: data });
+
+      const syncRes = await syncPublishedCardsToQdrant(
+        supabaseAdmin,
+        String(documento_id),
+        (data || []) as Record<string, unknown>[],
+        '/api/admin/tarjetas [POST:upsert_cards]'
+      );
+
+      return NextResponse.json({
+        success: true,
+        cards: data,
+        qdrantSynced: syncRes.synced,
+        qdrantWarning: syncRes.warning,
+      });
     }
 
-    if (action === 'add_card' && card && card.documento_id) {
-      const row = {
-        ...card,
-        updated_at: card.updated_at || new Date().toISOString(),
+    if (action === 'add_card' && card && typeof card === 'object' && card.documento_id) {
+      // Whitelist estricta de campos permitidos (evita mass assignment)
+      const row: Record<string, unknown> = {
+        documento_id: card.documento_id,
+        titulo: card.titulo !== undefined ? card.titulo : 'Nueva tarjeta',
+        contenido: card.contenido !== undefined ? card.contenido : '',
+        orden: card.orden !== undefined ? card.orden : 0,
+        updated_at: new Date().toISOString(),
       };
+      if (card.needs_review !== undefined) {
+        row.needs_review = Boolean(card.needs_review);
+      }
+
       const { data, error } = await supabaseAdmin
         .schema('nutricionista')
         .from('tarjetas')
@@ -126,7 +211,21 @@ export async function POST(request: NextRequest) {
         .select()
         .single();
       if (error) throw error;
-      return NextResponse.json({ success: true, card: data });
+
+      let qdrantSynced = false;
+      let qdrantWarning: string | null = null;
+      if (data && typeof data.documento_id === 'string') {
+        const syncRes = await syncPublishedCardsToQdrant(
+          supabaseAdmin,
+          data.documento_id,
+          [data as Record<string, unknown>],
+          '/api/admin/tarjetas [POST:add_card]'
+        );
+        qdrantSynced = syncRes.synced;
+        qdrantWarning = syncRes.warning;
+      }
+
+      return NextResponse.json({ success: true, card: data, qdrantSynced, qdrantWarning });
     }
 
     if (action === 'delete_card' && id) {
@@ -136,7 +235,19 @@ export async function POST(request: NextRequest) {
         .delete()
         .eq('id', id);
       if (error) throw error;
-      return NextResponse.json({ success: true });
+
+      const vecRes = await callCerebroVector(
+        '/api/vector/delete-cards',
+        { tarjeta_ids: [String(id)] },
+        '/api/admin/tarjetas [POST:delete_card]',
+        'eliminar la tarjeta'
+      );
+
+      return NextResponse.json({
+        success: true,
+        qdrantSynced: vecRes.ok,
+        qdrantWarning: vecRes.warning,
+      });
     }
 
     if (action === 'bulk_delete' && Array.isArray(ids) && ids.length > 0) {
@@ -146,7 +257,19 @@ export async function POST(request: NextRequest) {
         .delete()
         .in('id', ids);
       if (error) throw error;
-      return NextResponse.json({ success: true });
+
+      const vecRes = await callCerebroVector(
+        '/api/vector/delete-cards',
+        { tarjeta_ids: ids.map(String) },
+        '/api/admin/tarjetas [POST:bulk_delete]',
+        'eliminar las tarjetas'
+      );
+
+      return NextResponse.json({
+        success: true,
+        qdrantSynced: vecRes.ok,
+        qdrantWarning: vecRes.warning,
+      });
     }
 
     if (action === 'bulk_verify' && Array.isArray(ids) && ids.length > 0) {
@@ -160,20 +283,53 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'save_cards' && documento_id && Array.isArray(cards)) {
-      await supabaseAdmin.schema('nutricionista').from('tarjetas').delete().eq('documento_id', documento_id);
+      const docId = String(documento_id);
+      await supabaseAdmin.schema('nutricionista').from('tarjetas').delete().eq('documento_id', docId);
+      const delRes = await callCerebroVector(
+        '/api/vector/delete-document',
+        { documento_id: docId },
+        '/api/admin/tarjetas [POST:save_cards]',
+        'limpiar vectores previos'
+      );
+
+      let qdrantWarning: string | null = delRes.warning;
+      let qdrantSynced = delRes.ok;
+
       if (cards.length > 0) {
         const rows = (cards as CardInput[]).map((c, i) => ({
-          documento_id,
+          documento_id: docId,
           titulo: c.titulo || `Tema #${i + 1}`,
           contenido: c.contenido || '',
           orden: c.orden !== undefined ? c.orden : i,
-          updated_at: new Date().toISOString()
+          updated_at: new Date().toISOString(),
         }));
         const { data, error } = await supabaseAdmin.schema('nutricionista').from('tarjetas').insert(rows).select();
         if (error) throw error;
-        return NextResponse.json({ success: true, cards: data });
+
+        const syncRes = await syncPublishedCardsToQdrant(
+          supabaseAdmin,
+          docId,
+          (data || []) as Record<string, unknown>[],
+          '/api/admin/tarjetas [POST:save_cards]'
+        );
+        if (syncRes.warning) {
+          qdrantWarning = qdrantWarning ? `${qdrantWarning}; ${syncRes.warning}` : syncRes.warning;
+          qdrantSynced = false;
+        }
+
+        return NextResponse.json({
+          success: true,
+          cards: data,
+          qdrantSynced,
+          qdrantWarning,
+        });
       }
-      return NextResponse.json({ success: true, cards: [] });
+      return NextResponse.json({
+        success: true,
+        cards: [],
+        qdrantSynced,
+        qdrantWarning,
+      });
     }
 
     return NextResponse.json({ error: 'Acción no válida' }, { status: 400 });
