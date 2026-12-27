@@ -33,13 +33,16 @@ jobs:
       - name: ESLint check
         run: npm run lint
 
+      - name: Unit Tests Next.js (Vitest)
+        run: npm test
+
       - name: Verify required production env vars
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
-          CEREBRO_PY_URL: ${{ secrets.CEREBRO_PY_URL }}
+          CEREBRO_PY_URL: ${{ vars.CEREBRO_PY_URL }}
         run: |
           if [ -z "${CEREBRO_PY_URL}" ]; then
-            echo "::error::CEREBRO_PY_URL secret is required in production (legacy 127.0.0.1:8055 fallback removed)."
+            echo "::error::CEREBRO_PY_URL variable is required in production (legacy 127.0.0.1:8055 fallback removed)."
             exit 1
           fi
 
@@ -48,7 +51,7 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-          CEREBRO_PY_URL: ${{ secrets.CEREBRO_PY_URL }}
+          CEREBRO_PY_URL: ${{ vars.CEREBRO_PY_URL }}
 
   test-cerebro-py:
     name: Unit Tests cerebro-py (Pytest)
