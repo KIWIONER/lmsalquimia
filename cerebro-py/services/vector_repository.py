@@ -185,6 +185,18 @@ class VectorRepository(Protocol):
     ) -> List[Dict[str, Any]]:
         ...
 
+    def delete_by_documento_id(self, documento_id: str) -> Any:
+        ...
+
+    def delete_by_tarjeta_ids(self, tarjeta_ids: List[str]) -> Any:
+        ...
+
+    def delete_by_asignatura(self, asignatura: str) -> Any:
+        ...
+
+    def set_estado_by_documento_id(self, documento_id: str, estado: str) -> Any:
+        ...
+
 
 class InMemoryVectorRepository:
     """Implementación en memoria con scoring híbrido (coseno denso + sparse exacto) para tests."""
@@ -216,6 +228,47 @@ class InMemoryVectorRepository:
         rec.embed_hash = new_embed_hash
         rec.embedding = embedding
         return True
+
+    def delete_by_documento_id(self, documento_id: str) -> int:
+        doc_id = documento_id.strip()
+        if not doc_id:
+            raise ValueError("documento_id es requerido")
+        to_delete = [cid for cid, rec in self._store.items() if rec.documento_id == doc_id]
+        for cid in to_delete:
+            del self._store[cid]
+        return len(to_delete)
+
+    def delete_by_tarjeta_ids(self, tarjeta_ids: List[str]) -> int:
+        clean_ids = {str(tid).strip() for tid in tarjeta_ids if str(tid).strip()}
+        if not clean_ids:
+            return 0
+        to_delete = [cid for cid, rec in self._store.items() if rec.tarjeta_id in clean_ids]
+        for cid in to_delete:
+            del self._store[cid]
+        return len(to_delete)
+
+    def delete_by_asignatura(self, asignatura: str) -> int:
+        subject = asignatura.strip()
+        if not subject:
+            raise ValueError("asignatura es requerida")
+        to_delete = [cid for cid, rec in self._store.items() if rec.asignatura == subject]
+        for cid in to_delete:
+            del self._store[cid]
+        return len(to_delete)
+
+    def set_estado_by_documento_id(self, documento_id: str, estado: str) -> int:
+        doc_id = documento_id.strip()
+        normalized_estado = estado.strip().lower()
+        if not doc_id:
+            raise ValueError("documento_id es requerido")
+        if normalized_estado not in ("borrador", "publicado"):
+            raise ValueError("estado debe ser 'borrador' o 'publicado'")
+        updated = 0
+        for rec in self._store.values():
+            if rec.documento_id == doc_id:
+                rec.estado = normalized_estado
+                updated += 1
+        return updated
 
     def hybrid_search(
         self,
@@ -462,6 +515,78 @@ class QdrantVectorRepository:
         )
         res.raise_for_status()
         return len(updates)
+
+    def delete_by_documento_id(self, documento_id: str) -> bool:
+        """Elimina todos los puntos asociados a un documento_id en Qdrant."""
+        doc_id = documento_id.strip()
+        if not doc_id:
+            raise ValueError("documento_id es requerido")
+        res = self._request(
+            "POST",
+            f"/collections/{self.collection}/points/delete",
+            json={
+                "filter": {
+                    "must": [{"key": "documento_id", "match": {"value": doc_id}}]
+                }
+            },
+        )
+        res.raise_for_status()
+        return True
+
+    def delete_by_tarjeta_ids(self, tarjeta_ids: List[str]) -> bool:
+        """Elimina todos los puntos asociados a una lista de tarjeta_id en Qdrant."""
+        clean_ids = list(dict.fromkeys(str(tid).strip() for tid in tarjeta_ids if str(tid).strip()))
+        if not clean_ids:
+            return False
+        res = self._request(
+            "POST",
+            f"/collections/{self.collection}/points/delete",
+            json={
+                "filter": {
+                    "must": [{"key": "tarjeta_id", "match": {"any": clean_ids}}]
+                }
+            },
+        )
+        res.raise_for_status()
+        return True
+
+    def delete_by_asignatura(self, asignatura: str) -> bool:
+        """Elimina todos los puntos asociados a una asignatura en Qdrant."""
+        subject = asignatura.strip()
+        if not subject:
+            raise ValueError("asignatura es requerida")
+        res = self._request(
+            "POST",
+            f"/collections/{self.collection}/points/delete",
+            json={
+                "filter": {
+                    "must": [{"key": "asignatura", "match": {"value": subject}}]
+                }
+            },
+        )
+        res.raise_for_status()
+        return True
+
+    def set_estado_by_documento_id(self, documento_id: str, estado: str) -> bool:
+        """Actualiza el campo payload 'estado' ('borrador' | 'publicado') por documento_id."""
+        doc_id = documento_id.strip()
+        normalized_estado = estado.strip().lower()
+        if not doc_id:
+            raise ValueError("documento_id es requerido")
+        if normalized_estado not in ("borrador", "publicado"):
+            raise ValueError("estado debe ser 'borrador' o 'publicado'")
+        res = self._request(
+            "POST",
+            f"/collections/{self.collection}/points/payload",
+            json={
+                "payload": {"estado": normalized_estado},
+                "filter": {
+                    "must": [{"key": "documento_id", "match": {"value": doc_id}}]
+                },
+            },
+        )
+        res.raise_for_status()
+        return True
 
     def hybrid_search(
         self,

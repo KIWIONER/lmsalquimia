@@ -1,10 +1,20 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { requireRole } from "@/lib/auth/sessionAuth";
+import { getErrorMessage } from "@/lib/shared/errors";
+import { createRequestLogger } from "@/lib/shared/logger";
 
 export const dynamic = "force-dynamic";
 
+const LESSON_ALLOWED_ROLES = ["student", "teacher", "admin"] as const;
+
 export async function GET(request: NextRequest) {
   try {
+    const auth = await requireRole(request, LESSON_ALLOWED_ROLES, {
+      unauthorizedMessage: "No autorizado",
+    });
+    if (!auth.ok) return auth.response;
+
     const { searchParams } = new URL(request.url);
     const docId = searchParams.get("doc_id");
     if (!docId) {
@@ -50,7 +60,14 @@ export async function GET(request: NextRequest) {
     if (cardsErr) throw cardsErr;
     return NextResponse.json({ success: true, cards: cards || [] });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Error cargando tarjetas";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const logger = createRequestLogger("/api/lesson/tarjetas [GET]");
+    logger.error("Lesson Tarjetas GET Error", { error: getErrorMessage(error) });
+    return NextResponse.json(
+      {
+        error: "No se pudieron cargar las tarjetas.",
+        correlation_id: logger.correlationId,
+      },
+      { status: 500 }
+    );
   }
 }

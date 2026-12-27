@@ -231,6 +231,161 @@ async def index_document_vectors(
         )
 
 
+@app.post("/api/vector/set-estado", dependencies=[Depends(verify_backend_api_key)])
+async def set_document_estado_vectors(
+    payload: dict,
+    x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
+):
+    """Actualiza el estado ('borrador' | 'publicado') de los puntos de un documento en Qdrant."""
+    from services.vector_repository import QdrantVectorRepository
+
+    correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
+    documento_id = str(payload.get("documento_id") or "").strip()
+    estado = str(payload.get("estado") or "").strip().lower()
+
+    if not documento_id:
+        raise HTTPException(status_code=400, detail="documento_id es requerido")
+    if estado not in ("borrador", "publicado"):
+        raise HTTPException(status_code=400, detail="estado debe ser 'borrador' o 'publicado'")
+
+    repo = QdrantVectorRepository()
+    try:
+        repo.set_estado_by_documento_id(documento_id, estado)
+        return {
+            "success": True,
+            "documento_id": documento_id,
+            "estado": estado,
+            "collection": repo.collection,
+        }
+    except Exception:
+        logger.exception(
+            "Error actualizando estado en Qdrant [correlation_id=%s]", correlation_id
+        )
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "error": "Error interno actualizando estado en el índice vectorial.",
+                "correlation_id": correlation_id,
+            },
+        )
+
+
+@app.post("/api/vector/delete-document", dependencies=[Depends(verify_backend_api_key)])
+async def delete_document_vectors(
+    payload: dict,
+    x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
+):
+    """Elimina de Qdrant todos los vectores asociados a un documento_id."""
+    from services.vector_repository import QdrantVectorRepository
+
+    correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
+    documento_id = str(payload.get("documento_id") or "").strip()
+
+    if not documento_id:
+        raise HTTPException(status_code=400, detail="documento_id es requerido")
+
+    repo = QdrantVectorRepository()
+    try:
+        repo.delete_by_documento_id(documento_id)
+        return {
+            "success": True,
+            "documento_id": documento_id,
+            "collection": repo.collection,
+        }
+    except Exception:
+        logger.exception(
+            "Error eliminando documento en Qdrant [correlation_id=%s]", correlation_id
+        )
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "error": "Error interno eliminando vectores del documento.",
+                "correlation_id": correlation_id,
+            },
+        )
+
+
+@app.post("/api/vector/delete-cards", dependencies=[Depends(verify_backend_api_key)])
+async def delete_cards_vectors(
+    payload: dict,
+    x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
+):
+    """Elimina de Qdrant los vectores asociados a tarjeta_ids o documento_id."""
+    from services.vector_repository import QdrantVectorRepository
+
+    correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
+    documento_id = str(payload.get("documento_id") or "").strip()
+    raw_ids = payload.get("tarjeta_ids")
+    tarjeta_ids: list[str] = []
+    if isinstance(raw_ids, list):
+        tarjeta_ids = [str(tid).strip() for tid in raw_ids if str(tid).strip()]
+
+    if not tarjeta_ids and not documento_id:
+        raise HTTPException(
+            status_code=400,
+            detail="tarjeta_ids o documento_id es requerido",
+        )
+
+    repo = QdrantVectorRepository()
+    try:
+        if tarjeta_ids:
+            repo.delete_by_tarjeta_ids(tarjeta_ids)
+        else:
+            repo.delete_by_documento_id(documento_id)
+        return {
+            "success": True,
+            "deleted_tarjeta_ids": len(tarjeta_ids),
+            "documento_id": documento_id or None,
+            "collection": repo.collection,
+        }
+    except Exception:
+        logger.exception(
+            "Error eliminando tarjetas en Qdrant [correlation_id=%s]", correlation_id
+        )
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "error": "Error interno eliminando vectores de tarjetas.",
+                "correlation_id": correlation_id,
+            },
+        )
+
+
+@app.post("/api/vector/delete-asignatura", dependencies=[Depends(verify_backend_api_key)])
+async def delete_asignatura_vectors(
+    payload: dict,
+    x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
+):
+    """Elimina de Qdrant todos los vectores asociados a una asignatura."""
+    from services.vector_repository import QdrantVectorRepository
+
+    correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
+    asignatura = str(payload.get("asignatura") or "").strip()
+
+    if not asignatura:
+        raise HTTPException(status_code=400, detail="asignatura es requerida")
+
+    repo = QdrantVectorRepository()
+    try:
+        repo.delete_by_asignatura(asignatura)
+        return {
+            "success": True,
+            "asignatura": asignatura,
+            "collection": repo.collection,
+        }
+    except Exception:
+        logger.exception(
+            "Error eliminando asignatura en Qdrant [correlation_id=%s]", correlation_id
+        )
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "error": "Error interno eliminando vectores de la asignatura.",
+                "correlation_id": correlation_id,
+            },
+        )
+
+
 @app.post("/api/chat/stream", dependencies=[Depends(verify_backend_api_key)])
 async def chat_stream_endpoint(
     payload: dict,
