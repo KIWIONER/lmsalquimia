@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { BookOpen, GraduationCap, Clock } from 'lucide-react';
 import { getLibraryStructure } from '@/lib/domain/books';
 import { createClient } from '@/lib/supabase/server';
@@ -10,7 +11,10 @@ export default async function DashboardPage() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  const structure = await getLibraryStructure(user?.id ?? null);
+  if (!user) {
+    redirect('/login/alumno?next=%2Fdashboard');
+  }
+  const structure = await getLibraryStructure(user.id);
 
   const allUnits = structure.flatMap((m) => m.units);
   const totalUnits = allUnits.length;

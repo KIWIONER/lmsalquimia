@@ -352,4 +352,10 @@ describe("Fase 3 — Dual Login, Approval Gate y RBAC Formal (sin cuentas demo)"
     }
     expect(violations).toEqual([]);
   });
+
+  it("src/proxy.ts existe y no queda middleware.ts ignorado en la raíz", () => {
+    const repoRoot = path.resolve(process.cwd());
+    expect(existsSync(path.join(repoRoot, "src", "proxy.ts"))).toBe(true);
+    expect(existsSync(path.join(repoRoot, "middleware.ts"))).toBe(false);
+  });
 });
