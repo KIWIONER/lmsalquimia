@@ -17,6 +17,7 @@ from services.translator import normalize_records_to_spanish
 from services.chunker import create_hierarchical_chunks
 from services.qa_generator import generate_instruction_pairs
 from services.hash_manager import compute_content_hash, compute_embed_hash
+from services.s3_catalog import validate_s3_key
 
 # Catálogo completo oficial de las 11 Unidades Didácticas de Alimentación Equilibrada
 SUBJECT_CATALOG = {
@@ -152,6 +153,7 @@ def ingest_unit(
         )
 
     s3_prefix = f"datasets/{asignatura}/{unit_key}"
+    validate_s3_key(f"{s3_prefix}/manifest.json")
     raw_jsonl = "".join(r.model_dump_json() + "\n" for r in raw_records)
     es_jsonl = "".join(r.model_dump_json() + "\n" for r in es_records)
 
