@@ -49,6 +49,7 @@ interface CardPreviewPaneProps {
   sensors: SensorDescriptor<SensorOptions>[];
   onVerifyBulk: () => void;
   onPublishDocument: () => void;
+  onUnpublishDocument: () => void;
   onSelectCard: (id: string) => void;
   onUpdateLocalTarjeta: (id: string, fields: Partial<AdminCard>) => void;
   onDeleteCard: (id: string) => void;
@@ -89,6 +90,7 @@ export function CardPreviewPane({
   sensors,
   onVerifyBulk,
   onPublishDocument,
+  onUnpublishDocument,
   onSelectCard,
   onUpdateLocalTarjeta,
   onDeleteCard,
@@ -139,6 +141,16 @@ export function CardPreviewPane({
                   >
                     {selectedDoc.estado === 'borrador' ? 'Borrador' : 'Publicado'}
                   </span>
+                  {selectedDoc.estado !== 'borrador' && (
+                    <button
+                      onClick={onUnpublishDocument}
+                      disabled={isPublishing}
+                      className="px-2.5 py-1 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-600 hover:text-white text-[10px] font-black uppercase tracking-wider transition-all disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                      title="Volver a estado borrador y ocultar del RAG público"
+                    >
+                      {isPublishing ? 'Procesando...' : 'Despublicar'}
+                    </button>
+                  )}
                   {selectedDoc.estado === 'borrador' && (() => {
                     const pendingCount = tarjetas.filter((t) => t.needs_review).length;
                     const verifiedCount = tarjetas.length - pendingCount;

@@ -138,6 +138,39 @@ describe("/api/admin/tarjetas RBAC, whitelist y propagación Qdrant", () => {
     expect(insertedRow!["updated_at"]).not.toBe("1999-01-01T00:00:00Z");
   });
 
+  it("add_card devuelve 400 si needs_review no es boolean u orden no es entero no negativo", async () => {
+    mockGetUser.mockResolvedValue({
+      data: {
+        user: {
+          id: "admin-1",
+          email: "admin@alquimia.es",
+          app_metadata: { role: "admin", approved: true },
+        },
+      },
+      error: null,
+    });
+
+    const invalidCards = [
+      { documento_id: "doc-1", needs_review: "true" },
+      { documento_id: "doc-1", needs_review: 1 },
+      { documento_id: "doc-1", needs_review: null },
+      { documento_id: "doc-1", orden: -1 },
+      { documento_id: "doc-1", orden: 1.5 },
+      { documento_id: "doc-1", orden: "0" },
+      { documento_id: "doc-1", orden: null },
+    ];
+
+    for (const card of invalidCards) {
+      const req = new NextRequest("http://localhost:3100/api/admin/tarjetas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "add_card", card }),
+      });
+      const res = await adminTarjetasPost(req);
+      expect(res.status).toBe(400);
+    }
+  });
+
   it("propaga delete_card, bulk_delete, update_card (si publicado) y save_cards hacia Qdrant", async () => {
     mockGetUser.mockResolvedValue({
       data: {

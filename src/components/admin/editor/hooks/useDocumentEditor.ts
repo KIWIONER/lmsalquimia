@@ -19,6 +19,13 @@ import type {
   AdminApiResponse,
 } from '../types';
 
+export function formatMutationWarnings(res: Pick<AdminApiResponse, 'qdrantWarning' | 's3Warning'>): string[] {
+  const warnings: string[] = [];
+  if (res.qdrantWarning) warnings.push(`Qdrant: ${res.qdrantWarning}`);
+  if (res.s3Warning) warnings.push(`S3: ${res.s3Warning}`);
+  return warnings;
+}
+
 export function useDocumentEditor() {
   const [documents, setDocuments] = useState<AdminDocument[]>([]);
   const [selectedDoc, setSelectedDoc] = useState<AdminDocument | null>(null);
@@ -220,13 +227,17 @@ export function useDocumentEditor() {
       }
       setSaveStatus('saving');
       try {
-        await postAdminApi('/api/admin/documents', { action: 'delete_document', id });
+        const res = await postAdminApi('/api/admin/documents', { action: 'delete_document', id });
         if (selectedDoc?.id === id) {
           setSelectedDoc(null);
           setTarjetas([]);
         }
         await fetchDocuments();
         setSaveStatus('saved');
+        const warnings = formatMutationWarnings(res);
+        if (warnings.length > 0) {
+          alert(`Unidad eliminada con avisos:\n- ${warnings.join('\n- ')}`);
+        }
       } catch {
         alert('Error eliminando la unidad didáctica.');
         setSaveStatus('error');
@@ -248,13 +259,17 @@ export function useDocumentEditor() {
       }
       setSaveStatus('saving');
       try {
-        await postAdminApi('/api/admin/documents', { action: 'delete_asignatura', folder });
+        const res = await postAdminApi('/api/admin/documents', { action: 'delete_asignatura', folder });
         if (selectedDoc && selectedDoc.carpeta === folder) {
           setSelectedDoc(null);
           setTarjetas([]);
         }
         await fetchDocuments();
         setSaveStatus('saved');
+        const warnings = formatMutationWarnings(res);
+        if (warnings.length > 0) {
+          alert(`Asignatura eliminada con avisos:\n- ${warnings.join('\n- ')}`);
+        }
       } catch {
         alert('Error eliminando la asignatura.');
         setSaveStatus('error');
@@ -446,6 +461,42 @@ export function useDocumentEditor() {
     }
   }, [postAdminApi, selectedDoc]);
 
+  const handleUnpublishDocument = useCallback(async () => {
+    if (!selectedDoc) return;
+    if (
+      !confirm(
+        '¿Deseas devolver esta unidad a estado borrador? Dejará de ser visible para alumnos y en el chat RAG.'
+      )
+    ) {
+      return;
+    }
+    setIsPublishing(true);
+    try {
+      const res = await postAdminApi('/api/admin/documents', {
+        action: 'unpublish_document',
+        id: selectedDoc.id,
+      });
+      setSelectedDoc((prev) => (prev ? { ...prev, estado: 'borrador' } : prev));
+      setDocuments((prev) =>
+        prev.map((d) => (d.id === selectedDoc.id ? { ...d, estado: 'borrador' } : d))
+      );
+      setSaveStatus('saved');
+      const warnings = formatMutationWarnings(res);
+      if (warnings.length > 0) {
+        alert(
+          `Unidad devuelta a borrador con avisos:\n- ${warnings.join('\n- ')}`
+        );
+      } else {
+        alert('Unidad devuelta a borrador y despublicada en Qdrant.');
+      }
+    } catch (err: unknown) {
+      alert('Error al despublicar la unidad: ' + getErrorMessage(err));
+      setSaveStatus('error');
+    } finally {
+      setIsPublishing(false);
+    }
+  }, [postAdminApi, selectedDoc]);
+
   const handleAutoStructure = useCallback(async () => {
     if (!selectedDoc) return;
     if (
@@ -584,6 +635,7 @@ export function useDocumentEditor() {
     handleCreateAsignatura,
     handleFileUpload,
     handlePublishDocument,
+    handleUnpublishDocument,
     handleAutoStructure,
   };
 }

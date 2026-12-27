@@ -12,9 +12,9 @@ if env_local_path.exists():
 else:
     load_dotenv()
 
-SUPABASE_URL = os.getenv("SUPABASE_URL") or os.getenv(
-    "NEXT_PUBLIC_SUPABASE_URL", "https://ybqzcxabblyzqhezanaf.supabase.co"
-)
+SUPABASE_URL = (
+    os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL") or ""
+).strip()
 SUPABASE_ANON_KEY = (
     os.getenv("NEXT_PUBLIC_SUPABASE_ANON_KEY")
     or os.getenv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")

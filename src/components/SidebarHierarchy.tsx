@@ -5,14 +5,30 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { getLibraryStructure, Module } from '@/lib/domain/books';
 import { supabase } from '@/lib/shared/supabase';
+import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
 
 export default function SidebarHierarchy() {
   const pathname = usePathname();
   const [modules, setModules] = useState<Module[]>([]);
   const [totalDocs, setTotalDocs] = useState<number>(0);
   const [openModuleIds, setOpenModuleIds] = useState<Record<string, boolean>>({});
+  const [userId, setUserId] = useState<string | null>(null);
 
-  const userId = 'estudiante-demo';
+  useEffect(() => {
+    let active = true;
+    const authClient = createBrowserSupabase();
+    authClient.auth
+      .getUser()
+      .then(({ data }) => {
+        if (active) setUserId(data.user?.id ?? null);
+      })
+      .catch(() => {
+        if (active) setUserId(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     async function loadData() {
@@ -32,9 +48,10 @@ export default function SidebarHierarchy() {
       }
     }
     loadData();
-  }, [pathname]);
+  }, [pathname, userId]);
 
   useEffect(() => {
+    if (!userId) return;
     const channelId = `realtime_progress_${Math.random().toString(36).substring(2, 9)}`;
     const channel = supabase
       .channel(channelId)
@@ -68,7 +85,7 @@ export default function SidebarHierarchy() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [userId]);
 
   if (pathname?.startsWith('/admin') || pathname?.startsWith('/leccion')) return null;
 

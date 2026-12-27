@@ -32,9 +32,9 @@ export function slugify(text: string): string {
 
 /**
  * Obtiene toda la estructura de la biblioteca desde la base de datos (esquema nutricionista),
- * opcionalmente cruzada con el progreso del estudiante.
+ * opcionalmente cruzada con el progreso del estudiante autenticado (fail-closed si no hay userId).
  */
-export async function getLibraryStructure(userId: string = 'estudiante-demo'): Promise<Module[]> {
+export async function getLibraryStructure(userId?: string | null): Promise<Module[]> {
     const { data: documents, error: docError } = await supabase
         .schema('nutricionista')
         .from('documentos')
@@ -48,18 +48,23 @@ export async function getLibraryStructure(userId: string = 'estudiante-demo'): P
         return [];
     }
 
-    // Obtener progreso del estudiante
-    const { data: progress, error: progError } = await supabase
-        .schema('nutricionista')
-        .from('pasos_completados')
-        .select('document_slug')
-        .eq('user_id', userId);
+    const completedSlugs = new Set<string>();
+    const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
+    if (cleanUserId) {
+        const { data: progress, error: progError } = await supabase
+            .schema('nutricionista')
+            .from('pasos_completados')
+            .select('document_slug')
+            .eq('user_id', cleanUserId);
 
-    if (progError) {
-        console.warn('Student progress not found or table missing. Defaulting to unread.', progError.message);
+        if (progError) {
+            console.warn('Student progress not found or table missing. Defaulting to unread.', progError.message);
+        } else {
+            for (const p of progress || []) {
+                completedSlugs.add(p.document_slug);
+            }
+        }
     }
-
-    const completedSlugs = new Set((progress || []).map(p => p.document_slug));
 
     // Agrupar por carpeta
     const agrupados = (documents as (Unit & { id: string })[]).reduce((acc: Record<string, Module>, doc) => {
@@ -137,19 +142,23 @@ export async function getUnitUrl(moduleId: string, unitName: string): Promise<st
 }
 
 /**
- * Toggles the read status of a unit in Supabase.
+ * Toggles the read status of a unit in Supabase for an authenticated user (fail-closed).
  */
-export async function toggleUnitProgress(slug: string, isRead: boolean, userId: string = 'estudiante-demo') {
+export async function toggleUnitProgress(slug: string, isRead: boolean, userId: string) {
+    const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
+    if (!cleanUserId) {
+        throw new Error('Se requiere una sesión de usuario válida para actualizar el progreso.');
+    }
     if (isRead) {
         return await supabase
             .schema('nutricionista')
             .from('pasos_completados')
-            .upsert({ user_id: userId, document_slug: slug });
+            .upsert({ user_id: cleanUserId, document_slug: slug });
     } else {
         return await supabase
             .schema('nutricionista')
             .from('pasos_completados')
             .delete()
-            .match({ user_id: userId, document_slug: slug });
+            .match({ user_id: cleanUserId, document_slug: slug });
     }
 }

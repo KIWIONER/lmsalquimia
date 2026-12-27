@@ -192,6 +192,22 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'add_card' && card && typeof card === 'object' && card.documento_id) {
+      if (card.needs_review !== undefined && typeof card.needs_review !== 'boolean') {
+        return NextResponse.json(
+          { error: 'El campo needs_review debe ser booleano.' },
+          { status: 400 }
+        );
+      }
+      if (
+        card.orden !== undefined &&
+        (typeof card.orden !== 'number' || !Number.isInteger(card.orden) || card.orden < 0)
+      ) {
+        return NextResponse.json(
+          { error: 'El campo orden debe ser un entero no negativo.' },
+          { status: 400 }
+        );
+      }
+
       // Whitelist estricta de campos permitidos (evita mass assignment)
       const row: Record<string, unknown> = {
         documento_id: card.documento_id,
@@ -201,7 +217,7 @@ export async function POST(request: NextRequest) {
         updated_at: new Date().toISOString(),
       };
       if (card.needs_review !== undefined) {
-        row.needs_review = Boolean(card.needs_review);
+        row.needs_review = card.needs_review;
       }
 
       const { data, error } = await supabaseAdmin
@@ -284,6 +300,8 @@ export async function POST(request: NextRequest) {
 
     if (action === 'save_cards' && documento_id && Array.isArray(cards)) {
       const docId = String(documento_id);
+      // Nota transaccional: delete + insert no es atómico vía PostgREST sin una RPC/transacción SQL.
+      // Si el insert falla tras borrar, el documento quedaría vacío y los vectores previos eliminados.
       await supabaseAdmin.schema('nutricionista').from('tarjetas').delete().eq('documento_id', docId);
       const delRes = await callCerebroVector(
         '/api/vector/delete-document',

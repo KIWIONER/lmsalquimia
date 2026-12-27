@@ -174,7 +174,11 @@ IDIOMA: Responde SIEMPRE EN CASTELLANO, sin excepción.
 REGLAS: No inventes nada. Usa solo el contenido proporcionado. Formato Markdown puro.`;
 
     let aiInput = '';
-    let sessionId = context.sessionId || 'estudiante-demo';
+    let sessionId =
+      context.sessionId ||
+      (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `anon-${crypto.randomUUID()}`
+        : `anon-${Date.now()}`);
 
     if (isTestRequest) {
       sessionId = freshStateUpdated.activeTestSessionId || `test-${Date.now()}`;

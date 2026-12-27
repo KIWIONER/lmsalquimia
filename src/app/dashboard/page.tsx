@@ -1,12 +1,16 @@
 import React from 'react';
 import Link from 'next/link';
-import { BookOpen, GraduationCap, Clock, Award } from 'lucide-react';
+import { BookOpen, GraduationCap, Clock } from 'lucide-react';
 import { getLibraryStructure } from '@/lib/domain/books';
+import { createClient } from '@/lib/supabase/server';
 import AIStudyButton from '@/components/AIStudyButton';
 
 export default async function DashboardPage() {
-  const userId = 'estudiante-demo';
-  const structure = await getLibraryStructure(userId);
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const structure = await getLibraryStructure(user?.id ?? null);
 
   const allUnits = structure.flatMap((m) => m.units);
   const totalUnits = allUnits.length;
