@@ -1,38 +1,47 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { getLibraryStructure, Module } from '@/lib/domain/books';
-import { supabase } from '@/lib/shared/supabase';
 import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
 
 export default function SidebarHierarchy() {
   const pathname = usePathname();
+  const authClient = useMemo(() => createBrowserSupabase(), []);
   const [modules, setModules] = useState<Module[]>([]);
   const [totalDocs, setTotalDocs] = useState<number>(0);
   const [openModuleIds, setOpenModuleIds] = useState<Record<string, boolean>>({});
   const [userId, setUserId] = useState<string | null>(null);
+  const [authResolved, setAuthResolved] = useState<boolean>(false);
 
   useEffect(() => {
     let active = true;
-    const authClient = createBrowserSupabase();
     authClient.auth
       .getUser()
       .then(({ data }) => {
-        if (active) setUserId(data.user?.id ?? null);
+        if (active) {
+          setUserId(data.user?.id ?? null);
+          setAuthResolved(true);
+        }
       })
       .catch(() => {
-        if (active) setUserId(null);
+        if (active) {
+          setUserId(null);
+          setAuthResolved(true);
+        }
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [authClient]);
 
   useEffect(() => {
+    if (!authResolved) return;
+    let active = true;
     async function loadData() {
-      const data = await getLibraryStructure(userId);
+      const data = await getLibraryStructure(userId, authClient);
+      if (!active) return;
       setModules(data);
       const total = data.reduce((acc, m) => acc + m.units.length, 0);
       setTotalDocs(total);
@@ -48,12 +57,15 @@ export default function SidebarHierarchy() {
       }
     }
     loadData();
-  }, [pathname, userId]);
+    return () => {
+      active = false;
+    };
+  }, [pathname, userId, authResolved, authClient]);
 
   useEffect(() => {
     if (!userId) return;
     const channelId = `realtime_progress_${Math.random().toString(36).substring(2, 9)}`;
-    const channel = supabase
+    const channel = authClient
       .channel(channelId)
       .on(
         'postgres_changes',
@@ -83,9 +95,9 @@ export default function SidebarHierarchy() {
       .subscribe();
 
     return () => {
-      supabase.removeChannel(channel);
+      authClient.removeChannel(channel);
     };
-  }, [userId]);
+  }, [userId, authClient]);
 
   if (pathname?.startsWith('/admin') || pathname?.startsWith('/leccion')) return null;
 
