@@ -33,9 +33,10 @@ async def _default_provider_caller(
     if provider == "gemini":
         if not GEMINI_API_KEY:
             raise RuntimeError("GEMINI_API_KEY no configurada")
+        clean_model = model.removeprefix("models/")
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{model}:generateContent?key={GEMINI_API_KEY}"
+            f"{clean_model}:generateContent"
         )
         body: Dict[str, Any] = {
             "contents": [{"role": "user", "parts": [{"text": req.prompt}]}],
@@ -47,8 +48,12 @@ async def _default_provider_caller(
         if req.system_prompt:
             body["systemInstruction"] = {"parts": [{"text": req.system_prompt}]}
 
-        async with httpx.AsyncClient(timeout=12.0) as client:
-            res = await client.post(url, json=body)
+        async with httpx.AsyncClient(timeout=6.5) as client:
+            res = await client.post(
+                url,
+                headers={"x-goog-api-key": GEMINI_API_KEY},
+                json=body,
+            )
             if res.status_code >= 400:
                 raise RuntimeError(f"Gemini HTTP {res.status_code}: {res.text[:200]}")
             data = res.json()
@@ -73,7 +78,7 @@ async def _default_provider_caller(
             messages.append({"role": "system", "content": req.system_prompt})
         messages.append({"role": "user", "content": req.prompt})
 
-        async with httpx.AsyncClient(timeout=12.0) as client:
+        async with httpx.AsyncClient(timeout=6.5) as client:
             res = await client.post(
                 "https://api.openai.com/v1/chat/completions",
                 headers={

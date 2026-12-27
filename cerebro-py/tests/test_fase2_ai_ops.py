@@ -175,3 +175,79 @@ def test_evals_suite_passes_gate(tmp_path: Path):
     assert summary["contract_and_guardrail_pass_rate"] == 1.0
     assert summary["gate_passed"] is True
     assert report_file.exists()
+
+
+@pytest.mark.asyncio
+async def test_default_gemini_caller_normalizes_model_uses_header_and_falls_back_on_timeout(monkeypatch):
+    import httpx
+
+    from services import llm_router
+
+    monkeypatch.setattr(llm_router, "GEMINI_API_KEY", "test-gemini-secret-key")
+    monkeypatch.setattr(llm_router, "OPENAI_API_KEY", "test-openai-secret-key")
+
+    captured_calls: List[Dict[str, Any]] = []
+
+    class FakeResponse:
+        def __init__(self, status_code: int, payload: Dict[str, Any]) -> None:
+            self.status_code = status_code
+            self._payload = payload
+            self.text = json.dumps(payload)
+
+        def json(self) -> Dict[str, Any]:
+            return self._payload
+
+    class FakeAsyncClient:
+        def __init__(self, timeout: float) -> None:
+            self.timeout = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url: str, headers: Dict[str, str] | None = None, json: Dict[str, Any] | None = None):
+            captured_calls.append({"url": url, "headers": headers or {}, "timeout": self.timeout})
+            if "generativelanguage.googleapis.com" in url:
+                raise httpx.ReadTimeout("Gemini timeout simulated")
+            return FakeResponse(
+                200,
+                {
+                    "choices": [{"message": {"content": "Respuesta desde OpenAI fallback."}}],
+                    "usage": {"prompt_tokens": 12, "completion_tokens": 6},
+                },
+            )
+
+    monkeypatch.setattr(llm_router.httpx, "AsyncClient", FakeAsyncClient)
+
+    observer = LangfuseObserver(public_key="", secret_key="")
+    router = LLMRouter(
+        primary_provider="gemini",
+        primary_model="models/gemini-3.5-flash-lite",
+        fallback_provider="openai",
+        fallback_model="gpt-4o-mini",
+        observer=observer,
+    )
+    res = await router.generate(LLMRouterRequest(prompt="Explica la glucólisis."))
+
+    assert len(captured_calls) == 2
+    gemini_call, openai_call = captured_calls
+
+    assert gemini_call["url"] == (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-3.5-flash-lite:generateContent"
+    )
+    assert "models/models/" not in gemini_call["url"]
+    assert "key=" not in gemini_call["url"]
+    assert "test-gemini-secret-key" not in gemini_call["url"]
+    assert gemini_call["headers"].get("x-goog-api-key") == "test-gemini-secret-key"
+    assert gemini_call["timeout"] == 6.5
+
+    assert openai_call["url"] == "https://api.openai.com/v1/chat/completions"
+    assert openai_call["timeout"] == 6.5
+
+    assert res.fallback_used is True
+    assert res.provider == "openai"
+    assert res.model == "gpt-4o-mini"
+    assert "OpenAI fallback" in res.content

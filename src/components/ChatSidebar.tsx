@@ -171,7 +171,7 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
                     </div>
                     <div className="flex flex-col">
                         <span className="font-bold text-xs text-medical-green-900 tracking-tight">Agente Alquimia</span>
-                        <span className="text-[10px] text-medical-green-600 font-medium">Conectado • Gemini 2.5</span>
+                        <span className="text-[10px] text-medical-green-600 font-medium">Conectado • IA activa</span>
                     </div>
                 </div>
 
