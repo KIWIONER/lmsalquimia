@@ -11,7 +11,7 @@ logger = logging.getLogger("alquimia_observability")
 
 # Tarifas aproximadas USD por 1M tokens para estimación FinOps
 MODEL_RATES_PER_1M: Dict[str, tuple[float, float]] = {
-    "gemini-2.5-flash": (0.15, 0.60),
+    "gemini-3.5-flash-lite": (0.15, 0.60),
     "gpt-4o-mini": (0.15, 0.60),
     "local-fallback": (0.0, 0.0),
 }
