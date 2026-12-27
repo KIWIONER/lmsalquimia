@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient as createSupabaseAdminClient } from "@supabase/supabase-js";
-import { ADMIN_PANEL_ROLES, getAuthenticatedSession } from "@/lib/auth/sessionAuth";
+import { ADMIN_ONLY_ROLES, getAuthenticatedSession } from "@/lib/auth/sessionAuth";
 import { createClient } from "@/lib/supabase/server";
 import { createRequestLogger } from "@/lib/shared/logger";
 import { getErrorMessage } from "@/lib/shared/errors";
@@ -22,7 +22,7 @@ export async function GET(
       );
     }
 
-    if (ADMIN_PANEL_ROLES.includes(session.role)) {
+    if (ADMIN_ONLY_ROLES.includes(session.role)) {
       const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "";
       const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "";
       const serviceDb = createSupabaseAdminClient(url, serviceKey);

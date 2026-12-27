@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '../shared/supabase';
 
 export interface Unit {
@@ -34,8 +35,12 @@ export function slugify(text: string): string {
  * Obtiene toda la estructura de la biblioteca desde la base de datos (esquema nutricionista),
  * opcionalmente cruzada con el progreso del estudiante autenticado (fail-closed si no hay userId).
  */
-export async function getLibraryStructure(userId?: string | null): Promise<Module[]> {
-    const { data: documents, error: docError } = await supabase
+export async function getLibraryStructure(
+    userId?: string | null,
+    client?: SupabaseClient
+): Promise<Module[]> {
+    const db = client ?? supabase;
+    const { data: documents, error: docError } = await db
         .schema('nutricionista')
         .from('documentos')
         .select('id, nombre, carpeta, url, estado')
@@ -51,7 +56,7 @@ export async function getLibraryStructure(userId?: string | null): Promise<Modul
     const completedSlugs = new Set<string>();
     const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
     if (cleanUserId) {
-        const { data: progress, error: progError } = await supabase
+        const { data: progress, error: progError } = await db
             .schema('nutricionista')
             .from('pasos_completados')
             .select('document_slug')
