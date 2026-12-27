@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "api/cerebro.py": {
+    "api/cerebro_py.py": {
       "includeFiles": "cerebro-py/{main.py,config.py,ais_guard/**,schemas/**,services/**,flows/**}",
       "excludeFiles": "{cerebro-py/tests/**,cerebro-py/scripts/**,cerebro-py/evals/**,cerebro-py/Dockerfile.lambda,**/__pycache__/**,**/.venv/**,**/.env*}",
       "maxDuration": 30
@@ -10,7 +10,7 @@
   "rewrites": [
     {
       "source": "/_cerebro/:path*",
-      "destination": "/api/cerebro"
+      "destination": "/api/cerebro_py"
     }
   ]
 }

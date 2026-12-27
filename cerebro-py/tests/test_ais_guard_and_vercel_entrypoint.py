@@ -77,10 +77,10 @@ def test_vercel_api_cerebro_entrypoint_prefix_and_no_heavy_imports(monkeypatch):
     import subprocess
 
     root_dir = Path(__file__).resolve().parents[2]
-    entrypoint = root_dir / "api" / "cerebro.py"
+    entrypoint = root_dir / "api" / "cerebro_py.py"
     assert entrypoint.exists()
 
-    # Verificar en un proceso limpio que importar api/cerebro.py NO carga pymupdf/uvicorn
+    # Verificar en un proceso limpio que importar api/cerebro_py.py NO carga pymupdf/uvicorn
     probe = subprocess.run(
         [
             sys.executable,
