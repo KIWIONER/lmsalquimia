@@ -59,6 +59,15 @@ def get_default_vector_repo() -> VectorRepository:
     return _default_vector_repo
 
 
+def close_default_vector_repo() -> None:
+    """Cierra y limpia el singleton vectorial compartido (p. ej. en lifespan shutdown)."""
+    global _default_vector_repo
+    repo = _default_vector_repo
+    _default_vector_repo = None
+    if repo is not None and hasattr(repo, "close"):
+        repo.close()
+
+
 def _escape_postgrest_like(value: str) -> str:
     """Escapa caracteres especiales de PostgREST/LIKE antes de interpolar en filtros ilike."""
     escaped = value

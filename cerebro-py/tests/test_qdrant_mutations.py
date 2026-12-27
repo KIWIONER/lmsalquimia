@@ -217,6 +217,30 @@ def test_qdrant_and_embedding_retry_and_client_lifecycle():
         assert e500_attempts == 1
 
 
+def test_default_vector_repo_singleton_and_lifespan_close(monkeypatch):
+    import main as main_mod
+    from services import chat_service
+
+    chat_service.close_default_vector_repo()
+    monkeypatch.setattr(chat_service, "QDRANT_URL", "http://qdrant.local:6333")
+    monkeypatch.setattr(chat_service, "QDRANT_COLLECTION", "alquimia_ciencia_v2")
+
+    repo_a = main_mod._get_vector_repo()
+    repo_b = chat_service.get_default_vector_repo()
+    assert repo_a is repo_b
+    assert repo_a.embedding_client is repo_b.embedding_client
+
+    # Simular shutdown de lifespan FastAPI
+    with TestClient(app):
+        pass
+
+    assert chat_service._default_vector_repo is None
+    # Tras shutdown, el siguiente acceso crea un singleton nuevo limpio
+    repo_c = chat_service.get_default_vector_repo()
+    assert repo_c is not repo_a
+    chat_service.close_default_vector_repo()
+
+
 def test_vector_mutation_endpoints_validation_and_success(monkeypatch):
     import services.vector_repository as vr
 

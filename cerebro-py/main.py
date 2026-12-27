@@ -2,6 +2,7 @@ import hmac
 import logging
 import os
 import uuid
+from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -11,19 +12,44 @@ from fastapi.responses import StreamingResponse
 from ais_guard import AISGuardMiddleware, load_config
 from config import ALLOWED_ORIGINS, ALQUIMIA_BACKEND_API_KEY, EMBEDDING_MODEL, HOST, PORT
 from schemas.quiz import QuizGenerationRequest, QuizGenerationResponse
-from services.chat_service import stream_rag_tutor
+from services.chat_service import (
+    close_default_vector_repo,
+    get_default_vector_repo,
+    stream_rag_tutor,
+)
 from services.embedding_client import EmbeddingDimensionError, EmbeddingUnavailableError
 from services.pdf_service import process_pdf_from_url
 from services.quiz_service import generate_adaptive_quiz
 from services.url_security import fetch_safe_pdf_bytes
-from services.vector_repository import QdrantSchemaMismatchError
+from services.vector_repository import QdrantSchemaMismatchError, QdrantVectorRepository
 
 logger = logging.getLogger("cerebro-py")
+
+_ORIGINAL_QDRANT_REPO_CLS = QdrantVectorRepository
+
+
+def _get_vector_repo():
+    """Devuelve el singleton vectorial compartido (Qdrant + HttpEmbeddingClient)."""
+    from services import vector_repository as vr
+
+    if vr.QdrantVectorRepository is not _ORIGINAL_QDRANT_REPO_CLS:
+        return vr.QdrantVectorRepository()
+    return get_default_vector_repo()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    try:
+        yield
+    finally:
+        close_default_vector_repo()
+
 
 app = FastAPI(
     title="Cerebro Python Core - LMS Alquimia",
     description="Microservicio de alto rendimiento para IA, Quizzes y Procesamiento de PDFs",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(AISGuardMiddleware, config=load_config())
@@ -136,7 +162,7 @@ async def index_document_vectors(
     """Indexa las tarjetas de un documento en Qdrant v2 (fail-closed en embeddings y esquema)."""
     from services.hash_manager import compute_content_hash, compute_embed_hash
     from services.s3_catalog import compute_deterministic_point_id, validate_s3_key
-    from services.vector_repository import HybridVectorRecord, QdrantVectorRepository
+    from services.vector_repository import HybridVectorRecord
 
     correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
     documento_id = str(payload.get("documento_id") or "").strip()
@@ -157,7 +183,7 @@ async def index_document_vectors(
     if not documento_id or not isinstance(cards, list):
         raise HTTPException(status_code=400, detail="documento_id y cards son requeridos")
 
-    repo = QdrantVectorRepository()
+    repo = _get_vector_repo()
     try:
         repo.ensure_collection()
         indexed = 0
@@ -237,8 +263,6 @@ async def set_document_estado_vectors(
     x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
 ):
     """Actualiza el estado ('borrador' | 'publicado') de los puntos de un documento en Qdrant."""
-    from services.vector_repository import QdrantVectorRepository
-
     correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
     documento_id = str(payload.get("documento_id") or "").strip()
     estado = str(payload.get("estado") or "").strip().lower()
@@ -248,7 +272,7 @@ async def set_document_estado_vectors(
     if estado not in ("borrador", "publicado"):
         raise HTTPException(status_code=400, detail="estado debe ser 'borrador' o 'publicado'")
 
-    repo = QdrantVectorRepository()
+    repo = _get_vector_repo()
     try:
         repo.set_estado_by_documento_id(documento_id, estado)
         return {
@@ -276,15 +300,13 @@ async def delete_document_vectors(
     x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
 ):
     """Elimina de Qdrant todos los vectores asociados a un documento_id."""
-    from services.vector_repository import QdrantVectorRepository
-
     correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
     documento_id = str(payload.get("documento_id") or "").strip()
 
     if not documento_id:
         raise HTTPException(status_code=400, detail="documento_id es requerido")
 
-    repo = QdrantVectorRepository()
+    repo = _get_vector_repo()
     try:
         repo.delete_by_documento_id(documento_id)
         return {
@@ -311,8 +333,6 @@ async def delete_cards_vectors(
     x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
 ):
     """Elimina de Qdrant los vectores asociados a tarjeta_ids o documento_id."""
-    from services.vector_repository import QdrantVectorRepository
-
     correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
     documento_id = str(payload.get("documento_id") or "").strip()
     raw_ids = payload.get("tarjeta_ids")
@@ -326,7 +346,7 @@ async def delete_cards_vectors(
             detail="tarjeta_ids o documento_id es requerido",
         )
 
-    repo = QdrantVectorRepository()
+    repo = _get_vector_repo()
     try:
         if tarjeta_ids:
             repo.delete_by_tarjeta_ids(tarjeta_ids)
@@ -357,15 +377,13 @@ async def delete_asignatura_vectors(
     x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
 ):
     """Elimina de Qdrant todos los vectores asociados a una asignatura."""
-    from services.vector_repository import QdrantVectorRepository
-
     correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
     asignatura = str(payload.get("asignatura") or "").strip()
 
     if not asignatura:
         raise HTTPException(status_code=400, detail="asignatura es requerida")
 
-    repo = QdrantVectorRepository()
+    repo = _get_vector_repo()
     try:
         repo.delete_by_asignatura(asignatura)
         return {
