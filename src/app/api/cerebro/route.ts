@@ -107,7 +107,7 @@ export async function POST(request: NextRequest) {
           mode: body.mode,
           sessionId: body.sessionId || `quiz-${Date.now()}`,
         }),
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(22000),
       });
 
       if (!pyRes.ok) {
@@ -163,7 +163,7 @@ export async function POST(request: NextRequest) {
         topics: body.topics || [],
         ramaCientifica: body.ramaCientifica || null,
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(22000),
     });
 
     if (!pyChatRes.ok) {

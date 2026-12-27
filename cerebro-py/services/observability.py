@@ -11,7 +11,8 @@ logger = logging.getLogger("alquimia_observability")
 
 # Tarifas aproximadas USD por 1M tokens para estimación FinOps
 MODEL_RATES_PER_1M: Dict[str, tuple[float, float]] = {
-    "gemini-3.5-flash-lite": (0.15, 0.60),
+    # Verificar tarifa vigente en Google AI Studio si cambia el precio del modelo
+    "gemini-3.5-flash-lite": (0.30, 2.50),
     "gpt-4o-mini": (0.15, 0.60),
     "local-fallback": (0.0, 0.0),
 }
