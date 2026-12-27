@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from typing import Optional
 
 from dotenv import load_dotenv
 
@@ -41,8 +42,19 @@ def require_supabase_service_role_key() -> str:
         )
     return key
 
+# Entorno de ejecución (fail-closed en producción/Vercel para URLs locales)
+ENVIRONMENT = os.getenv("ENVIRONMENT", "").strip().lower()
+_IS_PROD_RUNTIME = ENVIRONMENT in ("prod", "production") or bool(
+    os.getenv("VERCEL", "").strip()
+)
+_DEFAULT_QDRANT_URL = (
+    ""
+    if (_IS_PROD_RUNTIME and not os.getenv("PYTEST_CURRENT_TEST"))
+    else "http://127.0.0.1:6333"
+)
+
 # Qdrant Vector DB (Fase 3: alquimia_ciencia_v2 + BAAI/bge-m3 1024d)
-QDRANT_URL = os.getenv("QDRANT_URL", "http://127.0.0.1:6333")
+QDRANT_URL = os.getenv("QDRANT_URL", _DEFAULT_QDRANT_URL).strip()
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", "")
 QDRANT_COLLECTION = os.getenv("QDRANT_COLLECTION", "alquimia_ciencia_v2")
 QDRANT_COLLECTION_ROLLBACK = os.getenv("QDRANT_COLLECTION_ROLLBACK", "alquimia_ciencia")
@@ -50,6 +62,9 @@ QDRANT_COLLECTION_ROLLBACK = os.getenv("QDRANT_COLLECTION_ROLLBACK", "alquimia_c
 # Embeddings (Fail-closed: sin fallback a vectores cero, aleatorios o mock)
 EMBEDDING_PROVIDER = os.getenv("EMBEDDING_PROVIDER", "openai_compat").strip().lower()
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "BAAI/bge-m3").strip()
+EMBEDDING_HASH_MODEL_ID: Optional[str] = (
+    os.getenv("EMBEDDING_HASH_MODEL_ID", "").strip() or None
+)
 EMBEDDING_DIMENSION = int(os.getenv("EMBEDDING_DIMENSION", "1024"))
 EMBEDDINGS_BASE_URL = os.getenv("EMBEDDINGS_BASE_URL", "").strip()
 EMBEDDINGS_API_KEY = os.getenv("EMBEDDINGS_API_KEY", "").strip()

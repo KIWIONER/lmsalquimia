@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getAuthenticatedSession } from "@/lib/auth/sessionAuth";
 import { parseCerebroRequest } from "@/lib/schemas/cerebro";
-import { getCerebroHeaders } from "@/lib/shared/cerebroClient";
+import { getCerebroHeaders, getCerebroPyUrl } from "@/lib/shared/cerebroClient";
 import { createRequestLogger } from "@/lib/shared/logger";
 import { getErrorMessage } from "@/lib/shared/errors";
 import {
@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const cerebroPyUrl = process.env.CEREBRO_PY_URL || "http://127.0.0.1:8155";
+    const cerebroPyUrl = getCerebroPyUrl();
 
     // 1. Generación de evaluaciones adaptativas
     if (body.action === "generate_quiz") {

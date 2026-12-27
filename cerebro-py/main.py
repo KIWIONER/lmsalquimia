@@ -10,7 +10,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
 from ais_guard import AISGuardMiddleware, load_config
-from config import ALLOWED_ORIGINS, ALQUIMIA_BACKEND_API_KEY, EMBEDDING_MODEL, HOST, PORT
+from config import (
+    ALLOWED_ORIGINS,
+    ALQUIMIA_BACKEND_API_KEY,
+    EMBEDDING_HASH_MODEL_ID,
+    EMBEDDING_MODEL,
+    HOST,
+    PORT,
+)
 from schemas.quiz import QuizGenerationRequest, QuizGenerationResponse
 from services.chat_service import (
     close_default_vector_repo,
@@ -201,7 +208,8 @@ async def index_document_vectors(
                 chunk_index,
             )
             content_hash = str(c.get("content_hash") or compute_content_hash(markdown)).strip()
-            embed_hash = compute_embed_hash(content_hash, model_id=EMBEDDING_MODEL)
+            hash_model_id = EMBEDDING_HASH_MODEL_ID or EMBEDDING_MODEL
+            embed_hash = compute_embed_hash(content_hash, model_id=hash_model_id)
             record = HybridVectorRecord(
                 id=point_id,
                 parent_id=documento_id,

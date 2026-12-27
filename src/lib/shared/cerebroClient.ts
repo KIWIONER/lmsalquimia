@@ -2,10 +2,24 @@ import { getErrorMessage } from "@/lib/shared/errors";
 import { createRequestLogger } from "@/lib/shared/logger";
 
 /**
- * URL base del microservicio cerebro-py (puerto local por defecto 8155).
+ * URL base del microservicio cerebro-py (puerto local por defecto 8155 solo en desarrollo).
+ * En producción / Vercel (fuera de tests), falla cerrado si CEREBRO_PY_URL no está configurada.
  */
 export function getCerebroPyUrl(): string {
-  return (process.env.CEREBRO_PY_URL || "http://127.0.0.1:8155").replace(/\/+$/, "");
+  const configured = process.env.CEREBRO_PY_URL?.trim();
+  if (configured) {
+    return configured.replace(/\/+$/, "");
+  }
+  const isProdRuntime =
+    process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
+  const isTestRuntime =
+    process.env.NODE_ENV === "test" || process.env.VITEST === "true";
+  if (isProdRuntime && !isTestRuntime) {
+    throw new Error(
+      "CEREBRO_PY_URL no está configurada en producción. Prohibido usar fallback local 127.0.0.1:8155."
+    );
+  }
+  return "http://127.0.0.1:8155";
 }
 
 /**

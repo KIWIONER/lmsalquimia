@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { ADMIN_PANEL_ROLES, getAuthenticatedSession } from "@/lib/auth/sessionAuth";
 import { getS3BucketName, getS3Client, getSQSClient, getSQSQueueUrl } from "@/lib/aws/clients";
 import { AsyncJobEnqueueSchema } from "@/lib/aws/jobContracts";
-import { getCerebroHeaders } from "@/lib/shared/cerebroClient";
+import { getCerebroHeaders, getCerebroPyUrl } from "@/lib/shared/cerebroClient";
 import { createRequestLogger } from "@/lib/shared/logger";
 import { getErrorMessage } from "@/lib/shared/errors";
 
@@ -66,7 +66,7 @@ async function runLocalPdfJob(params: {
       { expiresIn: 300 }
     );
 
-    const cerebroPyUrl = process.env.CEREBRO_PY_URL || "http://127.0.0.1:8155";
+    const cerebroPyUrl = getCerebroPyUrl();
     const pyRes = await fetch(`${cerebroPyUrl}/api/pdf/structure-4layers`, {
       method: "POST",
       headers: getCerebroHeaders(),

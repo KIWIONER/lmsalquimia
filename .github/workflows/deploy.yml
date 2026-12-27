@@ -33,12 +33,22 @@ jobs:
       - name: ESLint check
         run: npm run lint
 
+      - name: Verify required production env vars
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          CEREBRO_PY_URL: ${{ secrets.CEREBRO_PY_URL }}
+        run: |
+          if [ -z "${CEREBRO_PY_URL}" ]; then
+            echo "::error::CEREBRO_PY_URL secret is required in production (legacy 127.0.0.1:8055 fallback removed)."
+            exit 1
+          fi
+
       - name: Build Next.js
         run: npm run build
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-          CEREBRO_PY_URL: ${{ secrets.CEREBRO_PY_URL || 'http://127.0.0.1:8055' }}
+          CEREBRO_PY_URL: ${{ secrets.CEREBRO_PY_URL }}
 
   test-cerebro-py:
     name: Unit Tests cerebro-py (Pytest)
