@@ -52,6 +52,7 @@ from services.vector_repository import (  # noqa: E402
     HybridVectorRecord,
     QdrantVectorRepository,
     VectorRepository,
+    compute_sparse_terms,
 )
 
 
@@ -351,6 +352,60 @@ def execute_migration(
     return report
 
 
+def refresh_sparse_only(
+    collection: str = QDRANT_COLLECTION,
+    batch_size: int = 100,
+    repo: Optional[QdrantVectorRepository] = None,
+) -> Dict[str, Any]:
+    """
+    Recorre los puntos existentes en Qdrant con scroll y actualiza ÚNICAMENTE `sparse_terms`
+    mediante set_payload por lotes. No toca vectores densos (1024d), content_hash, embed_hash
+    ni invoca ningún servicio de embeddings.
+    """
+    active_repo = repo or QdrantVectorRepository(
+        url=QDRANT_URL,
+        api_key=QDRANT_API_KEY,
+        collection=collection,
+        vector_size=EMBEDDING_DIMENSION,
+    )
+    offset: Any = None
+    updated = 0
+    skipped_empty = 0
+
+    while True:
+        points, next_offset = active_repo.scroll_page(
+            limit=batch_size,
+            offset=offset,
+            with_payload=["contenido_markdown", "unidad"],
+        )
+        if not points:
+            break
+
+        batch_updates: List[tuple[str, Dict[str, Any]]] = []
+        for pt in points:
+            pid = str(pt["id"])
+            payload = pt.get("payload") or {}
+            text = str(payload.get("contenido_markdown") or "").strip()
+            if not text:
+                skipped_empty += 1
+                continue
+            batch_updates.append((pid, {"sparse_terms": compute_sparse_terms(text)}))
+
+        updated += active_repo.batch_set_payload(batch_updates)
+        if next_offset is None:
+            break
+        offset = next_offset
+
+    final_count = active_repo.count_points(exact=True)
+    return {
+        "mode": "refresh-sparse-only",
+        "collection": collection,
+        "updated_points": updated,
+        "skipped_empty": skipped_empty,
+        "final_point_count": final_count,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Migración idempotente hacia Qdrant alquimia_ciencia_v2 (BAAI/bge-m3 1024d)."
@@ -364,6 +419,11 @@ def main() -> int:
         "--apply",
         action="store_true",
         help="Crea la colección v2 (si no existe) y realiza el reindexado real.",
+    )
+    parser.add_argument(
+        "--refresh-sparse-only",
+        action="store_true",
+        help="Actualiza únicamente sparse_terms en Qdrant mediante scroll + set_payload (sin re-embeber).",
     )
     parser.add_argument(
         "--source",
@@ -398,6 +458,11 @@ def main() -> int:
         help="Incluye borradores en la migración (por defecto solo estado='publicado').",
     )
     args = parser.parse_args()
+
+    if args.refresh_sparse_only:
+        summary = refresh_sparse_only(collection=args.collection)
+        print(json.dumps(summary, indent=2, ensure_ascii=False))
+        return 0
 
     do_apply = bool(args.apply and not args.dry_run)
     if args.source == "s3-jsonl":
