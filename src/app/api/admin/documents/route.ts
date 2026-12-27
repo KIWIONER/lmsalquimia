@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "doc_id y pdf_url son requeridos" }, { status: 400 });
       }
 
-      const cerebroPyUrl = process.env.CEREBRO_PY_URL || "http://127.0.0.1:8055";
+      const cerebroPyUrl = process.env.CEREBRO_PY_URL || "http://127.0.0.1:8155";
       interface StructuredBlock {
         id: number;
         title: string;
@@ -277,6 +277,8 @@ export async function POST(request: NextRequest) {
       let indexedCount = 0;
       let qdrantWarning: string | null = null;
       const cerebroPyUrl = process.env.CEREBRO_PY_URL || "http://127.0.0.1:8155";
+      const parsedTimeout = Number(process.env.CEREBRO_INDEX_TIMEOUT_MS || "30000");
+      const indexTimeoutMs = Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 30000;
       try {
         const vecRes = await fetch(`${cerebroPyUrl}/api/vector/index-document`, {
           method: "POST",
@@ -289,16 +291,53 @@ export async function POST(request: NextRequest) {
             s3_key: doc.s3_key || undefined,
             cards: cards || [],
           }),
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.timeout(indexTimeoutMs),
         });
         if (vecRes.ok) {
-          const vecData = await vecRes.json();
+          const vecData = await vecRes.json().catch(() => ({}));
           qdrantIndexed = Boolean(vecData.success);
           indexedCount = Number(vecData.indexed || 0);
-          if (!qdrantIndexed && vecData.error) qdrantWarning = String(vecData.error);
+          if (!qdrantIndexed) {
+            qdrantWarning = String(
+              vecData.error || "cerebro-py no confirmó la indexación en Qdrant."
+            );
+          }
+        } else {
+          const errBody = await vecRes.json().catch(() => null);
+          const detail =
+            errBody && typeof errBody === "object"
+              ? (errBody as { detail?: { error?: string; correlation_id?: string } | string; error?: string })
+              : null;
+          const upstreamError =
+            (typeof detail?.detail === "object" && detail.detail?.error) ||
+            (typeof detail?.detail === "string" && detail.detail) ||
+            detail?.error ||
+            "Error al indexar en Qdrant.";
+          const corrId =
+            typeof detail?.detail === "object" && detail.detail?.correlation_id
+              ? ` [correlation_id=${detail.detail.correlation_id}]`
+              : "";
+          qdrantWarning = `HTTP ${vecRes.status} al indexar en Qdrant: ${upstreamError}${corrId}`;
+          const logger = createRequestLogger("/api/admin/documents [POST:publish_document]");
+          logger.error("Qdrant index-document failed", {
+            status: vecRes.status,
+            documento_id: doc.id,
+          });
         }
       } catch (vecErr: unknown) {
-        qdrantWarning = vecErr instanceof Error ? vecErr.message : "Qdrant no disponible";
+        const isTimeout =
+          vecErr instanceof Error &&
+          (vecErr.name === "TimeoutError" || vecErr.name === "AbortError");
+        qdrantWarning = isTimeout
+          ? `Timeout (${indexTimeoutMs} ms) al indexar en Qdrant.`
+          : vecErr instanceof Error
+            ? `Error al conectar con cerebro-py para indexar en Qdrant: ${vecErr.message}`
+            : "Qdrant no disponible";
+        const logger = createRequestLogger("/api/admin/documents [POST:publish_document]");
+        logger.error("Qdrant index-document request error", {
+          error: getErrorMessage(vecErr),
+          documento_id: doc.id,
+        });
       }
 
       const { error: pubErr } = await supabaseAdmin

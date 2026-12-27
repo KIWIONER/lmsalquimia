@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from main import app
 from services.chat_service import _escape_postgrest_like
 from services.url_security import validate_safe_pdf_url
+from services.vector_repository import InMemoryVectorRepository
 
 client = TestClient(app)
 
@@ -23,6 +24,18 @@ def test_m2m_auth_rejects_missing_or_invalid_key(monkeypatch):
 
 def test_m2m_auth_accepts_valid_x_api_key_and_bearer(monkeypatch):
     monkeypatch.setenv("ALQUIMIA_BACKEND_API_KEY", "super-secret-backend-key-32-chars")
+    monkeypatch.setattr(
+        "services.chat_service.get_default_vector_repo",
+        lambda: InMemoryVectorRepository(),
+    )
+
+    async def _empty_supabase_context(_query: str) -> str:
+        return ""
+
+    monkeypatch.setattr(
+        "services.chat_service._fetch_supabase_context",
+        _empty_supabase_context,
+    )
     res = client.post(
         "/api/chat",
         json={"query": "nutricion"},

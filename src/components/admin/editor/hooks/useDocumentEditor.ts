@@ -434,7 +434,9 @@ export function useDocumentEditor() {
       alert(
         res.qdrantIndexed
           ? `¡Unidad publicada para alumnos e indexada en Qdrant (${res.indexedCount} tarjetas)!`
-          : '¡Unidad publicada para alumnos! (Qdrant local no disponible en este momento).'
+          : `¡Unidad publicada para alumnos! Aviso de indexación en Qdrant: ${
+              res.qdrantWarning || 'no se pudo confirmar la indexación en Qdrant.'
+            }`
       );
     } catch (err: unknown) {
       alert('Error al publicar la unidad: ' + getErrorMessage(err));

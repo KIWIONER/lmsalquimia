@@ -162,8 +162,17 @@ class HttpEmbeddingClient:
                 f"Timeout llamando al servicio de embeddings ({self.timeout_s}s)."
             ) from exc
         except httpx.HTTPError as exc:
+            hint = ""
+            if (
+                self.provider == "openai_compat"
+                and isinstance(exc, httpx.HTTPStatusError)
+                and exc.response.status_code == 404
+                and "/v1" not in self.base_url
+                and not self.base_url.endswith("/embeddings")
+            ):
+                hint = " Verifica si EMBEDDINGS_BASE_URL debe incluir '/v1' para este proveedor openai_compat (o usa EMBEDDING_PROVIDER=ollama)."
             raise EmbeddingUnavailableError(
-                f"Error de red/HTTP llamando al servicio de embeddings: {exc}"
+                f"Error de red/HTTP llamando al servicio de embeddings: {exc}{hint}"
             ) from exc
         except ValueError as exc:
             raise EmbeddingDimensionError(
