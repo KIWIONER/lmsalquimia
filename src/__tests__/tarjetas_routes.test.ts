@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 
 const mockGetUser = vi.fn();
 const mockFrom = vi.fn();
+const mockRpc = vi.fn();
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
@@ -16,6 +17,7 @@ vi.mock("@supabase/supabase-js", () => ({
   createClient: vi.fn(() => ({
     schema: () => ({
       from: mockFrom,
+      rpc: mockRpc,
     }),
   })),
 }));
@@ -278,6 +280,20 @@ describe("/api/admin/tarjetas RBAC, whitelist y propagación Qdrant", () => {
     );
     expect(r3.status).toBe(200);
 
+    mockRpc.mockResolvedValue({
+      data: [
+        {
+          id: "saved-0",
+          documento_id: "doc-pub",
+          titulo: "Nueva",
+          contenido: "Texto",
+          orden: 0,
+          needs_review: false,
+        },
+      ],
+      error: null,
+    });
+
     const r4 = await adminTarjetasPost(
       new NextRequest("http://localhost:3100/api/admin/tarjetas", {
         method: "POST",
@@ -290,6 +306,10 @@ describe("/api/admin/tarjetas RBAC, whitelist y propagación Qdrant", () => {
       })
     );
     expect(r4.status).toBe(200);
+    expect(mockRpc).toHaveBeenCalledWith("replace_document_cards", {
+      p_documento_id: "doc-pub",
+      p_cards: [{ titulo: "Nueva", contenido: "Texto", orden: 0 }],
+    });
 
     expect(fetchCalls.map((c) => c.url)).toEqual([
       "http://127.0.0.1:8155/api/vector/delete-cards",
@@ -298,6 +318,375 @@ describe("/api/admin/tarjetas RBAC, whitelist y propagación Qdrant", () => {
       "http://127.0.0.1:8155/api/vector/delete-document",
       "http://127.0.0.1:8155/api/vector/index-document",
     ]);
+  });
+
+  it("save_cards devuelve 400 ante cards no array, orden inválido o needs_review no booleano sin llamar a RPC ni Qdrant", async () => {
+    mockGetUser.mockResolvedValue({
+      data: {
+        user: {
+          id: "admin-1",
+          email: "admin@alquimia.es",
+          app_metadata: { role: "admin", approved: true },
+        },
+      },
+      error: null,
+    });
+
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const invalidPayloads = [
+      { action: "save_cards", documento_id: "doc-1", cards: "not-an-array" },
+      { action: "save_cards", documento_id: "doc-1", cards: null },
+      { action: "save_cards", documento_id: "", cards: [] },
+      { action: "save_cards", documento_id: "doc-1", cards: [{ titulo: "A", orden: -1 }] },
+      { action: "save_cards", documento_id: "doc-1", cards: [{ titulo: "A", orden: 1.5 }] },
+      { action: "save_cards", documento_id: "doc-1", cards: [{ titulo: "A", orden: "0" }] },
+      { action: "save_cards", documento_id: "doc-1", cards: [{ titulo: "A", needs_review: "true" }] },
+      { action: "save_cards", documento_id: "doc-1", cards: [{ titulo: "A", needs_review: 1 }] },
+    ];
+
+    for (const payload of invalidPayloads) {
+      const req = new NextRequest("http://localhost:3100/api/admin/tarjetas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const res = await adminTarjetasPost(req);
+      expect(res.status).toBe(400);
+    }
+
+    expect(mockRpc).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("save_cards es fail-closed si la RPC falla: error sanitizado y no llama a Qdrant delete ni index", async () => {
+    mockGetUser.mockResolvedValue({
+      data: {
+        user: {
+          id: "admin-1",
+          email: "admin@alquimia.es",
+          app_metadata: { role: "admin", approved: true },
+        },
+      },
+      error: null,
+    });
+
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "documentos") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { id: "doc-pub", nombre: "Tema 1", carpeta: "nutricion", estado: "publicado", s3_key: null },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      return {};
+    });
+
+    mockRpc.mockResolvedValue({
+      data: null,
+      error: new Error("function nutricionista.replace_document_cards does not exist leak"),
+    });
+
+    const req = new NextRequest("http://localhost:3100/api/admin/tarjetas", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "save_cards",
+        documento_id: "doc-pub",
+        cards: [{ titulo: "T1", contenido: "C1", orden: 0 }],
+      }),
+    });
+
+    const res = await adminTarjetasPost(req);
+    const body = await res.json();
+    expect(res.status).toBe(500);
+    expect(body.correlation_id).toBeTruthy();
+    expect(JSON.stringify(body)).not.toContain("does not exist leak");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("save_cards en doc publicado llama a delete y luego reindexa con las filas devueltas por la RPC", async () => {
+    mockGetUser.mockResolvedValue({
+      data: {
+        user: {
+          id: "admin-1",
+          email: "admin@alquimia.es",
+          app_metadata: { role: "admin", approved: true },
+        },
+      },
+      error: null,
+    });
+
+    const fetchCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        fetchCalls.push({ url, body: JSON.parse(String(init?.body || "{}")) });
+        return new Response(JSON.stringify({ success: true, indexed: 2 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      })
+    );
+
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "documentos") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: {
+                  id: "doc-pub",
+                  nombre: "Tema 1",
+                  carpeta: "nutricion",
+                  estado: "publicado",
+                  s3_key: "docs/tema1.pdf",
+                },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      return {};
+    });
+
+    const rpcRows = [
+      { id: "rpc-1", documento_id: "doc-pub", titulo: "Uno", contenido: "C1", orden: 0, needs_review: false },
+      { id: "rpc-2", documento_id: "doc-pub", titulo: "Dos", contenido: "C2", orden: 1, needs_review: true },
+    ];
+    mockRpc.mockResolvedValue({ data: rpcRows, error: null });
+
+    const req = new NextRequest("http://localhost:3100/api/admin/tarjetas", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "save_cards",
+        documento_id: "doc-pub",
+        cards: [
+          { id: "ignored-id", titulo: "Uno", contenido: "C1", orden: 0, needs_review: false },
+          { titulo: "Dos", contenido: "C2", orden: 1, needs_review: true },
+        ],
+      }),
+    });
+
+    const res = await adminTarjetasPost(req);
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.success).toBe(true);
+    expect(body.cards).toEqual(rpcRows);
+    expect(body.qdrantSynced).toBe(true);
+    expect(body.qdrantWarning).toBeNull();
+    expect(mockRpc).toHaveBeenCalledWith("replace_document_cards", {
+      p_documento_id: "doc-pub",
+      p_cards: [
+        { titulo: "Uno", contenido: "C1", orden: 0, needs_review: false },
+        { titulo: "Dos", contenido: "C2", orden: 1, needs_review: true },
+      ],
+    });
+    expect(fetchCalls.map((c) => c.url)).toEqual([
+      "http://127.0.0.1:8155/api/vector/delete-document",
+      "http://127.0.0.1:8155/api/vector/index-document",
+    ]);
+    expect(fetchCalls[1].body.cards).toEqual(rpcRows);
+  });
+
+  it("save_cards en doc borrador llama a delete y NO reindexa", async () => {
+    mockGetUser.mockResolvedValue({
+      data: {
+        user: {
+          id: "admin-1",
+          email: "admin@alquimia.es",
+          app_metadata: { role: "admin", approved: true },
+        },
+      },
+      error: null,
+    });
+
+    const fetchCalls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        fetchCalls.push(url);
+        return new Response(JSON.stringify({ success: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      })
+    );
+
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "documentos") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { id: "doc-draft", nombre: "Borrador", carpeta: "general", estado: "borrador", s3_key: null },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      return {};
+    });
+
+    mockRpc.mockResolvedValue({
+      data: [{ id: "rpc-1", documento_id: "doc-draft", titulo: "T1", contenido: "C1", orden: 0, needs_review: false }],
+      error: null,
+    });
+
+    const req = new NextRequest("http://localhost:3100/api/admin/tarjetas", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "save_cards",
+        documento_id: "doc-draft",
+        cards: [{ titulo: "T1", contenido: "C1", orden: 0 }],
+      }),
+    });
+
+    const res = await adminTarjetasPost(req);
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.qdrantSynced).toBe(true);
+    expect(fetchCalls).toEqual(["http://127.0.0.1:8155/api/vector/delete-document"]);
+  });
+
+  it("save_cards con cards: [] llama a delete y NO reindexa", async () => {
+    mockGetUser.mockResolvedValue({
+      data: {
+        user: {
+          id: "admin-1",
+          email: "admin@alquimia.es",
+          app_metadata: { role: "admin", approved: true },
+        },
+      },
+      error: null,
+    });
+
+    const fetchCalls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        fetchCalls.push(url);
+        return new Response(JSON.stringify({ success: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      })
+    );
+
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "documentos") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { id: "doc-pub", nombre: "Tema 1", carpeta: "nutricion", estado: "publicado", s3_key: null },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      return {};
+    });
+
+    mockRpc.mockResolvedValue({ data: [], error: null });
+
+    const req = new NextRequest("http://localhost:3100/api/admin/tarjetas", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "save_cards",
+        documento_id: "doc-pub",
+        cards: [],
+      }),
+    });
+
+    const res = await adminTarjetasPost(req);
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.cards).toEqual([]);
+    expect(body.qdrantSynced).toBe(true);
+    expect(fetchCalls).toEqual(["http://127.0.0.1:8155/api/vector/delete-document"]);
+  });
+
+  it("save_cards propaga qdrantWarning explícito si falla Qdrant tras confirmar la RPC", async () => {
+    mockGetUser.mockResolvedValue({
+      data: {
+        user: {
+          id: "admin-1",
+          email: "admin@alquimia.es",
+          app_metadata: { role: "admin", approved: true },
+        },
+      },
+      error: null,
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("delete-document")) {
+          return new Response(JSON.stringify({ detail: { error: "Qdrant down" } }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({ success: true, indexed: 1 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      })
+    );
+
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "documentos") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { id: "doc-pub", nombre: "Tema 1", carpeta: "nutricion", estado: "publicado", s3_key: null },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      return {};
+    });
+
+    mockRpc.mockResolvedValue({
+      data: [{ id: "rpc-1", documento_id: "doc-pub", titulo: "T1", contenido: "C1", orden: 0, needs_review: false }],
+      error: null,
+    });
+
+    const req = new NextRequest("http://localhost:3100/api/admin/tarjetas", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "save_cards",
+        documento_id: "doc-pub",
+        cards: [{ titulo: "T1", contenido: "C1", orden: 0 }],
+      }),
+    });
+
+    const res = await adminTarjetasPost(req);
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.success).toBe(true);
+    expect(body.qdrantSynced).toBe(false);
+    expect(body.qdrantWarning).toContain("Qdrant down");
   });
 });
 

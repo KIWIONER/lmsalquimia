@@ -298,11 +298,107 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true });
     }
 
-    if (action === 'save_cards' && documento_id && Array.isArray(cards)) {
-      const docId = String(documento_id);
-      // Nota transaccional: delete + insert no es atómico vía PostgREST sin una RPC/transacción SQL.
-      // Si el insert falla tras borrar, el documento quedaría vacío y los vectores previos eliminados.
-      await supabaseAdmin.schema('nutricionista').from('tarjetas').delete().eq('documento_id', docId);
+    if (action === 'save_cards') {
+      if (typeof documento_id !== 'string' || documento_id.trim().length === 0) {
+        return NextResponse.json(
+          { error: 'El campo documento_id es obligatorio.' },
+          { status: 400 }
+        );
+      }
+      if (!Array.isArray(cards)) {
+        return NextResponse.json(
+          { error: 'El campo cards debe ser un array.' },
+          { status: 400 }
+        );
+      }
+
+      const sanitizedCards: Array<{
+        titulo: string;
+        contenido: string;
+        orden: number;
+        needs_review?: boolean;
+      }> = [];
+
+      for (let i = 0; i < cards.length; i++) {
+        const raw = cards[i];
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+          return NextResponse.json(
+            { error: `La tarjeta en posición ${i} no es un objeto válido.` },
+            { status: 400 }
+          );
+        }
+        const c = raw as Record<string, unknown>;
+        if (c.titulo !== undefined && typeof c.titulo !== 'string') {
+          return NextResponse.json(
+            { error: `El campo titulo en la tarjeta ${i} debe ser texto.` },
+            { status: 400 }
+          );
+        }
+        if (c.contenido !== undefined && typeof c.contenido !== 'string') {
+          return NextResponse.json(
+            { error: `El campo contenido en la tarjeta ${i} debe ser texto.` },
+            { status: 400 }
+          );
+        }
+        if (
+          c.orden !== undefined &&
+          (typeof c.orden !== 'number' ||
+            !Number.isFinite(c.orden) ||
+            !Number.isInteger(c.orden) ||
+            c.orden < 0)
+        ) {
+          return NextResponse.json(
+            { error: `El campo orden en la tarjeta ${i} debe ser un entero no negativo.` },
+            { status: 400 }
+          );
+        }
+        if (c.needs_review !== undefined && typeof c.needs_review !== 'boolean') {
+          return NextResponse.json(
+            { error: `El campo needs_review en la tarjeta ${i} debe ser booleano.` },
+            { status: 400 }
+          );
+        }
+
+        const sanitized: {
+          titulo: string;
+          contenido: string;
+          orden: number;
+          needs_review?: boolean;
+        } = {
+          titulo: typeof c.titulo === 'string' && c.titulo.length > 0 ? c.titulo : `Tema #${i + 1}`,
+          contenido: typeof c.contenido === 'string' ? c.contenido : '',
+          orden: typeof c.orden === 'number' ? c.orden : i,
+        };
+        if (c.needs_review !== undefined) {
+          sanitized.needs_review = c.needs_review;
+        }
+        sanitizedCards.push(sanitized);
+      }
+
+      const docId = documento_id.trim();
+      const { data: doc, error: docError } = await supabaseAdmin
+        .schema('nutricionista')
+        .from('documentos')
+        .select('id, nombre, carpeta, estado, s3_key')
+        .eq('id', docId)
+        .maybeSingle();
+      if (docError) throw docError;
+      if (!doc) {
+        return NextResponse.json({ error: 'Documento no encontrado.' }, { status: 404 });
+      }
+      const docMeta = doc as DocumentMeta;
+
+      const { data: rpcData, error: rpcError } = await supabaseAdmin
+        .schema('nutricionista')
+        .rpc('replace_document_cards', {
+          p_documento_id: docId,
+          p_cards: sanitizedCards,
+        });
+      // Fail-closed: si la RPC falla (o aún no existe en BD), no hacer fallback ni tocar Qdrant.
+      if (rpcError) throw rpcError;
+
+      const insertedCards = (Array.isArray(rpcData) ? rpcData : []) as Record<string, unknown>[];
+
       const delRes = await callCerebroVector(
         '/api/vector/delete-document',
         { documento_id: docId },
@@ -313,38 +409,31 @@ export async function POST(request: NextRequest) {
       let qdrantWarning: string | null = delRes.warning;
       let qdrantSynced = delRes.ok;
 
-      if (cards.length > 0) {
-        const rows = (cards as CardInput[]).map((c, i) => ({
-          documento_id: docId,
-          titulo: c.titulo || `Tema #${i + 1}`,
-          contenido: c.contenido || '',
-          orden: c.orden !== undefined ? c.orden : i,
-          updated_at: new Date().toISOString(),
-        }));
-        const { data, error } = await supabaseAdmin.schema('nutricionista').from('tarjetas').insert(rows).select();
-        if (error) throw error;
-
-        const syncRes = await syncPublishedCardsToQdrant(
-          supabaseAdmin,
-          docId,
-          (data || []) as Record<string, unknown>[],
-          '/api/admin/tarjetas [POST:save_cards]'
+      if (insertedCards.length > 0 && docMeta.estado === 'publicado') {
+        const indexRes = await callCerebroVector(
+          '/api/vector/index-document',
+          {
+            documento_id: docMeta.id,
+            asignatura: docMeta.carpeta || 'general',
+            documento_origen: docMeta.nombre || docMeta.id,
+            estado: 'publicado',
+            s3_key: docMeta.s3_key || undefined,
+            cards: insertedCards,
+          },
+          '/api/admin/tarjetas [POST:save_cards]',
+          'reindexar tarjetas'
         );
-        if (syncRes.warning) {
-          qdrantWarning = qdrantWarning ? `${qdrantWarning}; ${syncRes.warning}` : syncRes.warning;
-          qdrantSynced = false;
+        if (indexRes.warning) {
+          qdrantWarning = qdrantWarning
+            ? `${qdrantWarning}; ${indexRes.warning}`
+            : indexRes.warning;
         }
-
-        return NextResponse.json({
-          success: true,
-          cards: data,
-          qdrantSynced,
-          qdrantWarning,
-        });
+        qdrantSynced = qdrantSynced && indexRes.ok;
       }
+
       return NextResponse.json({
         success: true,
-        cards: [],
+        cards: insertedCards,
         qdrantSynced,
         qdrantWarning,
       });
