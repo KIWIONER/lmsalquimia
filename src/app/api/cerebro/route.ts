@@ -147,9 +147,15 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const logger = createRequestLogger("/api/cerebro", request.headers.get("x-correlation-id") || undefined);
+    const cerebroHeaders = {
+      ...getCerebroHeaders(),
+      "X-Correlation-Id": logger.correlationId,
+    };
+
     const pyChatRes = await fetch(`${cerebroPyUrl}/api/chat`, {
       method: "POST",
-      headers: getCerebroHeaders(),
+      headers: cerebroHeaders,
       body: JSON.stringify({
         query: queryText,
         sessionId: body.sessionId || "default",
@@ -161,8 +167,12 @@ export async function POST(request: NextRequest) {
     });
 
     if (!pyChatRes.ok) {
+      logger.error("cerebro-py /api/chat failed", { status: pyChatRes.status });
       return NextResponse.json(
-        { error: "El servicio cerebro-py no pudo completar la consulta." },
+        {
+          error: "El servicio cerebro-py no pudo completar la consulta.",
+          correlation_id: logger.correlationId,
+        },
         { status: pyChatRes.status }
       );
     }

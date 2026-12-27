@@ -1,6 +1,7 @@
 import hmac
 import logging
 import os
+import uuid
 
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -11,9 +12,11 @@ from ais_guard import AISGuardMiddleware, load_config
 from config import ALLOWED_ORIGINS, ALQUIMIA_BACKEND_API_KEY, HOST, PORT
 from schemas.quiz import QuizGenerationRequest, QuizGenerationResponse
 from services.chat_service import stream_rag_tutor
+from services.embedding_client import EmbeddingDimensionError, EmbeddingUnavailableError
 from services.pdf_service import process_pdf_from_url
 from services.quiz_service import generate_adaptive_quiz
 from services.url_security import fetch_safe_pdf_bytes
+from services.vector_repository import QdrantSchemaMismatchError
 
 logger = logging.getLogger("cerebro-py")
 
@@ -126,15 +129,29 @@ async def structure_pdf_4layers_endpoint(payload: dict):
 
 
 @app.post("/api/vector/index-document", dependencies=[Depends(verify_backend_api_key)])
-async def index_document_vectors(payload: dict):
-    """Indexa las tarjetas publicadas de un documento en Qdrant (best-effort)."""
-    import hashlib
-
+async def index_document_vectors(
+    payload: dict,
+    x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
+):
+    """Indexa las tarjetas de un documento en Qdrant v2 (fail-closed en embeddings y esquema)."""
+    from services.hash_manager import compute_content_hash, compute_embed_hash
+    from services.s3_catalog import compute_deterministic_point_id, validate_s3_key
     from services.vector_repository import HybridVectorRecord, QdrantVectorRepository
 
-    documento_id = str(payload.get("documento_id") or "")
-    asignatura = str(payload.get("asignatura") or "general")
-    documento_origen = str(payload.get("documento_origen") or documento_id)
+    correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
+    documento_id = str(payload.get("documento_id") or "").strip()
+    asignatura = str(payload.get("asignatura") or "general").strip()
+    rama_cientifica = str(payload.get("rama_cientifica") or "general").strip()
+    documento_origen = str(payload.get("documento_origen") or documento_id).strip()
+    raw_estado = str(payload.get("estado") or "borrador").strip().lower()
+    estado = raw_estado if raw_estado in ("borrador", "publicado") else "borrador"
+    raw_s3_key = payload.get("s3_key")
+    s3_key: str | None = None
+    if raw_s3_key:
+        try:
+            s3_key = validate_s3_key(str(raw_s3_key))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
     cards = payload.get("cards") or []
 
     if not documento_id or not isinstance(cards, list):
@@ -150,32 +167,76 @@ async def index_document_vectors(payload: dict):
             markdown = f"## {title}\n{body}".strip()
             if not markdown:
                 continue
-            card_id = str(c.get("id") or f"{documento_id}-{idx}")
-            content_hash = hashlib.sha256(markdown.encode("utf-8")).hexdigest()
+            card_id = str(c.get("id") or "").strip()
+            point_id = compute_deterministic_point_id(
+                "tarjeta" if card_id else "documento",
+                card_id or documento_id,
+                idx,
+            )
+            content_hash = str(c.get("content_hash") or compute_content_hash(markdown))
+            embed_hash = compute_embed_hash(content_hash)
             record = HybridVectorRecord(
-                id=card_id,
+                id=point_id,
                 parent_id=documento_id,
-                rama_cientifica="nutricion",
+                rama_cientifica=rama_cientifica,
                 asignatura=asignatura,
                 documento_origen=documento_origen,
+                documento_id=documento_id,
+                tarjeta_id=card_id or None,
+                estado=estado,
+                s3_key=s3_key,
                 unidad=title,
                 pagina_inicio=int(c.get("pagina") or 1),
                 pagina_fin=int(c.get("pagina") or 1),
                 contenido_markdown=markdown,
                 content_hash=content_hash,
-                embed_hash=content_hash,
+                embed_hash=embed_hash,
                 metadata={"orden": int(c.get("orden") or idx), "titulo": title},
             )
             if repo.upsert_chunk(record):
                 indexed += 1
-        return {"success": True, "indexed": indexed, "total": len(cards)}
+        return {
+            "success": True,
+            "indexed": indexed,
+            "total": len(cards),
+            "collection": repo.collection,
+        }
+    except EmbeddingDimensionError:
+        logger.exception("Dimensión de embedding inválida [correlation_id=%s]", correlation_id)
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "error": "El servicio de embeddings devolvió una respuesta incompatible.",
+                "correlation_id": correlation_id,
+            },
+        )
+    except (EmbeddingUnavailableError, QdrantSchemaMismatchError):
+        logger.exception("Servicio vectorial no disponible [correlation_id=%s]", correlation_id)
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "El índice vectorial no está disponible en este momento.",
+                "correlation_id": correlation_id,
+            },
+        )
     except Exception:
-        logger.exception("Error indexando documento en Qdrant")
-        return {"success": False, "indexed": 0, "error": "Error interno indexando documento"}
+        logger.exception("Error indexando documento en Qdrant [correlation_id=%s]", correlation_id)
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "error": "Error interno indexando documento.",
+                "correlation_id": correlation_id,
+            },
+        )
+
 
 @app.post("/api/chat/stream", dependencies=[Depends(verify_backend_api_key)])
-async def chat_stream_endpoint(payload: dict):
+async def chat_stream_endpoint(
+    payload: dict,
+    x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
+):
     """Transmite la respuesta del Profesor en tiempo real vía Server-Sent Events."""
+    correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
     query = payload.get("query") or payload.get("chatInput") or ""
     session_id = payload.get("sessionId") or "default"
     user_id = payload.get("userId") or "anonymous"
@@ -183,14 +244,27 @@ async def chat_stream_endpoint(payload: dict):
     if not query:
         raise HTTPException(status_code=400, detail="Query no proporcionada")
 
+    # Seguridad: nunca aceptar includeDrafts/estado desde el cliente en el chat público
     return StreamingResponse(
-        stream_rag_tutor(query, session_id=session_id, user_id=user_id, rama_cientifica=rama),
-        media_type="text/event-stream"
+        stream_rag_tutor(
+            query,
+            session_id=session_id,
+            user_id=user_id,
+            rama_cientifica=rama,
+            include_drafts=False,
+        ),
+        media_type="text/event-stream",
+        headers={"X-Correlation-Id": correlation_id},
     )
 
+
 @app.post("/api/chat", dependencies=[Depends(verify_backend_api_key)])
-async def chat_sync_endpoint(payload: dict):
+async def chat_sync_endpoint(
+    payload: dict,
+    x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
+):
     """Endpoint síncrono compatible con /api/cerebro si no se utiliza SSE."""
+    correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
     query = payload.get("query") or payload.get("chatInput") or ""
     session_id = payload.get("sessionId") or "default"
     user_id = payload.get("userId") or "anonymous"
@@ -199,16 +273,41 @@ async def chat_sync_endpoint(payload: dict):
         raise HTTPException(status_code=400, detail="Query no proporcionada")
 
     import json
+
     collected = []
-    async for chunk in stream_rag_tutor(
-        query, session_id=session_id, user_id=user_id, rama_cientifica=rama
-    ):
-        if chunk.startswith("data: ") and not chunk.startswith("data: [DONE]"):
-            try:
-                data = json.loads(chunk[6:].strip())
-                collected.append(data.get("token", ""))
-            except Exception:
-                pass
+    try:
+        # Seguridad: nunca aceptar includeDrafts/estado desde el cliente en el chat público
+        async for chunk in stream_rag_tutor(
+            query,
+            session_id=session_id,
+            user_id=user_id,
+            rama_cientifica=rama,
+            include_drafts=False,
+        ):
+            if chunk.startswith("data: ") and not chunk.startswith("data: [DONE]"):
+                try:
+                    data = json.loads(chunk[6:].strip())
+                    collected.append(data.get("token", ""))
+                except Exception:
+                    pass
+    except EmbeddingDimensionError:
+        logger.exception("Dimensión de embedding inválida en /api/chat [correlation_id=%s]", correlation_id)
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "error": "El servicio de búsqueda semántica devolvió una respuesta inválida.",
+                "correlation_id": correlation_id,
+            },
+        )
+    except (EmbeddingUnavailableError, QdrantSchemaMismatchError):
+        logger.exception("Servicio vectorial no disponible en /api/chat [correlation_id=%s]", correlation_id)
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "El servicio de búsqueda semántica no está disponible en este momento.",
+                "correlation_id": correlation_id,
+            },
+        )
     return {"response": "".join(collected).strip()}
 
 if __name__ == "__main__":
