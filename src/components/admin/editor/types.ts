@@ -37,7 +37,7 @@ export interface PromptModalState {
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 export type NavLevel = 'asignaturas' | 'unidades' | 'temas';
 export type ResizingMode = 'nav' | 'pdf' | null;
-export type AdminRole = 'admin' | 'demo_teacher';
+export type AdminRole = 'admin' | 'teacher';
 
 export interface ActiveJob {
   jobId: string;

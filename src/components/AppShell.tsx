@@ -2,50 +2,109 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import SidebarHierarchy from '@/components/SidebarHierarchy';
 import ChatDrawer from '@/components/ChatDrawer';
 import SidebarCollapseButton from '@/components/SidebarCollapseButton';
 import BottomNavigation from '@/components/BottomNavigation';
+import { createClient } from '@/lib/supabase/client';
+import { useUIStore } from '@/store/uiStore';
 import { Lock } from 'lucide-react';
 
 interface NavLinkItem {
   name: string;
   href: string;
-  locked?: boolean;
+  lockedForDemo?: boolean;
 }
 
-const STUDENT_NAV_LINKS: NavLinkItem[] = [
+interface ActiveUser {
+  email: string;
+  role: 'admin' | 'teacher' | 'demo_student' | 'student';
+}
+
+const BASE_NAV_LINKS: NavLinkItem[] = [
   { name: 'Dashboard', href: '/dashboard' },
-  { name: 'Planificación', href: '/planificacion', locked: true },
+  { name: 'Planificación', href: '/planificacion', lockedForDemo: true },
   { name: 'Calendario', href: '/calendario' },
   { name: 'Biblioteca', href: '/biblioteca' },
-  { name: 'Evaluación', href: '/evaluacion', locked: true },
-  { name: 'Historial', href: '/historial', locked: true },
+  { name: 'Evaluación', href: '/evaluacion', lockedForDemo: true },
+  { name: 'Historial', href: '/historial', lockedForDemo: true },
 ];
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/';
-  const [hasAdminSession, setHasAdminSession] = useState(false);
+  const router = useRouter();
+  const [activeUser, setActiveUser] = useState<ActiveUser | null>(null);
+  const setIsFullAdmin = useUIStore((state) => state.setIsFullAdmin);
 
   const isPublicPage =
-    pathname === '/' || pathname === '/login' || pathname.startsWith('/auth');
+    pathname === '/' ||
+    pathname === '/login' ||
+    pathname.startsWith('/login/') ||
+    pathname.startsWith('/auth');
 
   useEffect(() => {
-    if (isPublicPage) return;
-    fetch('/api/admin/auth/me', { headers: { 'Cache-Control': 'no-cache' } })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => setHasAdminSession(Boolean(data?.authenticated)))
-      .catch(() => setHasAdminSession(false));
-  }, [pathname, isPublicPage]);
+    if (isPublicPage) {
+      setActiveUser(null);
+      setIsFullAdmin(false);
+      return;
+    }
+
+    let cancelled = false;
+    const supabase = createClient();
+
+    supabase.auth
+      .getUser()
+      .then(({ data }) => {
+        if (cancelled) return;
+        const user = data?.user;
+        if (user) {
+          const rawRole = user.app_metadata?.role;
+          const role: ActiveUser['role'] =
+            rawRole === 'admin' ||
+            rawRole === 'teacher' ||
+            rawRole === 'demo_student'
+              ? rawRole
+              : 'student';
+          setActiveUser({ email: user.email || '', role });
+          setIsFullAdmin(role === 'admin');
+        } else {
+          setActiveUser(null);
+          setIsFullAdmin(false);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setActiveUser(null);
+        setIsFullAdmin(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pathname, isPublicPage, setIsFullAdmin]);
 
   if (isPublicPage) {
     return <div className="min-h-screen bg-slate-50 flex flex-col">{children}</div>;
   }
 
-  const navLinks = hasAdminSession
-    ? [...STUDENT_NAV_LINKS, { name: 'Admin', href: '/admin' }]
-    : STUDENT_NAV_LINKS;
+  const isFullAdmin = activeUser?.role === 'admin';
+  const hasPanelAccess =
+    activeUser?.role === 'admin' || activeUser?.role === 'teacher';
+
+  const navLinks = hasPanelAccess
+    ? [...BASE_NAV_LINKS, { name: 'Admin', href: '/admin' }]
+    : BASE_NAV_LINKS;
+
+  const handleLogout = async () => {
+    const supabase = createClient();
+    await fetch('/api/admin/auth/logout', { method: 'POST' }).catch(() => {});
+    await supabase.auth.signOut().catch(() => {});
+    setActiveUser(null);
+    setIsFullAdmin(false);
+    router.push('/login');
+    router.refresh();
+  };
 
   return (
     <div className="h-screen overflow-hidden flex flex-col bg-slate-50">
@@ -61,12 +120,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </Link>
 
         <div className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-500">
-          {navLinks.map((link) =>
-            link.locked ? (
+          {navLinks.map((link) => {
+            const isLocked = Boolean(link.lockedForDemo && !isFullAdmin);
+            return isLocked ? (
               <span
                 key={link.href}
                 aria-disabled="true"
-                title="Bloqueado temporalmente"
+                title="Bloqueado en modo demo"
                 className="inline-flex items-center gap-1.5 text-slate-300 cursor-not-allowed select-none py-2"
               >
                 <Lock className="w-3.5 h-3.5" aria-hidden="true" />
@@ -80,22 +140,42 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               >
                 {link.name}
               </Link>
-            )
-          )}
+            );
+          })}
         </div>
 
         <div className="flex items-center gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3">
             <div className="hidden sm:flex flex-col items-end">
-              <span className="text-[10px] text-slate-400 font-bold uppercase">Alumno FP</span>
-              <span className="text-xs font-semibold text-slate-900">User Alquimia</span>
+              <span className="text-[10px] text-slate-400 font-bold uppercase">
+                {isFullAdmin
+                  ? 'Administrador'
+                  : activeUser?.role === 'teacher'
+                    ? 'Docente'
+                    : activeUser?.role === 'demo_student'
+                      ? 'Demo Alumno'
+                      : 'Alumno FP'}
+              </span>
+              <span className="text-xs font-semibold text-slate-900">
+                {activeUser?.email || 'User Alquimia'}
+              </span>
             </div>
-            <Link
-              href="/login"
-              className="px-2.5 sm:px-3 py-1.5 bg-slate-900 text-white text-xs font-bold rounded-lg hover:bg-slate-800 transition-all touch-target"
-            >
-              Acceso
-            </Link>
+            {activeUser ? (
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="px-2.5 sm:px-3 py-1.5 bg-slate-900 text-white text-xs font-bold rounded-lg hover:bg-red-600 transition-all touch-target"
+              >
+                Salir
+              </button>
+            ) : (
+              <Link
+                href="/login"
+                className="px-2.5 sm:px-3 py-1.5 bg-slate-900 text-white text-xs font-bold rounded-lg hover:bg-slate-800 transition-all touch-target"
+              >
+                Acceso
+              </Link>
+            )}
           </div>
           <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center text-slate-400 shrink-0">
             <svg

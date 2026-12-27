@@ -7,7 +7,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { z } from "zod";
-import { ADMIN_PANEL_ROLES, requireRole } from "@/lib/auth/sessionAuth";
+import { ADMIN_ONLY_ROLES, requireRole } from "@/lib/auth/sessionAuth";
 import { getS3BucketName, getS3Client } from "@/lib/aws/clients";
 import {
   DATASET_INLINE_MAX_BYTES,
@@ -316,17 +316,11 @@ function loadDatasetsFromLocal(asignatura: string, unit: string) {
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = await requireRole(request, ADMIN_PANEL_ROLES, {
+    const auth = await requireRole(request, ADMIN_ONLY_ROLES, {
       unauthorizedMessage: "No autorizado",
+      forbiddenMessage: "Solo el administrador puede acceder a los datasets internos.",
     });
     if (!auth.ok) return auth.response;
-    const { session } = auth;
-    if (session.role === "demo_teacher") {
-      return NextResponse.json(
-        { error: "El modo Demo Profesor no permite acceder a datasets internos." },
-        { status: 403 }
-      );
-    }
 
     const { searchParams } = new URL(request.url);
     const rawAsignatura = searchParams.get("asignatura") || "alimentacion-equilibrada";

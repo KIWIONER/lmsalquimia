@@ -7,8 +7,9 @@ import type { AdminCard, SaveStatus } from '../types';
 
 interface DocumentEditorToolbarProps {
   saveStatus: SaveStatus;
-  isDemoTeacher: boolean;
-  isProcessing: boolean;
+  isFullAdmin: boolean;
+  activeView: 'editor' | 'requests';
+  onChangeView: (view: 'editor' | 'requests') => void;
   toolsMenuOpen: boolean;
   setToolsMenuOpen: (open: boolean) => void;
   activeEditorRef: React.MutableRefObject<Editor | null>;
@@ -18,14 +19,15 @@ interface DocumentEditorToolbarProps {
   onAddCard: () => void;
   onAutoStructure: () => void;
   onManualSave: () => void;
-  onRunDemoSample: () => void;
+  onOpenDatasets: () => void;
   onLogout: () => void;
 }
 
 export function DocumentEditorToolbar({
   saveStatus,
-  isDemoTeacher,
-  isProcessing,
+  isFullAdmin,
+  activeView,
+  onChangeView,
   toolsMenuOpen,
   setToolsMenuOpen,
   activeEditorRef,
@@ -35,7 +37,7 @@ export function DocumentEditorToolbar({
   onAddCard,
   onAutoStructure,
   onManualSave,
-  onRunDemoSample,
+  onOpenDatasets,
   onLogout,
 }: DocumentEditorToolbarProps) {
   return (
@@ -59,16 +61,51 @@ export function DocumentEditorToolbar({
             </div>
           </a>
         </div>
-        <button
-          type="button"
-          disabled
-          aria-disabled="true"
-          title="Bloqueado temporalmente"
-          className="px-4 py-2 rounded-xl bg-slate-200 text-slate-400 font-black text-xs cursor-not-allowed select-none flex items-center gap-2 border border-slate-200"
-        >
-          <span>🔒</span>
-          <span>Datasets ML & Cerebro</span>
-        </button>
+        {isFullAdmin ? (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onChangeView('editor')}
+              className={`px-3.5 py-2 rounded-xl font-black text-xs transition-all border ${
+                activeView === 'editor'
+                  ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              Editor
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeView('requests')}
+              className={`px-3.5 py-2 rounded-xl font-black text-xs transition-all border ${
+                activeView === 'requests'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50'
+              }`}
+            >
+              Solicitudes de acceso
+            </button>
+            <button
+              type="button"
+              onClick={onOpenDatasets}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 text-white font-black text-xs hover:bg-medical-green-600 transition-all shadow-sm flex items-center gap-2"
+            >
+              <span>🤖</span>
+              <span>Datasets ML &amp; Cerebro</span>
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled
+            aria-disabled="true"
+            title="Exclusivo de administradores"
+            className="px-4 py-2 rounded-xl bg-slate-200 text-slate-400 font-black text-xs cursor-not-allowed select-none flex items-center gap-2 border border-slate-200"
+          >
+            <span>🔒</span>
+            <span>Datasets ML &amp; Cerebro</span>
+          </button>
+        )}
 
         <div className="flex items-center gap-3">
           <button
@@ -152,16 +189,6 @@ export function DocumentEditorToolbar({
             )}
           </div>
 
-          {isDemoTeacher && (
-            <button
-              onClick={onRunDemoSample}
-              disabled={isProcessing}
-              className="bg-amber-500 text-white px-4 py-2.5 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-amber-600 shadow-md active:scale-95 transition-all disabled:opacity-50 shrink-0"
-              title="Ejecutar el pipeline de chunking sobre el PDF de muestra en S3"
-            >
-              {isProcessing ? 'Procesando Demo...' : 'Probar PDF Muestra (S3)'}
-            </button>
-          )}
           <a
             href="/admin/calendario"
             className="bg-slate-900 text-white px-4 py-2.5 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-slate-800 shadow-md active:scale-95 transition-all flex items-center gap-2 border border-slate-700 shrink-0"
@@ -206,21 +233,8 @@ export function DocumentEditorToolbar({
         </div>
       </header>
 
-      {isDemoTeacher && (
-        <div className="bg-amber-50 border-b border-amber-200 px-6 py-2 flex items-center justify-between text-xs text-amber-900">
-          <div className="flex items-center gap-2 font-semibold">
-            <span className="px-2 py-0.5 rounded bg-amber-200/80 text-[10px] font-black uppercase tracking-wider">
-              Modo Demo Profesor
-            </span>
-            <span>
-              Lectura en el temario real. No se permite subir PDFs externos ni borrar unidades; usa{' '}
-              <strong>Probar PDF Muestra (S3)</strong> para ver el chunking en vivo.
-            </span>
-          </div>
-        </div>
-      )}
-
-      <div className="h-13 border-b border-slate-200/80 bg-slate-50/90 backdrop-blur-md flex items-center px-6 justify-center shrink-0 z-[105] shadow-xs">
+      {activeView === 'editor' && (
+        <div className="h-13 border-b border-slate-200/80 bg-slate-50/90 backdrop-blur-md flex items-center px-6 justify-center shrink-0 z-[105] shadow-xs">
         <div className="flex items-center gap-1 bg-white/90 p-1 rounded-2xl border border-slate-200/80 shadow-sm overflow-x-auto custom-scrollbar max-w-full">
           <button onMouseDown={(e) => { e.preventDefault(); activeEditorRef.current?.chain().focus().toggleBold().run(); }} className={`w-8 h-8 rounded-xl transition-all ${activeEditorState?.isActive('bold') ? 'bg-slate-900 text-white shadow-md' : 'hover:bg-slate-100 text-slate-600 font-bold'}`} title="Negrita (B)">B</button>
           <button onMouseDown={(e) => { e.preventDefault(); activeEditorRef.current?.chain().focus().toggleItalic().run(); }} className={`w-8 h-8 rounded-xl transition-all ${activeEditorState?.isActive('italic') ? 'bg-slate-900 text-white shadow-md' : 'hover:bg-slate-100 text-slate-600 italic font-serif text-base'}`} title="Cursiva (I)">I</button>
@@ -281,7 +295,8 @@ export function DocumentEditorToolbar({
           <button onMouseDown={(e) => { e.preventDefault(); activeEditorRef.current?.chain().focus().undo().run(); }} className="w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-500 transition-all font-bold text-xs" title="Deshacer (Ctrl+Z)">↩️</button>
           <button onMouseDown={(e) => { e.preventDefault(); activeEditorRef.current?.chain().focus().redo().run(); }} className="w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-500 transition-all font-bold text-xs" title="Rehacer (Ctrl+Y)">↪️</button>
         </div>
-      </div>
+        </div>
+      )}
     </>
   );
 }

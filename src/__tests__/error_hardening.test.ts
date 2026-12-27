@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
 const mockGetUser = vi.fn();
-const mockVerifyAdminToken = vi.fn();
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
@@ -10,11 +9,6 @@ vi.mock("@/lib/supabase/server", () => ({
       getUser: mockGetUser,
     },
   })),
-}));
-
-vi.mock("@/lib/auth/adminAuth", () => ({
-  ADMIN_COOKIE_NAME: "admin_session",
-  verifyAdminToken: (...args: unknown[]) => mockVerifyAdminToken(...args),
 }));
 
 vi.mock("@aws-sdk/s3-request-presigner", () => ({
@@ -50,8 +44,16 @@ describe("Error Hardening (No Internal Error Leakage)", () => {
     vi.stubEnv("AWS_S3_BUCKET", "test-bucket");
     vi.stubEnv("SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role");
-    vi.stubEnv("ALLOW_LEGACY_ADMIN_AUTH", "true");
-    mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
+    mockGetUser.mockResolvedValue({
+      data: {
+        user: {
+          id: "u-admin",
+          email: "director@lmsalquimia.com",
+          app_metadata: { role: "admin" },
+        },
+      },
+      error: null,
+    });
     vi.stubGlobal(
       "fetch",
       vi.fn().mockRejectedValue(new Error("SECRET_DB_TOKEN_CEREBRO_INTERNAL"))
@@ -65,11 +67,16 @@ describe("Error Hardening (No Internal Error Leakage)", () => {
   });
 
   it("1. /api/cerebro returns opaque 503 with correlation_id and no details", async () => {
-    mockGetUser.mockResolvedValue({
-      data: { user: { id: "user-1", email: "student@alquimia.es" } },
+    mockGetUser.mockResolvedValueOnce({
+      data: {
+        user: {
+          id: "user-1",
+          email: "student@alquimia.es",
+          app_metadata: { role: "student", approved: true },
+        },
+      },
       error: null,
     });
-    mockVerifyAdminToken.mockResolvedValue(null);
 
     const req = new NextRequest("http://localhost:3100/api/cerebro", {
       method: "POST",
@@ -86,14 +93,7 @@ describe("Error Hardening (No Internal Error Leakage)", () => {
   });
 
   it("2. /api/storage/view returns opaque 500 with correlation_id and no details", async () => {
-    mockVerifyAdminToken.mockResolvedValue({ email: "admin@alquimia.es", role: "admin" });
-
-    const req = new NextRequest(
-      "http://localhost:3100/api/storage/view?key=uploads/pdfs/doc.pdf",
-      {
-        headers: { cookie: "admin_session=valid-token" },
-      }
-    );
+    const req = new NextRequest("http://localhost:3100/api/storage/view?key=uploads/pdfs/doc.pdf");
 
     const res = await storageViewGet(req);
     expect(res.status).toBe(500);
@@ -104,11 +104,7 @@ describe("Error Hardening (No Internal Error Leakage)", () => {
   });
 
   it("3. /api/admin/documents GET returns opaque 500 with correlation_id and no error.message leak", async () => {
-    mockVerifyAdminToken.mockResolvedValue({ email: "admin@alquimia.es", role: "admin" });
-
-    const req = new NextRequest("http://localhost:3100/api/admin/documents", {
-      headers: { cookie: "admin_session=valid-token" },
-    });
+    const req = new NextRequest("http://localhost:3100/api/admin/documents");
 
     const res = await adminDocumentsGet(req);
     expect(res.status).toBe(500);

@@ -11,11 +11,14 @@ import {
   Lock,
   Microscope,
   ShieldCheck,
-  SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
 
+export const dynamic = 'force-dynamic';
+
 export default function HomePage() {
+  const allowDemoStudent = process.env.ALLOW_DEMO_STUDENT === 'true';
+
   return (
     <div className="min-h-screen bg-[#f6fbf9] text-slate-900 flex flex-col">
       {/* Sticky Public Header */}
@@ -39,23 +42,28 @@ export default function HomePage() {
             <a href="#como-funciona" className="hover:text-emerald-700 transition-colors">
               Cómo funciona
             </a>
-            <a href="#acceso-demo" className="hover:text-emerald-700 transition-colors">
-              Acceso Demo
-            </a>
+            {allowDemoStudent && (
+              <Link
+                href="/login/alumno"
+                className="text-slate-500 hover:text-emerald-700 transition-colors text-xs font-semibold"
+              >
+                Demo Alumno
+              </Link>
+            )}
           </nav>
 
           <div className="flex items-center gap-2.5">
             <Link
-              href="/login"
+              href="/login/alumno"
               className="px-4 py-2 rounded-xl text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-all"
             >
-              Alumno Demo
+              Acceso Alumno
             </Link>
             <Link
-              href="/admin"
+              href="/login/profesor"
               className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white shadow-sm transition-all"
             >
-              Profesor Demo
+              Acceso Profesor
             </Link>
           </div>
         </div>
@@ -92,22 +100,36 @@ export default function HomePage() {
                 de publicar.
               </p>
 
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                <Link
-                  href="/login"
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-lg shadow-emerald-600/25 transition-all"
-                >
-                  <GraduationCap className="w-4 h-4" />
-                  Entrar como Alumno Demo
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-                <Link
-                  href="/admin"
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm shadow-lg shadow-slate-900/15 transition-all"
-                >
-                  <SlidersHorizontal className="w-4 h-4" />
-                  Probar Panel Profesor
-                </Link>
+              <div className="space-y-3 pt-2">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Link
+                    href="/login/alumno"
+                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-lg shadow-emerald-600/25 transition-all"
+                  >
+                    <GraduationCap className="w-4 h-4" />
+                    Entrar como Alumno
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                  <Link
+                    href="/login/profesor"
+                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm shadow-lg shadow-slate-900/15 transition-all"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    Entrar como Profesor
+                  </Link>
+                </div>
+
+                {allowDemoStudent && (
+                  <p className="text-xs text-slate-500 pl-1">
+                    ¿Solo quieres explorar?{' '}
+                    <Link
+                      href="/login/alumno"
+                      className="font-semibold text-emerald-700 hover:underline"
+                    >
+                      Probar Demo Alumno
+                    </Link>
+                  </p>
+                )}
               </div>
 
               {/* Clinical Trust Metrics */}
@@ -136,7 +158,6 @@ export default function HomePage() {
             {/* Hero Right: Visual Clinical Card Transformation Showcase */}
             <div className="relative">
               <div className="bg-white rounded-3xl border border-emerald-200/80 shadow-2xl shadow-emerald-900/10 overflow-hidden">
-                {/* Mock Window Header */}
                 <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
@@ -149,7 +170,6 @@ export default function HomePage() {
                   </span>
                 </div>
 
-                {/* Card Body */}
                 <div className="p-6 space-y-5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
@@ -171,7 +191,6 @@ export default function HomePage() {
                     enzimas conservando la calidad nutricional del alimento:
                   </p>
 
-                  {/* Highlighted Clinical Figures */}
                   <div className="grid grid-cols-2 gap-3">
                     <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-100">
                       <div className="text-[10px] font-black uppercase tracking-wider text-emerald-700">
@@ -189,7 +208,6 @@ export default function HomePage() {
                     </div>
                   </div>
 
-                  {/* Footer Status Bar */}
                   <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="inline-flex items-center gap-1.5 text-slate-500 font-medium">
                       <FileCheck2 className="w-4 h-4 text-emerald-600" />
@@ -259,9 +277,9 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Dual Demo Portals */}
+      {/* Formal Access Portals */}
       <section
-        id="acceso-demo"
+        id="acceso-formal"
         className="bg-white border-t border-emerald-100"
         style={{ paddingTop: '5.5rem', paddingBottom: '6rem' }}
       >
@@ -269,23 +287,23 @@ export default function HomePage() {
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div>
               <span className="text-xs font-black uppercase tracking-widest text-emerald-600">
-                Acceso Controlado
+                Acceso con aprobación manual
               </span>
               <h2 className="text-2xl md:text-3xl font-black text-slate-900 tracking-tight mt-1">
-                Prueba Alquimia LMS en Modo Demo
+                Portales formales de Alquimia LMS
               </h2>
               <p className="text-sm text-slate-500 mt-1">
-                El registro libre está cerrado. Elige el perfil que deseas explorar con las credenciales de prueba.
+                El registro público está cerrado. Entra con tu cuenta verificada o solicita acceso según tu perfil.
               </p>
             </div>
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 bg-slate-50 px-3.5 py-2 rounded-xl border border-slate-200 self-start">
               <Lock className="w-3.5 h-3.5 text-emerald-600" />
-              Entorno Demo Seguro
+              Supabase Auth &amp; RBAC
             </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2" style={{ gap: '2.5rem' }}>
-            {/* Student Demo Portal */}
+            {/* Student Portal */}
             <div className="rounded-3xl border-2 border-emerald-100 bg-gradient-to-b from-emerald-50/40 to-white p-8 shadow-sm flex flex-col justify-between space-y-6">
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
@@ -293,13 +311,13 @@ export default function HomePage() {
                     <BookOpen className="w-3.5 h-3.5" />
                     Rol Alumno
                   </span>
-                  <span className="text-xs font-semibold text-slate-400">Lectura y Evaluaciones</span>
+                  <span className="text-xs font-semibold text-slate-400">Estudio y Evaluaciones</span>
                 </div>
 
                 <h3 className="text-2xl font-black text-slate-900">Portal de Estudio</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Explora las asignaturas publicadas, estudia con tarjetas limpias sincronizadas con el PDF original y
-                  pon a prueba tus conocimientos con evaluaciones y mini-tests.
+                  Accede a las asignaturas publicadas, estudia con tarjetas sincronizadas con el PDF original y
+                  practica con evaluaciones adaptativas.
                 </p>
 
                 <ul className="space-y-2 text-xs text-slate-600 font-medium">
@@ -309,70 +327,64 @@ export default function HomePage() {
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    Mini-tests por tarjeta y simulacros de examen
+                    Solicitud de alta verificada con invitación por email
                   </li>
                 </ul>
-
-                <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 text-xs space-y-1.5">
-                  <div>
-                    <span className="text-slate-400 font-semibold">Email Demo:</span>{' '}
-                    <code className="font-mono font-bold text-slate-900">demo.alumno@alquimia.es</code>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 font-semibold">Contraseña:</span>{' '}
-                    <code className="font-mono font-bold text-slate-900">DemoAlumno2026!</code>
-                  </div>
-                </div>
               </div>
 
-              <Link
-                href="/login"
-                className="w-full py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm text-center shadow-md shadow-emerald-600/20 transition-all flex items-center justify-center gap-2"
-              >
-                Acceder como Alumno Demo
-                <ArrowRight className="w-4 h-4" />
-              </Link>
+              <div className="space-y-2">
+                <Link
+                  href="/login/alumno"
+                  className="w-full py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm text-center shadow-md shadow-emerald-600/20 transition-all flex items-center justify-center gap-2"
+                >
+                  Ir a Acceso Alumno
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+                {allowDemoStudent && (
+                  <p className="text-[11px] text-center text-slate-500">
+                    Incluye opción de{' '}
+                    <Link href="/login/alumno" className="font-semibold text-emerald-700 hover:underline">
+                      Probar Demo Alumno
+                    </Link>
+                  </p>
+                )}
+              </div>
             </div>
 
-            {/* Teacher Demo Portal */}
+            {/* Teacher Portal */}
             <div className="rounded-3xl border-2 border-slate-200 bg-gradient-to-b from-slate-50/70 to-white p-8 shadow-sm flex flex-col justify-between space-y-6">
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-100 text-amber-900 text-xs font-black uppercase tracking-wider">
-                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                    Rol Profesor Demo
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900 text-white text-xs font-black uppercase tracking-wider">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    Rol Profesor
                   </span>
-                  <span className="text-xs font-semibold text-slate-400">Chunking &amp; Revisión</span>
+                  <span className="text-xs font-semibold text-slate-400">Edición &amp; Publicación</span>
                 </div>
 
-                <h3 className="text-2xl font-black text-slate-900">Panel Docente y Motor IA</h3>
+                <h3 className="text-2xl font-black text-slate-900">Panel Docente</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Prueba en directo cómo el pipeline de 4 capas estructura un PDF de muestra en S3, edita tarjetas en
-                  TipTap o Markdown y revisa la verificación antes de publicar.
+                  Gestiona borradores, estructura nuevos PDFs en S3, edita tarjetas junto al documento original y
+                  publica unidades verificadas.
                 </p>
 
                 <ul className="space-y-2 text-xs text-slate-600 font-medium">
                   <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-amber-600 shrink-0" />
-                    Ejecuta chunking en vivo sobre PDF de muestra (AWS S3)
+                    <CheckCircle2 className="w-4 h-4 text-slate-700 shrink-0" />
+                    Revisión y publicación con guardrail numérico
                   </li>
                   <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-amber-600 shrink-0" />
-                    Temario real protegido (sin subidas externas ni borrado)
+                    <CheckCircle2 className="w-4 h-4 text-slate-700 shrink-0" />
+                    Acceso exclusivo para cuentas docentes aprobadas
                   </li>
                 </ul>
-
-                <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 text-xs text-slate-600">
-                  Credenciales Demo gestionadas por el administrador del entorno cuando{' '}
-                  <code className="font-mono font-semibold text-slate-800">ENABLE_DEMO_MODE</code> está activo.
-                </div>
               </div>
 
               <Link
-                href="/admin"
+                href="/login/profesor"
                 className="w-full py-3.5 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm text-center shadow-md shadow-slate-900/15 transition-all flex items-center justify-center gap-2"
               >
-                Acceder como Profesor Demo
+                Ir a Acceso Profesor
                 <ArrowRight className="w-4 h-4" />
               </Link>
             </div>
@@ -387,7 +399,7 @@ export default function HomePage() {
             <HeartPulse className="w-4 h-4 text-emerald-400" />
             Alquimia LMS · Ciencias de la Salud
           </div>
-          <div>Plataforma educativa en Modo Demo · AWS S3 · PostgreSQL · Qdrant</div>
+          <div>Plataforma educativa con acceso controlado · AWS S3 · PostgreSQL · Qdrant</div>
         </div>
       </footer>
     </div>

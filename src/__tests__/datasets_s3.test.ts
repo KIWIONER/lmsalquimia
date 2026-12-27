@@ -3,7 +3,6 @@ import { NextRequest } from "next/server";
 
 const mockSend = vi.fn();
 const mockGetSignedUrl = vi.fn();
-const mockVerifyAdminToken = vi.fn();
 const mockGetUser = vi.fn();
 
 vi.mock("@/lib/aws/clients", () => ({
@@ -23,23 +22,11 @@ vi.mock("@/lib/supabase/server", () => ({
   })),
 }));
 
-vi.mock("@/lib/auth/adminAuth", () => ({
-  ADMIN_COOKIE_NAME: "alquimia_admin_session",
-  verifyAdminToken: (...args: unknown[]) => mockVerifyAdminToken(...args),
-}));
-
 import { GET } from "@/app/api/admin/datasets/route";
 import { DATASET_INLINE_MAX_BYTES } from "@/lib/aws/jobContracts";
 
-function makeRequest(query: string, withCookie = true): NextRequest {
-  const headers: Record<string, string> = {};
-  if (withCookie) {
-    headers.cookie = "alquimia_admin_session=valid-token";
-  }
-  return new NextRequest(
-    `http://localhost:3100/api/admin/datasets${query}`,
-    { headers }
-  );
+function makeRequest(query: string): NextRequest {
+  return new NextRequest(`http://localhost:3100/api/admin/datasets${query}`);
 }
 
 function s3TextBody(text: string) {
@@ -53,23 +40,25 @@ function s3TextBody(text: string) {
 
 describe("GET /api/admin/datasets (S3 backend)", () => {
   const originalSource = process.env.DATASETS_SOURCE;
-  const originalLegacy = process.env.ALLOW_LEGACY_ADMIN_AUTH;
 
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.DATASETS_SOURCE = "s3";
-    process.env.ALLOW_LEGACY_ADMIN_AUTH = "true";
-    mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
-    mockVerifyAdminToken.mockResolvedValue({
-      email: "admin@alquimia.es",
-      role: "admin",
+    mockGetUser.mockResolvedValue({
+      data: {
+        user: {
+          id: "u-admin",
+          email: "director@lmsalquimia.com",
+          app_metadata: { role: "admin" },
+        },
+      },
+      error: null,
     });
     mockGetSignedUrl.mockResolvedValue("https://signed.example.com/file.jsonl");
   });
 
   afterEach(() => {
     process.env.DATASETS_SOURCE = originalSource;
-    process.env.ALLOW_LEGACY_ADMIN_AUTH = originalLegacy;
   });
 
   it("lista unidades y parsea JSON/JSONL desde S3 para una UD individual", async () => {
@@ -126,15 +115,22 @@ describe("GET /api/admin/datasets (S3 backend)", () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
-  it("rechaza con 401 sin cookie y con 403 a demo_teacher", async () => {
-    const res401 = await GET(makeRequest("?unit=UD1", false));
+  it("rechaza con 401 sin sesión y con 403 a teacher aprobado", async () => {
+    mockGetUser.mockResolvedValueOnce({ data: { user: null }, error: null });
+    const res401 = await GET(makeRequest("?unit=UD1"));
     expect(res401.status).toBe(401);
 
-    mockVerifyAdminToken.mockResolvedValueOnce({
-      email: "demo@alquimia.es",
-      role: "demo_teacher",
+    mockGetUser.mockResolvedValueOnce({
+      data: {
+        user: {
+          id: "u-teacher",
+          email: "prof@alquimia.es",
+          app_metadata: { role: "teacher", approved: true },
+        },
+      },
+      error: null,
     });
-    const res403 = await GET(makeRequest("?unit=UD1", true));
+    const res403 = await GET(makeRequest("?unit=UD1"));
     expect(res403.status).toBe(403);
   });
 

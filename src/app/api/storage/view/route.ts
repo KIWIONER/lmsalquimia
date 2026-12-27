@@ -15,7 +15,7 @@ async function resolveActor(request: NextRequest): Promise<{ isAdmin: boolean; u
   const session = await getAuthenticatedSession(request);
   if (!session) return { isAdmin: false, userId: null };
   if (ADMIN_PANEL_ROLES.includes(session.role)) {
-    return { isAdmin: true, userId: session.source === "supabase" ? session.userId : null };
+    return { isAdmin: true, userId: session.userId };
   }
   return { isAdmin: false, userId: session.userId };
 }

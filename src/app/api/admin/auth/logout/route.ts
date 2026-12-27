@@ -1,18 +1,13 @@
 import { NextResponse } from 'next/server';
-import { ADMIN_COOKIE_NAME } from '@/lib/auth/adminAuth';
+import { createClient } from '@/lib/supabase/server';
 
 export async function POST() {
-  const response = NextResponse.json({ success: true, message: 'Sesión cerrada correctamente' });
-  
-  response.cookies.set({
-    name: ADMIN_COOKIE_NAME,
-    value: '',
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 0,
-  });
+  try {
+    const supabase = await createClient();
+    await supabase.auth.signOut();
+  } catch {
+    // Ignorar errores de red al limpiar la sesión local
+  }
 
-  return response;
+  return NextResponse.json({ success: true, message: 'Sesión cerrada correctamente' });
 }

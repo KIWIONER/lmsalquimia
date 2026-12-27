@@ -59,26 +59,12 @@ export async function POST(request: NextRequest) {
 
     const supabaseAdmin = getSupabaseAdmin();
 
-    if (session.role === "demo_teacher") {
-      if (action !== "structure") {
-        return NextResponse.json(
-          { error: "En modo Demo Profesor solo puedes probar el chunking en la unidad de muestra." },
-          { status: 403 }
-        );
-      }
-      const targetId = doc_id || id;
-      const { data: targetDoc } = await supabaseAdmin
-        .schema("nutricionista")
-        .from("documentos")
-        .select("carpeta")
-        .eq("id", targetId)
-        .maybeSingle();
-      if (!targetDoc || targetDoc.carpeta !== "demo-muestra") {
-        return NextResponse.json(
-          { error: "En modo Demo Profesor solo puedes procesar la unidad de muestra." },
-          { status: 403 }
-        );
-      }
+    // Los borrados globales quedan restringidos exclusivamente a admin
+    if ((action === "delete_document" || action === "delete_asignatura") && session.role !== "admin") {
+      return NextResponse.json(
+        { error: "Solo el administrador puede eliminar documentos o asignaturas." },
+        { status: 403 }
+      );
     }
 
     // 1. Auto-estructurar PDF con PyMuPDF (Tablas Markdown, OCR y coordenadas de página)

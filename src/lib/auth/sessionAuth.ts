@@ -1,51 +1,52 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { ADMIN_COOKIE_NAME, verifyAdminToken } from '@/lib/auth/adminAuth';
+import {
+  ADMIN_ONLY_ROLES,
+  ADMIN_PANEL_ROLES,
+  extractRoleFromSupabaseUser,
+  isUserApproved,
+  type AppRole,
+} from '@/lib/auth/roles';
 
-export type AppRole = 'student' | 'demo_student' | 'demo_teacher' | 'admin';
-
-const VALID_APP_ROLES = new Set<AppRole>([
-  'student',
-  'demo_student',
-  'demo_teacher',
-  'admin',
-]);
-
-export const ADMIN_PANEL_ROLES: readonly AppRole[] = ['admin', 'demo_teacher'];
+export {
+  ADMIN_ONLY_ROLES,
+  ADMIN_PANEL_ROLES,
+  extractRoleFromSupabaseUser,
+  isUserApproved,
+  type AppRole,
+};
 
 export interface AuthenticatedSession {
   userId: string;
   email: string;
   role: AppRole;
-  source: 'supabase' | 'legacy_cookie';
+  approved: boolean;
 }
 
-export function isLegacyAdminAuthEnabled(): boolean {
-  return process.env.ALLOW_LEGACY_ADMIN_AUTH === 'true';
+export function isDemoStudentEnabled(): boolean {
+  return process.env.ALLOW_DEMO_STUDENT === 'true';
 }
 
 /**
- * Extrae el rol autoritativo exclusivamente de app_metadata (mutable solo por service_role).
- * Nunca lee user_metadata ni propiedades enviadas por el cliente.
+ * Política central fail-closed:
+ * - Roles inválidos o retirados: siempre denegados.
+ * - admin: permitido sin requerir flag approved adicional.
+ * - demo_student: solo permitido cuando ALLOW_DEMO_STUDENT === 'true'.
+ * - student y teacher: requieren app_metadata.approved === true.
  */
-export function extractRoleFromSupabaseUser(user: {
-  app_metadata?: Record<string, unknown> | null;
-}): AppRole {
-  const rawRole = user.app_metadata?.role;
-  if (typeof rawRole === 'string' && VALID_APP_ROLES.has(rawRole as AppRole)) {
-    return rawRole as AppRole;
-  }
-  return 'student';
+export function isRoleAllowedAccess(role: AppRole | null, approved: boolean): boolean {
+  if (!role) return false;
+  if (role === 'admin') return true;
+  if (role === 'demo_student') return isDemoStudentEnabled();
+  return approved === true;
 }
 
 /**
- * Resuelve la sesión autenticada en modo dual:
- * 1. Prioriza siempre la sesión de Supabase Auth (app_metadata.role).
- * 2. Solo si no hay sesión Supabase y ALLOW_LEGACY_ADMIN_AUTH === 'true',
- *    acepta la cookie legacy alquimia_admin_session.
+ * Resuelve la sesión autenticada exclusivamente mediante Supabase Auth.
+ * Aplica de forma fail-closed las reglas de rol y aprobación manual.
  */
 export async function getAuthenticatedSession(
-  request: NextRequest
+  _request?: NextRequest
 ): Promise<AuthenticatedSession | null> {
   try {
     const supabase = await createClient();
@@ -53,34 +54,24 @@ export async function getAuthenticatedSession(
       data: { user },
     } = await supabase.auth.getUser();
 
-    if (user) {
-      return {
-        userId: user.id,
-        email: (user.email || '').trim().toLowerCase(),
-        role: extractRoleFromSupabaseUser(user),
-        source: 'supabase',
-      };
+    if (!user) return null;
+
+    const role = extractRoleFromSupabaseUser(user);
+    const approved = isUserApproved(user);
+
+    if (!role || !isRoleAllowedAccess(role, approved)) {
+      return null;
     }
+
+    return {
+      userId: user.id,
+      email: (user.email || '').trim().toLowerCase(),
+      role,
+      approved,
+    };
   } catch {
-    // Continúa únicamente al fallback legacy si está habilitado explícitamente
+    return null;
   }
-
-  if (isLegacyAdminAuthEnabled()) {
-    const legacyToken = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
-    if (legacyToken) {
-      const payload = await verifyAdminToken(legacyToken);
-      if (payload?.email && VALID_APP_ROLES.has(payload.role)) {
-        return {
-          userId: `legacy:${payload.email.trim().toLowerCase()}`,
-          email: payload.email.trim().toLowerCase(),
-          role: payload.role,
-          source: 'legacy_cookie',
-        };
-      }
-    }
-  }
-
-  return null;
 }
 
 export type RoleCheckResult =
@@ -88,7 +79,7 @@ export type RoleCheckResult =
   | { ok: false; response: NextResponse };
 
 /**
- * Valida sesión y rol en profundidad para Route Handlers server-side.
+ * Valida sesión, aprobación y rol en profundidad para Route Handlers server-side.
  */
 export async function requireRole(
   request: NextRequest,

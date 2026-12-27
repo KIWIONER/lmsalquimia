@@ -1,18 +1,18 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
-import { sanitizeCallbackNextPath } from "@/lib/auth/redirect";
+import { resolvePostLoginPath, sanitizeCallbackNextPath } from "@/lib/auth/redirect";
 import { hasPdfMagicBytes, validatePdfUploadMetadata } from "@/lib/security/pdfUploadValidation";
 import { MAX_PDF_BYTES } from "@/lib/aws/jobContracts";
-import { signAdminToken } from "@/lib/auth/adminAuth";
 import { defaultRemarkPlugins, defaultRehypePlugins } from "@/lib/domain/markdownPlugins";
 
-function collectHastNodes(node: any, out: any[] = []): any[] {
+function collectHastNodes(node: unknown, out: Array<Record<string, unknown>> = []) {
   if (!node || typeof node !== "object") return out;
-  out.push(node);
-  if (Array.isArray(node.children)) {
-    for (const child of node.children) {
+  const rec = node as Record<string, unknown>;
+  out.push(rec);
+  if (Array.isArray(rec.children)) {
+    for (const child of rec.children) {
       collectHastNodes(child, out);
     }
   }
@@ -20,16 +20,6 @@ function collectHastNodes(node: any, out: any[] = []): any[] {
 }
 
 describe("Security Sprint 2 — Regression Suite", () => {
-  const originalJwtSecret = process.env.ADMIN_JWT_SECRET;
-
-  afterEach(() => {
-    if (originalJwtSecret === undefined) {
-      delete process.env.ADMIN_JWT_SECRET;
-    } else {
-      process.env.ADMIN_JWT_SECRET = originalJwtSecret;
-    }
-  });
-
   it("1. Open Redirect: bloquea rutas externas o maliciosas y preserva rutas internas válidas", () => {
     expect(sanitizeCallbackNextPath("//evil.com")).toBe("/dashboard");
     expect(sanitizeCallbackNextPath("https://evil.com")).toBe("/dashboard");
@@ -51,12 +41,14 @@ describe("Security Sprint 2 — Regression Suite", () => {
     ).toBeNull();
   });
 
-  it("3. Entropía ADMIN_JWT_SECRET: falla cerrado si la clave tiene menos de 32 caracteres", async () => {
-    process.env.ADMIN_JWT_SECRET = "clave-corta-16ch";
-    await expect(signAdminToken("admin@alquimia.es", "admin")).rejects.toThrow(/32 caracteres/);
-
-    process.env.ADMIN_JWT_SECRET = "a".repeat(32);
-    await expect(signAdminToken("admin@alquimia.es", "admin")).resolves.toBeTruthy();
+  it("3. Redirección post-login por rol: bloquea open-redirect y acceso de student a /admin", () => {
+    expect(resolvePostLoginPath("admin", null)).toBe("/admin");
+    expect(resolvePostLoginPath("admin", "/admin/calendario")).toBe("/admin/calendario");
+    expect(resolvePostLoginPath("admin", "//evil.com")).toBe("/dashboard");
+    expect(resolvePostLoginPath("teacher", null)).toBe("/admin");
+    expect(resolvePostLoginPath("student", "/admin")).toBe("/dashboard");
+    expect(resolvePostLoginPath("student", "/biblioteca")).toBe("/biblioteca");
+    expect(resolvePostLoginPath("demo_student", null)).toBe("/dashboard");
   });
 
   it("4. Sanitización XSS: defaultRehypePlugins elimina <script>, <iframe>, <svg> y javascript:", () => {
@@ -67,11 +59,11 @@ describe("Security Sprint 2 — Regression Suite", () => {
       .use(defaultRehypePlugins);
 
     const maliciousMd = [
-      'Texto normal **negrita**',
-      '<script>alert(1)</script>',
+      "Texto normal **negrita**",
+      "<script>alert(1)</script>",
       '<iframe src="https://evil.com"></iframe>',
       '<svg onload="alert(1)"><circle /></svg>',
-      '[click](javascript:alert(1))',
+      "[click](javascript:alert(1))",
     ].join("\n\n");
 
     const hast = processor.runSync(processor.parse(maliciousMd));
@@ -84,7 +76,8 @@ describe("Security Sprint 2 — Regression Suite", () => {
 
     const links = nodes.filter((n) => n.type === "element" && n.tagName === "a");
     for (const link of links) {
-      expect(String(link.properties?.href || "")).not.toMatch(/^javascript:/i);
+      const props = (link.properties || {}) as Record<string, unknown>;
+      expect(String(props.href || "")).not.toMatch(/^javascript:/i);
     }
   });
 });

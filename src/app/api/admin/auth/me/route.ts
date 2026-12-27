@@ -14,9 +14,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       authenticated: true,
       user: {
+        id: session.userId,
         email: session.email,
         role: session.role,
-        source: session.source,
+        approved: session.approved,
       },
     });
   } catch {

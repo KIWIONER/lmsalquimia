@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getAuthenticatedSession } from "@/lib/auth/sessionAuth";
+import { getAuthenticatedSession, isDemoStudentEnabled } from "@/lib/auth/sessionAuth";
 import { parseCerebroRequest } from "@/lib/schemas/cerebro";
 import { getCerebroHeaders } from "@/lib/shared/cerebroClient";
 import { createRequestLogger } from "@/lib/shared/logger";
@@ -27,12 +27,7 @@ export async function POST(request: NextRequest) {
     }
 
     const session = await getAuthenticatedSession(request);
-    const actorId = session
-      ? session.source === "supabase"
-        ? session.userId
-        : `admin:${session.email}`
-      : null;
-    if (!session || !actorId) {
+    if (!session) {
       return NextResponse.json(
         { error: "No autorizado. Se requiere sesión autenticada para consultar a Alquimia IA." },
         {
@@ -41,6 +36,7 @@ export async function POST(request: NextRequest) {
         }
       );
     }
+    const actorId = session.userId;
 
     const contentType = request.headers.get("content-type") || "";
     if (!contentType.toLowerCase().includes("application/json")) {
@@ -66,16 +62,10 @@ export async function POST(request: NextRequest) {
     const body = parsed.data;
     const rateKey = actorId;
 
-    if (
-      session.role === "demo_student" ||
-      session.email === "demo.alumno@alquimia.es"
-    ) {
-      if (
-        process.env.DISABLE_DEMO_LOGIN === "true" ||
-        process.env.NEXT_PUBLIC_DISABLE_DEMO_LOGIN === "true"
-      ) {
+    if (session.role === "demo_student") {
+      if (!isDemoStudentEnabled()) {
         return NextResponse.json(
-          { error: "El acceso demo está desactivado temporalmente." },
+          { error: "El acceso Demo Alumno está desactivado temporalmente." },
           { status: 403, headers: { "Cache-Control": "no-store" } }
         );
       }
@@ -188,7 +178,7 @@ export async function POST(request: NextRequest) {
       body: JSON.stringify({
         query: queryText,
         sessionId: body.sessionId || "default",
-        userId: session.source === "supabase" ? session.userId : session.email || "anonymous",
+        userId: session.userId,
         topics: body.topics || [],
         ramaCientifica: body.ramaCientifica || null,
       }),

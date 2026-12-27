@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient as createSupabaseAdminClient } from "@supabase/supabase-js";
-import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth/adminAuth";
+import { ADMIN_PANEL_ROLES, getAuthenticatedSession } from "@/lib/auth/sessionAuth";
 import { createClient } from "@/lib/supabase/server";
 import { createRequestLogger } from "@/lib/shared/logger";
 import { getErrorMessage } from "@/lib/shared/errors";
@@ -13,10 +13,16 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
-    const adminToken = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
-    const adminSession = adminToken ? await verifyAdminToken(adminToken) : null;
+    const session = await getAuthenticatedSession(request);
 
-    if (adminSession) {
+    if (!session) {
+      return NextResponse.json(
+        { error: "No autorizado. Se requiere sesión autenticada." },
+        { status: 401 }
+      );
+    }
+
+    if (ADMIN_PANEL_ROLES.includes(session.role)) {
       const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "";
       const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "";
       const serviceDb = createSupabaseAdminClient(url, serviceKey);
@@ -38,24 +44,13 @@ export async function GET(
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user) {
-      return NextResponse.json(
-        { error: "No autorizado. Se requiere sesión Supabase o de administrador." },
-        { status: 401 }
-      );
-    }
-
     const { data, error } = await supabase
       .from("async_jobs")
       .select(
         "id, type, status, input_key, result_url, result_payload, error_message, attempts, correlation_id, created_at, updated_at"
       )
       .eq("id", id)
-      .eq("user_id", user.id)
+      .eq("user_id", session.userId)
       .single();
 
     if (error || !data) {

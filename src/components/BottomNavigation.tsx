@@ -4,16 +4,18 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Home, BookOpen, Brain, CalendarDays, User, Lock } from 'lucide-react';
+import { useUIStore } from '@/store/uiStore';
 
 export default function BottomNavigation() {
   const pathname = usePathname();
+  const isFullAdmin = useUIStore((state) => state.isFullAdmin);
 
   const navItems = [
     { name: 'Inicio', href: '/dashboard', icon: Home, locked: false },
     { name: 'Biblioteca', href: '/biblioteca', icon: BookOpen, locked: false },
-    { name: 'Tests', href: '/evaluacion', icon: Brain, locked: true },
-    { name: 'Plan', href: '/planificacion', icon: CalendarDays, locked: true },
-    { name: 'Perfil', href: '/historial', icon: User, locked: true },
+    { name: 'Tests', href: '/evaluacion', icon: Brain, locked: !isFullAdmin },
+    { name: 'Plan', href: '/planificacion', icon: CalendarDays, locked: !isFullAdmin },
+    { name: 'Perfil', href: '/historial', icon: User, locked: !isFullAdmin },
   ];
 
   return (

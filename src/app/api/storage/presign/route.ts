@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { ADMIN_PANEL_ROLES, getAuthenticatedSession } from "@/lib/auth/sessionAuth";
+import { getAuthenticatedSession } from "@/lib/auth/sessionAuth";
 import { getS3BucketName, getS3Client } from "@/lib/aws/clients";
 import {
   PRESIGN_EXPIRES_SECONDS,
@@ -15,13 +15,7 @@ export const dynamic = "force-dynamic";
 
 async function resolveAuthenticatedActorId(request: NextRequest): Promise<string | null> {
   const session = await getAuthenticatedSession(request);
-  if (!session) return null;
-  if (session.source === "legacy_cookie" || ADMIN_PANEL_ROLES.includes(session.role)) {
-    return session.source === "supabase"
-      ? session.userId
-      : `admin_${session.email.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
-  }
-  return session.userId;
+  return session?.userId ?? null;
 }
 
 export async function POST(request: NextRequest) {
