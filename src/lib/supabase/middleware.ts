@@ -31,25 +31,38 @@ function isApprovedAccess(
   return user.app_metadata?.approved === true;
 }
 
+function setPrivateNoStore(response: NextResponse): NextResponse {
+  response.headers.set('Cache-Control', 'private, no-store');
+  return response;
+}
+
 function redirectTo(
   request: NextRequest,
   pathname: string,
   nextPath: string,
   errorCode?: string
 ): NextResponse {
-  const target = request.nextUrl.clone();
-  target.pathname = pathname;
-  target.search = '';
+  const target = new URL(pathname, request.nextUrl.origin);
   target.searchParams.set('next', nextPath);
   if (errorCode) {
     target.searchParams.set('error', errorCode);
   }
-  return NextResponse.redirect(target, { status: 307 });
+  return setPrivateNoStore(NextResponse.redirect(target, { status: 307 }));
+}
+
+function normalizePathname(pathname: string): string {
+  if (!pathname) return '/';
+  const collapsed = pathname.replace(/\/{2,}/g, '/');
+  if (collapsed.length > 1 && collapsed.endsWith('/')) {
+    return collapsed.replace(/\/+$/, '');
+  }
+  return collapsed;
 }
 
 function isProtectedAppRoute(pathname: string): boolean {
+  const normalized = normalizePathname(pathname);
   return PROTECTED_APP_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+    (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`)
   );
 }
 
@@ -104,14 +117,15 @@ export async function updateSession(request: NextRequest) {
     // En rutas públicas se ignora; en rutas protegidas se deniega abajo (fail-closed)
   }
 
+  const normalizedPathname = normalizePathname(url.pathname);
   const nextPath = `${url.pathname}${url.search}`;
   const role = extractRole(authenticatedUser);
   const accessAllowed = isApprovedAccess(authenticatedUser, role);
 
   // 1. Protección server-side del panel /admin/* (admin o teacher aprobado)
-  if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) {
+  if (normalizedPathname === '/admin' || normalizedPathname.startsWith('/admin/')) {
     if (authenticatedUser && role && ADMIN_PANEL_ROLES.has(role) && accessAllowed) {
-      return supabaseResponse;
+      return setPrivateNoStore(supabaseResponse);
     }
 
     const errorCode = !authenticatedUser
@@ -124,9 +138,9 @@ export async function updateSession(request: NextRequest) {
   }
 
   // 2. Protección fail-closed de rutas de aplicación (exige sesión + aprobación manual)
-  if (isProtectedAppRoute(url.pathname)) {
+  if (isProtectedAppRoute(normalizedPathname)) {
     if (authenticatedUser && role && accessAllowed) {
-      return supabaseResponse;
+      return setPrivateNoStore(supabaseResponse);
     }
 
     const loginPath = role === 'teacher' ? '/login/profesor' : '/login/alumno';
