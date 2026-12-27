@@ -28,6 +28,7 @@ from services.vector_repository import (
     InMemoryVectorRepository,
     QdrantSchemaMismatchError,
     QdrantVectorRepository,
+    tokenize_scientific_terms,
 )
 
 
@@ -356,3 +357,34 @@ def test_numerical_unit_validation_remains_intact():
     )
     assert bad_ok is False
     assert any("500mg" in e for e in bad_errors)
+
+
+def test_tokenize_scientific_terms_unicode_spanish_and_units():
+    tokens_1 = tokenize_scientific_terms("Factores intrínsecos: pH, nutrición y niños")
+    assert "intrinsecos" in tokens_1
+    assert "ph" in tokens_1
+    assert "nutricion" in tokens_1
+    assert "niños" in tokens_1
+    assert "intr" not in tokens_1
+    assert "nsecos" not in tokens_1
+
+    # Búsqueda insensible a tildes pero preservando 'ñ' (año != ano)
+    assert tokenize_scientific_terms("pasteurización") == tokenize_scientific_terms("pasteurizacion")
+    assert tokenize_scientific_terms("año") != tokenize_scientific_terms("ano")
+
+    # Unidades científicas, decimales, rangos y porcentajes intactos
+    tokens_2 = tokenize_scientific_terms("Pasteurización a 72 °C durante 15 s (95-99%)")
+    assert "pasteurizacion" in tokens_2
+    assert "72" in tokens_2
+    assert "°c" in tokens_2
+    assert "95-99%" in tokens_2
+
+    tokens_3 = tokenize_scientific_terms("Ácido ascórbico: 90 mg/dL, 3.9 mmol/L y 15 µg de proteínas")
+    assert "acido" in tokens_3
+    assert "ascorbico" in tokens_3
+    assert "mg/dl" in tokens_3
+    assert "3.9" in tokens_3
+    assert "mmol/l" in tokens_3
+    assert "µg" in tokens_3
+    assert "proteinas" in tokens_3
+

@@ -15,6 +15,7 @@ Esquema v2:
 import hashlib
 import math
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional, Protocol, Tuple
 
 import httpx
@@ -43,9 +44,38 @@ class QdrantSchemaMismatchError(RuntimeError):
     """La colección existente en Qdrant no coincide con la dimensión esperada."""
 
 
+_NTILDE_SENTINEL = "\u0001"
+_SCIENTIFIC_TOKEN_RE = re.compile(
+    r"°\s*[cf]\b|[a-zñ0-9µμ]+(?:[.,][0-9]+)?(?:[/_-][a-zñ0-9µμ]+(?:[.,][0-9]+)?)*%?"
+)
+
+
+def _fold_accents_preserve_enie(text: str) -> str:
+    """
+    Normaliza tildes y diéresis (á→a, é→e, í→i, ó→o, ú→u, ü→u) para búsqueda insensible
+    a acentos, preservando 'ñ' (evita colisiones año/ano) y símbolos científicos (µ, μ, °).
+    """
+    protected = text.lower().replace("ñ", _NTILDE_SENTINEL)
+    decomposed = unicodedata.normalize("NFD", protected)
+    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return stripped.replace(_NTILDE_SENTINEL, "ñ")
+
+
 def tokenize_scientific_terms(text: str) -> List[str]:
-    """Tokenizador determinista que preserva unidades y fórmulas (mmol/L, µg, ATP, CYP3A4)."""
-    return re.findall(r"[a-zA-Z0-9µμ]+(?:[/_-][a-zA-Z0-9µμ]+)*", text.lower())
+    """
+    Tokenizador Unicode determinista para español/gallego y vocabulario científico:
+    - No parte palabras con tildes, diéresis ni ñ (intrínsecos, pasteurización, niños).
+    - Normaliza tildes (búsqueda insensible a acentos) preservando 'ñ'.
+    - Preserva unidades, decimales, rangos y fórmulas (72 °C, 95-99%, pH, mg/dL, mmol/L, µg, ATP).
+    """
+    if not text:
+        return []
+    normalized = _fold_accents_preserve_enie(text)
+    tokens: List[str] = []
+    for match in _SCIENTIFIC_TOKEN_RE.findall(normalized):
+        tok = re.sub(r"^°\s+([cf])$", r"°\1", match)
+        tokens.append(tok)
+    return tokens
 
 
 def compute_deterministic_dense_vector(text: str, dim: int = 64) -> List[float]:
@@ -394,6 +424,44 @@ class QdrantVectorRepository:
         )
         res.raise_for_status()
         return list(res.json().get("result", {}).get("points", []))
+
+    def scroll_page(
+        self,
+        limit: int = 100,
+        offset: Any = None,
+        with_payload: bool | List[str] = True,
+    ) -> Tuple[List[Dict[str, Any]], Any]:
+        body: Dict[str, Any] = {
+            "limit": limit,
+            "with_payload": with_payload,
+            "with_vector": False,
+        }
+        if offset is not None:
+            body["offset"] = offset
+        res = self._request(
+            "POST",
+            f"/collections/{self.collection}/points/scroll",
+            json=body,
+        )
+        res.raise_for_status()
+        result = res.json().get("result", {})
+        return list(result.get("points", [])), result.get("next_page_offset")
+
+    def batch_set_payload(self, updates: List[Tuple[str, Dict[str, Any]]]) -> int:
+        """Actualiza solo campos de payload en lote sin tocar vectores densos ni hashes."""
+        if not updates:
+            return 0
+        operations = [
+            {"set_payload": {"payload": payload, "points": [point_id]}}
+            for point_id, payload in updates
+        ]
+        res = self._request(
+            "POST",
+            f"/collections/{self.collection}/points/batch",
+            json={"operations": operations},
+        )
+        res.raise_for_status()
+        return len(updates)
 
     def hybrid_search(
         self,
