@@ -62,12 +62,11 @@ function listSourceFiles(dir: string): string[] {
   return out;
 }
 
-describe("Fase 3 — Dual Login, Approval Gate y RBAC Formal", () => {
+describe("Fase 3 — Dual Login, Approval Gate y RBAC Formal (sin cuentas demo)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv("SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role");
-    vi.stubEnv("ALLOW_DEMO_STUDENT", "false");
     mockServerGetUser.mockResolvedValue({ data: { user: null }, error: null });
     mockMiddlewareGetUser.mockResolvedValue({ data: { user: null }, error: null });
   });
@@ -76,35 +75,35 @@ describe("Fase 3 — Dual Login, Approval Gate y RBAC Formal", () => {
     vi.unstubAllEnvs();
   });
 
-  it("extractRoleFromSupabaseUser rechaza demo_teacher y roles desconocidos (fail-closed)", () => {
+  it("extractRoleFromSupabaseUser solo admite student, teacher y admin (rechaza roles demo/desconocidos)", () => {
     expect(extractRoleFromSupabaseUser({ app_metadata: { role: "admin" } })).toBe("admin");
     expect(extractRoleFromSupabaseUser({ app_metadata: { role: "teacher" } })).toBe("teacher");
-    expect(extractRoleFromSupabaseUser({ app_metadata: { role: "demo_student" } })).toBe(
-      "demo_student"
-    );
     expect(extractRoleFromSupabaseUser({ app_metadata: { role: "student" } })).toBe("student");
+    expect(extractRoleFromSupabaseUser({ app_metadata: { role: "demo_student" } })).toBeNull();
     expect(extractRoleFromSupabaseUser({ app_metadata: { role: "demo_teacher" } })).toBeNull();
     expect(extractRoleFromSupabaseUser({ app_metadata: { role: "superadmin" } })).toBeNull();
     expect(extractRoleFromSupabaseUser({})).toBe("student");
   });
 
-  it("sessionAuth rechaza cookie legacy alquimia_admin_session, demo_teacher y cuentas sin approved=true", async () => {
+  it("sessionAuth rechaza cookie legacy, roles demo y cuentas sin approved=true; admin pasa sin approved", async () => {
     const reqLegacy = new NextRequest("http://localhost:3100/api/admin/documents", {
       headers: { cookie: "alquimia_admin_session=cualquier-token-legacy" },
     });
     expect(await getAuthenticatedSession(reqLegacy)).toBeNull();
 
-    mockServerGetUser.mockResolvedValueOnce({
-      data: {
-        user: {
-          id: "u-old",
-          email: "old@alquimia.es",
-          app_metadata: { role: "demo_teacher", approved: true },
+    for (const invalidRole of ["demo_teacher", "demo_student"]) {
+      mockServerGetUser.mockResolvedValueOnce({
+        data: {
+          user: {
+            id: `u-${invalidRole}`,
+            email: `${invalidRole}@alquimia.es`,
+            app_metadata: { role: invalidRole, approved: true },
+          },
         },
-      },
-      error: null,
-    });
-    expect(await getAuthenticatedSession()).toBeNull();
+        error: null,
+      });
+      expect(await getAuthenticatedSession()).toBeNull();
+    }
 
     mockServerGetUser.mockResolvedValueOnce({
       data: {
@@ -144,37 +143,21 @@ describe("Fase 3 — Dual Login, Approval Gate y RBAC Formal", () => {
     const adminSession = await getAuthenticatedSession();
     expect(adminSession?.role).toBe("admin");
 
-    // demo_student bloqueado si ALLOW_DEMO_STUDENT !== 'true'
+    // Student y teacher aprobados pasan correctamente
     mockServerGetUser.mockResolvedValueOnce({
       data: {
         user: {
-          id: "u-demo",
-          email: "demo@alquimia.es",
-          app_metadata: { role: "demo_student" },
+          id: "u-student-ok",
+          email: "student@alquimia.es",
+          app_metadata: { role: "student", approved: true },
         },
       },
       error: null,
     });
-    expect(await getAuthenticatedSession()).toBeNull();
-
-    // demo_student permitido cuando ALLOW_DEMO_STUDENT === 'true'
-    vi.stubEnv("ALLOW_DEMO_STUDENT", "true");
-    mockServerGetUser.mockResolvedValueOnce({
-      data: {
-        user: {
-          id: "u-demo",
-          email: "demo@alquimia.es",
-          app_metadata: { role: "demo_student" },
-        },
-      },
-      error: null,
-    });
-    const demoSession = await getAuthenticatedSession();
-    expect(demoSession?.role).toBe("demo_student");
+    expect((await getAuthenticatedSession())?.role).toBe("student");
   });
 
   it("middleware aplica fail-closed en /admin/* y /dashboard", async () => {
-    // /admin sin sesión -> /login/profesor
     const resAnon = await updateSession(
       new NextRequest("http://localhost:3100/admin", {
         headers: { cookie: "alquimia_admin_session=token-legacy-invalido" },
@@ -183,7 +166,6 @@ describe("Fase 3 — Dual Login, Approval Gate y RBAC Formal", () => {
     expect(resAnon.status).toBe(307);
     expect(resAnon.headers.get("location")).toContain("/login/profesor?next=%2Fadmin");
 
-    // /admin con demo_teacher -> 307 unauthorized
     mockMiddlewareGetUser.mockResolvedValueOnce({
       data: {
         user: {
@@ -198,7 +180,20 @@ describe("Fase 3 — Dual Login, Approval Gate y RBAC Formal", () => {
     expect(resDemoTeacher.status).toBe(307);
     expect(resDemoTeacher.headers.get("location")).toContain("error=unauthorized");
 
-    // /admin con teacher SIN aprobar -> 307 pending_approval
+    mockMiddlewareGetUser.mockResolvedValueOnce({
+      data: {
+        user: {
+          id: "u-ds",
+          email: "old-student@alquimia.es",
+          app_metadata: { role: "demo_student", approved: true },
+        },
+      },
+      error: null,
+    });
+    const resDemoStudent = await updateSession(new NextRequest("http://localhost:3100/dashboard"));
+    expect(resDemoStudent.status).toBe(307);
+    expect(resDemoStudent.headers.get("location")).toContain("error=unauthorized");
+
     mockMiddlewareGetUser.mockResolvedValueOnce({
       data: {
         user: {
@@ -213,7 +208,6 @@ describe("Fase 3 — Dual Login, Approval Gate y RBAC Formal", () => {
     expect(resTeacherPending.status).toBe(307);
     expect(resTeacherPending.headers.get("location")).toContain("error=pending_approval");
 
-    // /admin con teacher aprobado -> 200
     mockMiddlewareGetUser.mockResolvedValueOnce({
       data: {
         user: {
@@ -227,7 +221,6 @@ describe("Fase 3 — Dual Login, Approval Gate y RBAC Formal", () => {
     const resTeacherOk = await updateSession(new NextRequest("http://localhost:3100/admin"));
     expect(resTeacherOk.status).toBe(200);
 
-    // /dashboard con student sin aprobar -> 307 pending_approval
     mockMiddlewareGetUser.mockResolvedValueOnce({
       data: {
         user: {
@@ -245,7 +238,6 @@ describe("Fase 3 — Dual Login, Approval Gate y RBAC Formal", () => {
     expect(resStudentPending.headers.get("location")).toContain("/login/alumno");
     expect(resStudentPending.headers.get("location")).toContain("error=pending_approval");
 
-    // /admin con admin -> 200
     mockMiddlewareGetUser.mockResolvedValueOnce({
       data: {
         user: {
@@ -267,6 +259,7 @@ describe("Fase 3 — Dual Login, Approval Gate y RBAC Formal", () => {
     expect(resolvePostLoginPath("student", "/admin")).toBe("/dashboard");
     expect(resolvePostLoginPath("student", "/login/alumno")).toBe("/dashboard");
     expect(resolvePostLoginPath("demo_teacher", "/admin")).toBe("/dashboard");
+    expect(resolvePostLoginPath("demo_student", "/admin")).toBe("/dashboard");
   });
 
   it("teacher aprobado recibe 403 en endpoints exclusivos de admin", async () => {
@@ -332,7 +325,7 @@ describe("Fase 3 — Dual Login, Approval Gate y RBAC Formal", () => {
     expect(resBulkDelete.status).toBe(403);
   });
 
-  it("no existen referencias runtime a auth legacy ni demo_teacher en src/", () => {
+  it("no existen referencias runtime a auth legacy ni cuentas demo en src/", () => {
     const files = listSourceFiles(path.resolve(process.cwd(), "src")).filter(
       (file) => !file.includes(`${path.sep}__tests__${path.sep}`)
     );
@@ -340,6 +333,11 @@ describe("Fase 3 — Dual Login, Approval Gate y RBAC Formal", () => {
       "/api/admin/auth/login",
       "ALLOW_LEGACY_ADMIN_AUTH",
       "alquimia_admin_session",
+      "demo_student",
+      "demo-student",
+      "ALLOW_DEMO_STUDENT",
+      "DEMO_STUDENT_EMAIL",
+      "DEMO_STUDENT_PASSWORD",
       "demo_teacher",
       "DemoAlumno2026",
     ];

@@ -1,24 +1,25 @@
 -- ==============================================================================
--- Fase 3: Rol formal 'teacher', retirada de 'demo_teacher' y tabla access_requests
+-- Fase 3: Roles formales ('student', 'teacher', 'admin') y tabla access_requests
+-- Retira completamente los roles legacy 'demo_teacher' y 'demo_student'.
 -- NOTA: NO aplicar automáticamente en remoto. Ejecutar manualmente tras revisión.
 -- ==============================================================================
 
--- 1. Migración previa segura por si existiera alguna fila legacy con role = 'demo_teacher'.
+-- 1. Migración previa segura por si existiera alguna fila legacy con role IN ('demo_teacher', 'demo_student').
 --    No borra datos; la pasa a 'student' para revisión manual del administrador.
 UPDATE public.profiles
 SET role = 'student',
     updated_at = NOW()
-WHERE role = 'demo_teacher';
+WHERE role IN ('demo_teacher', 'demo_student');
 
--- 2. Ampliar CHECK de public.profiles.role a ('student', 'demo_student', 'teacher', 'admin')
+-- 2. Restringir CHECK de public.profiles.role únicamente a ('student', 'teacher', 'admin')
 ALTER TABLE public.profiles
     DROP CONSTRAINT IF EXISTS profiles_role_check;
 
 ALTER TABLE public.profiles
     ADD CONSTRAINT profiles_role_check
-    CHECK (role IN ('student', 'demo_student', 'teacher', 'admin'));
+    CHECK (role IN ('student', 'teacher', 'admin'));
 
--- 3. Alinear trigger handle_new_user con los roles formales (sin 'demo_teacher')
+-- 3. Alinear trigger handle_new_user con los roles formales
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -29,7 +30,7 @@ DECLARE
     initial_role TEXT;
 BEGIN
     initial_role := COALESCE(NEW.raw_app_meta_data ->> 'role', 'student');
-    IF initial_role NOT IN ('student', 'demo_student', 'teacher', 'admin') THEN
+    IF initial_role NOT IN ('student', 'teacher', 'admin') THEN
         initial_role := 'student';
     END IF;
 

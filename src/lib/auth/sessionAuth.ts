@@ -23,21 +23,15 @@ export interface AuthenticatedSession {
   approved: boolean;
 }
 
-export function isDemoStudentEnabled(): boolean {
-  return process.env.ALLOW_DEMO_STUDENT === 'true';
-}
-
 /**
  * Política central fail-closed:
  * - Roles inválidos o retirados: siempre denegados.
  * - admin: permitido sin requerir flag approved adicional.
- * - demo_student: solo permitido cuando ALLOW_DEMO_STUDENT === 'true'.
  * - student y teacher: requieren app_metadata.approved === true.
  */
 export function isRoleAllowedAccess(role: AppRole | null, approved: boolean): boolean {
   if (!role) return false;
   if (role === 'admin') return true;
-  if (role === 'demo_student') return isDemoStudentEnabled();
   return approved === true;
 }
 

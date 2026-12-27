@@ -1,7 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
-const VALID_ROLES = new Set(['student', 'demo_student', 'teacher', 'admin']);
+const VALID_ROLES = new Set(['student', 'teacher', 'admin']);
 const ADMIN_PANEL_ROLES = new Set(['admin', 'teacher']);
 
 const PROTECTED_APP_PREFIXES = [
@@ -28,7 +28,6 @@ function isApprovedAccess(
 ): boolean {
   if (!user || !role) return false;
   if (role === 'admin') return true;
-  if (role === 'demo_student') return process.env.ALLOW_DEMO_STUDENT === 'true';
   return user.app_metadata?.approved === true;
 }
 
@@ -124,7 +123,7 @@ export async function updateSession(request: NextRequest) {
     return redirectTo(request, '/login/profesor', nextPath, errorCode);
   }
 
-  // 2. Protección fail-closed de rutas de aplicación (exige sesión + aprobación o demo_student activo)
+  // 2. Protección fail-closed de rutas de aplicación (exige sesión + aprobación manual)
   if (isProtectedAppRoute(url.pathname)) {
     if (authenticatedUser && role && accessAllowed) {
       return supabaseResponse;
@@ -133,11 +132,9 @@ export async function updateSession(request: NextRequest) {
     const loginPath = role === 'teacher' ? '/login/profesor' : '/login/alumno';
     const errorCode = !authenticatedUser
       ? undefined
-      : role === 'demo_student' && process.env.ALLOW_DEMO_STUDENT !== 'true'
-        ? 'demo_disabled'
-        : !role
-          ? 'unauthorized'
-          : 'pending_approval';
+      : !role
+        ? 'unauthorized'
+        : 'pending_approval';
 
     return redirectTo(request, loginPath, nextPath, errorCode);
   }

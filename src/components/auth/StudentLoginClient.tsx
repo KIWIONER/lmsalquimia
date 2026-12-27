@@ -3,25 +3,20 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { GraduationCap, Sparkles } from 'lucide-react';
+import { GraduationCap } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { extractRoleFromSupabaseUser, isUserApproved } from '@/lib/auth/roles';
 import { buildNextQuery, resolvePostLoginPath } from '@/lib/auth/redirect';
 import { getErrorMessage } from '@/lib/shared/errors';
 import AccessRequestForm from './AccessRequestForm';
 
-interface StudentLoginClientProps {
-  allowDemoStudent: boolean;
-}
-
 const ERROR_MESSAGES: Record<string, string> = {
   pending_approval: 'Tu cuenta está pendiente de aprobación manual por el administrador.',
   unauthorized: 'Tu cuenta no tiene un rol válido para acceder a la plataforma.',
-  demo_disabled: 'El acceso Demo Alumno está deshabilitado actualmente.',
   'auth-failed': 'No se pudo completar la verificación de acceso.',
 };
 
-export default function StudentLoginClient({ allowDemoStudent }: StudentLoginClientProps) {
+export default function StudentLoginClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const rawNext = searchParams.get('next');
@@ -32,7 +27,6 @@ export default function StudentLoginClient({ allowDemoStudent }: StudentLoginCli
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [demoLoading, setDemoLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(
     queryError ? ERROR_MESSAGES[queryError] || null : null
   );
@@ -59,10 +53,6 @@ export default function StudentLoginClient({ allowDemoStudent }: StudentLoginCli
         await supabase.auth.signOut().catch(() => {});
         throw new Error('Esta cuenta no tiene un rol válido activo.');
       }
-      if (role === 'demo_student' && !allowDemoStudent) {
-        await supabase.auth.signOut().catch(() => {});
-        throw new Error('El acceso Demo Alumno está deshabilitado actualmente.');
-      }
       if ((role === 'student' || role === 'teacher') && !approved) {
         await supabase.auth.signOut().catch(() => {});
         throw new Error('Tu cuenta está pendiente de aprobación manual por el administrador.');
@@ -75,32 +65,6 @@ export default function StudentLoginClient({ allowDemoStudent }: StudentLoginCli
       setErrorMsg(getErrorMessage(err) || 'Error en la autenticación.');
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleDemoStudent = async () => {
-    setDemoLoading(true);
-    setErrorMsg(null);
-    try {
-      const res = await fetch('/api/auth/demo-student', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(rawNext ? { next: rawNext } : {}),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        redirectTo?: string;
-        error?: string;
-      };
-      if (!res.ok) {
-        setErrorMsg(data.error || 'No se pudo iniciar la sesión Demo Alumno.');
-        return;
-      }
-      router.push(data.redirectTo || '/dashboard');
-      router.refresh();
-    } catch {
-      setErrorMsg('No se pudo conectar con el servidor para iniciar la demo.');
-    } finally {
-      setDemoLoading(false);
     }
   };
 
@@ -196,29 +160,12 @@ export default function StudentLoginClient({ allowDemoStudent }: StudentLoginCli
 
               <button
                 type="submit"
-                disabled={loading || demoLoading}
+                disabled={loading}
                 className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-lg shadow-emerald-600/20 transition-all disabled:opacity-50"
               >
                 {loading ? 'Verificando...' : 'Entrar como Alumno'}
               </button>
             </form>
-
-            {allowDemoStudent && (
-              <div className="pt-4 border-t border-slate-100 space-y-2.5">
-                <button
-                  type="button"
-                  disabled={loading || demoLoading}
-                  onClick={handleDemoStudent}
-                  className="w-full py-2.5 px-4 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-bold text-xs uppercase tracking-wider transition-all disabled:opacity-50 inline-flex items-center justify-center gap-2"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  {demoLoading ? 'Iniciando Demo...' : 'Probar Demo Alumno'}
-                </button>
-                <p className="text-[11px] text-center text-slate-400">
-                  Acceso limitado de solo lectura con cuota diaria controlada.
-                </p>
-              </div>
-            )}
           </>
         ) : (
           <AccessRequestForm

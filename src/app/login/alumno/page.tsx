@@ -4,8 +4,6 @@ import StudentLoginClient from '@/components/auth/StudentLoginClient';
 export const dynamic = 'force-dynamic';
 
 export default function StudentLoginPage() {
-  const allowDemoStudent = process.env.ALLOW_DEMO_STUDENT === 'true';
-
   return (
     <Suspense
       fallback={
@@ -14,7 +12,7 @@ export default function StudentLoginPage() {
         </div>
       }
     >
-      <StudentLoginClient allowDemoStudent={allowDemoStudent} />
+      <StudentLoginClient />
     </Suspense>
   );
 }

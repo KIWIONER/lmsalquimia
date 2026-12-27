@@ -12,7 +12,6 @@ const ERROR_MESSAGES: Record<string, string> = {
   'auth-failed': 'No se pudo completar la verificación de acceso.',
   pending_approval: 'Tu cuenta está pendiente de aprobación manual.',
   unauthorized: 'Tu cuenta no tiene permisos para acceder a esa sección.',
-  demo_disabled: 'El acceso Demo Alumno está deshabilitado.',
 };
 
 export default async function LoginSelectorPage({ searchParams }: LoginSelectorPageProps) {

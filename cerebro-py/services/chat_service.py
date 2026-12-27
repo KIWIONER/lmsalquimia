@@ -34,15 +34,26 @@ async def _fetch_supabase_context(query: str) -> str:
         from urllib.parse import quote
 
         words = [w.lower() for w in query.replace("?", "").replace("¿", "").split() if len(w) > 3]
-        kw = _escape_postgrest_like(words[0] if words else "nutricion")
+        kw = _escape_postgrest_like(words[0] if words else "ciencia")
         encoded_kw = quote(kw, safe="")
         async with httpx.AsyncClient(timeout=2.0) as client:
             res = await client.get(
-                f"{SUPABASE_URL}/rest/v1/tarjetas?contenido=ilike.*{encoded_kw}*&select=titulo,contenido&limit=2",
+                (
+                    f"{SUPABASE_URL}/rest/v1/tarjetas"
+                    f"?contenido=ilike.*{encoded_kw}*"
+                    "&select=titulo,contenido,documentos!inner(estado)"
+                    "&documentos.estado=eq.publicado"
+                    "&limit=2"
+                ),
                 headers=HEADERS,
             )
             if res.status_code == 200 and res.json():
-                items = res.json()
+                items = [
+                    i
+                    for i in res.json()
+                    if isinstance(i.get("documentos"), dict)
+                    and i["documentos"].get("estado") == "publicado"
+                ]
                 return " ".join([i.get("contenido", "")[:220] for i in items])
     except Exception:
         pass
@@ -56,10 +67,12 @@ async def stream_rag_tutor(
     rama_cientifica: Optional[str] = None,
     vector_repo: Optional[VectorRepository] = None,
     router: Optional[LLMRouter] = None,
+    include_drafts: bool = False,
 ) -> AsyncGenerator[str, None]:
     """
     Pipeline RAG del Profesor Alquimia:
-    Guardrail entrada -> Retrieval Híbrido -> LLM Router (con Fallback) -> Guardrail numérico -> SSE.
+    Guardrail entrada -> Retrieval Híbrido (estado='publicado' obligatorio) ->
+    Descarte defensivo -> LLM Router (con Fallback) -> Guardrail numérico -> SSE.
     """
     if detect_prompt_injection(query):
         msg = (
@@ -71,11 +84,27 @@ async def stream_rag_tutor(
         return
 
     repo = vector_repo or _default_vector_repo
-    filters = {"rama_cientifica": rama_cientifica} if rama_cientifica else None
-    hits = repo.hybrid_search(query, top_k=3, filters=filters)
-    rag_context = "\n".join(h.get("contenido_markdown", "") for h in hits if h.get("contenido_markdown"))
+    filters: dict[str, str] = {}
+    if rama_cientifica:
+        filters["rama_cientifica"] = rama_cientifica
+    if not include_drafts:
+        filters["estado"] = "publicado"
 
-    if not rag_context:
+    hits = repo.hybrid_search(
+        query,
+        top_k=3,
+        filters=filters or None,
+        include_drafts=include_drafts,
+    )
+    # Descarte defensivo: nunca incluir puntos sin estado='publicado' en contexto público
+    safe_hits = [
+        h
+        for h in hits
+        if (include_drafts or h.get("estado") == "publicado") and h.get("contenido_markdown")
+    ]
+    rag_context = "\n".join(h["contenido_markdown"] for h in safe_hits)
+
+    if not rag_context and not include_drafts:
         rag_context = await _fetch_supabase_context(query)
 
     full_response = ""

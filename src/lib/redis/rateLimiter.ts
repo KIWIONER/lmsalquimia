@@ -8,8 +8,6 @@ export type RateLimitFeature =
   | "quiz"
   | "admin_login"
   | "storage_view"
-  | "demo_daily"
-  | "demo_student_login"
   | "access_request";
 
 export function getClientIp(request: Request): string {
@@ -31,14 +29,8 @@ function getFeatureLimit(feature: RateLimitFeature): { max: number; windowSec: n
       return { max: 10, windowSec: 900 };
     case "storage_view":
       return { max: 60, windowSec: 3600 };
-    case "demo_student_login":
-      return { max: 10, windowSec: 900 };
     case "access_request":
       return { max: 5, windowSec: 3600 };
-    case "demo_daily": {
-      const parsed = Number.parseInt(process.env.DEMO_DAILY_LIMIT || "10", 10);
-      return { max: Number.isFinite(parsed) && parsed > 0 ? parsed : 10, windowSec: 86400 };
-    }
   }
 }
 

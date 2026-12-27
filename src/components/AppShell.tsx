@@ -14,21 +14,21 @@ import { Lock } from 'lucide-react';
 interface NavLinkItem {
   name: string;
   href: string;
-  lockedForDemo?: boolean;
+  adminOnly?: boolean;
 }
 
 interface ActiveUser {
   email: string;
-  role: 'admin' | 'teacher' | 'demo_student' | 'student';
+  role: 'admin' | 'teacher' | 'student';
 }
 
 const BASE_NAV_LINKS: NavLinkItem[] = [
   { name: 'Dashboard', href: '/dashboard' },
-  { name: 'Planificación', href: '/planificacion', lockedForDemo: true },
+  { name: 'Planificación', href: '/planificacion', adminOnly: true },
   { name: 'Calendario', href: '/calendario' },
   { name: 'Biblioteca', href: '/biblioteca' },
-  { name: 'Evaluación', href: '/evaluacion', lockedForDemo: true },
-  { name: 'Historial', href: '/historial', lockedForDemo: true },
+  { name: 'Evaluación', href: '/evaluacion', adminOnly: true },
+  { name: 'Historial', href: '/historial', adminOnly: true },
 ];
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
@@ -61,9 +61,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         if (user) {
           const rawRole = user.app_metadata?.role;
           const role: ActiveUser['role'] =
-            rawRole === 'admin' ||
-            rawRole === 'teacher' ||
-            rawRole === 'demo_student'
+            rawRole === 'admin' || rawRole === 'teacher'
               ? rawRole
               : 'student';
           setActiveUser({ email: user.email || '', role });
@@ -121,12 +119,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
         <div className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-500">
           {navLinks.map((link) => {
-            const isLocked = Boolean(link.lockedForDemo && !isFullAdmin);
+            const isLocked = Boolean(link.adminOnly && !isFullAdmin);
             return isLocked ? (
               <span
                 key={link.href}
                 aria-disabled="true"
-                title="Bloqueado en modo demo"
+                title="Disponible solo para administradores"
                 className="inline-flex items-center gap-1.5 text-slate-300 cursor-not-allowed select-none py-2"
               >
                 <Lock className="w-3.5 h-3.5" aria-hidden="true" />
@@ -152,9 +150,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   ? 'Administrador'
                   : activeUser?.role === 'teacher'
                     ? 'Docente'
-                    : activeUser?.role === 'demo_student'
-                      ? 'Demo Alumno'
-                      : 'Alumno FP'}
+                    : 'Alumno FP'}
               </span>
               <span className="text-xs font-semibold text-slate-900">
                 {activeUser?.email || 'User Alquimia'}

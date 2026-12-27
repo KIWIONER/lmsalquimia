@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from schemas.dataset import DatasetRecord
 from services.chunker import create_hierarchical_chunks
+from services.embedding_client import EmbeddingClient, HttpEmbeddingClient
 from services.hash_manager import (
     DEFAULT_EMBEDDING_MODEL_ID,
     classify_hash_action,
@@ -54,7 +55,10 @@ def task_generate_qa_pairs(children: List[DatasetRecord]) -> List[Dict[str, Any]
 def task_idempotent_load(
     children: List[DatasetRecord],
     repo: VectorRepository,
-    model_id: str = DEFAULT_EMBEDDING_MODEL_ID
+    model_id: str = DEFAULT_EMBEDDING_MODEL_ID,
+    embedding_client: Optional[EmbeddingClient] = None,
+    estado: str = "borrador",
+    s3_key: Optional[str] = None,
 ) -> Dict[str, int]:
     """
     Evalúa cada micro-chunk hijo contra la base de datos aplicando la máquina de estados:
@@ -64,6 +68,7 @@ def task_idempotent_load(
     """
     chunk_ids = [c.id for c in children]
     existing_hashes = repo.get_existing_hashes(chunk_ids)
+    embedder = embedding_client
 
     stats = {
         "skipped": 0,
@@ -84,18 +89,22 @@ def task_idempotent_load(
             continue
 
         elif action == "BACKFILL_VECTOR_ONLY":
-            # Simular embedding de 1024 dimensiones para BAAI/bge-m3
-            simulated_vec = [0.01] * 1024
-            repo.backfill_embedding(child.id, e_hash, simulated_vec)
+            active_embedder = embedder or HttpEmbeddingClient(model=model_id)
+            dense_vec = active_embedder.embed_query(child.contenido_markdown)
+            repo.backfill_embedding(child.id, e_hash, dense_vec)
             stats["backfilled"] += 1
 
         elif action == "UPSERT_TEXT_AND_VECTOR":
-            simulated_vec = [0.01] * 1024
+            dense_vec: Optional[List[float]] = None
+            if embedder is not None:
+                dense_vec = embedder.embed_query(child.contenido_markdown)
             vec_rec = HybridVectorRecord(
                 id=child.id,
                 parent_id=child.parent_id,
                 asignatura=child.asignatura,
                 documento_origen=child.documento_origen,
+                estado=estado,
+                s3_key=s3_key,
                 unidad=child.seccion,
                 pagina_inicio=child.pagina_inicio,
                 pagina_fin=child.pagina_fin,
@@ -108,7 +117,7 @@ def task_idempotent_load(
                     "poblacion": child.metadata.poblacion,
                     "contiene_tablas": child.metadata.contiene_tablas
                 },
-                embedding=simulated_vec
+                embedding=dense_vec,
             )
             repo.upsert_chunk(vec_rec)
             stats["upserted"] += 1
@@ -120,7 +129,10 @@ def task_idempotent_load(
 def run_etl_pipeline(
     records: List[DatasetRecord],
     repo: Optional[VectorRepository] = None,
-    model_id: str = DEFAULT_EMBEDDING_MODEL_ID
+    model_id: str = DEFAULT_EMBEDDING_MODEL_ID,
+    embedding_client: Optional[EmbeddingClient] = None,
+    estado: str = "borrador",
+    s3_key: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Punto de entrada orquestado que ejecuta el pipeline ETL completo con idempotencia.
@@ -128,10 +140,13 @@ def run_etl_pipeline(
     :param records: Registros extraídos en gallego.
     :param repo: Repositorio vectorial Qdrant (se crea uno por defecto si no se pasa).
     :param model_id: Modelo de embeddings utilizado.
+    :param embedding_client: Cliente de embeddings fail-closed (opcional en tests en memoria).
+    :param estado: Estado de publicación ('borrador' por defecto, fail-closed).
+    :param s3_key: Clave S3 de origen (opcional).
     :return: Diccionario con métricas de ejecución y artefactos generados.
     """
     if repo is None:
-        repo = QdrantVectorRepository()
+        repo = QdrantVectorRepository(embedding_client=embedding_client)
 
     # 1. Normalizar a castellano
     es_records = task_normalize_to_spanish(records)
@@ -143,7 +158,14 @@ def run_etl_pipeline(
     chatml_pairs = task_generate_qa_pairs(children)
 
     # 4. Carga Idempotente con Doble Hash
-    load_stats = task_idempotent_load(children, repo, model_id=model_id)
+    load_stats = task_idempotent_load(
+        children,
+        repo,
+        model_id=model_id,
+        embedding_client=embedding_client,
+        estado=estado,
+        s3_key=s3_key,
+    )
 
     return {
         "status": "SUCCESS",

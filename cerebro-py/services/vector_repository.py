@@ -1,6 +1,16 @@
 """
 Repositorio Vectorial Desacoplado con Búsqueda Híbrida (Densa + Dispersa) e Idempotencia Doble-Hash.
-LMS Alquimia - Fase 2: RAG Científico en Qdrant.
+LMS Alquimia - Fase 3: RAG Científico en Qdrant (alquimia_ciencia_v2, BAAI/bge-m3 1024d).
+
+Esquema v2:
+- Vector denso: `EMBEDDING_DIMENSION` (1024d) con distancia Cosine.
+- Vector disperso científico: `sparse_terms` (TF normalizado que preserva unidades y fórmulas
+  como mmol/L, µg, ATP, CYP3A4) almacenado en payload para reranking híbrido explícito.
+- Índices keyword: estado, asignatura, rama_cientifica, documento_id, tarjeta_id, s3_key, content_hash.
+- Fail-closed estricto:
+  - Sin fallback a vectores cero, aleatorios, hash o mock en QdrantVectorRepository.
+  - Aborta con QdrantSchemaMismatchError si la colección existente no coincide en dimensión.
+  - Filtro obligatorio estado = 'publicado' salvo flag interno explícito include_drafts=True.
 """
 import hashlib
 import math
@@ -10,7 +20,27 @@ from typing import Any, Dict, List, Optional, Protocol, Tuple
 import httpx
 from pydantic import BaseModel, Field
 
-from config import QDRANT_API_KEY, QDRANT_COLLECTION, QDRANT_URL
+from config import EMBEDDING_DIMENSION, QDRANT_API_KEY, QDRANT_COLLECTION, QDRANT_URL
+from services.embedding_client import (
+    EmbeddingClient,
+    EmbeddingDimensionError,
+    HttpEmbeddingClient,
+    validate_embedding_vector,
+)
+
+COLLECTION_SCHEMA_V2_INDEXES: Tuple[str, ...] = (
+    "estado",
+    "asignatura",
+    "rama_cientifica",
+    "documento_id",
+    "tarjeta_id",
+    "s3_key",
+    "content_hash",
+)
+
+
+class QdrantSchemaMismatchError(RuntimeError):
+    """La colección existente en Qdrant no coincide con la dimensión esperada."""
 
 
 def tokenize_scientific_terms(text: str) -> List[str]:
@@ -19,7 +49,7 @@ def tokenize_scientific_terms(text: str) -> List[str]:
 
 
 def compute_deterministic_dense_vector(text: str, dim: int = 64) -> List[float]:
-    """Vector denso determinista ligero (útil para tests herméticos y fallback sin GPU)."""
+    """Vector denso determinista SOLO para tests herméticos en InMemoryVectorRepository."""
     vec = [0.0] * dim
     tokens = tokenize_scientific_terms(text)
     if not tokens:
@@ -45,12 +75,54 @@ def compute_sparse_terms(text: str) -> Dict[str, float]:
     return {t: round(c / total, 6) for t, c in counts.items()}
 
 
+def _extract_collection_vector_size(collection_info: Dict[str, Any]) -> Optional[int]:
+    """Extrae la dimensión de vector configurada en la respuesta de GET /collections/{name}."""
+    vectors = (
+        collection_info.get("result", {})
+        .get("config", {})
+        .get("params", {})
+        .get("vectors")
+    )
+    if not isinstance(vectors, dict):
+        return None
+    if "size" in vectors and isinstance(vectors["size"], int):
+        return vectors["size"]
+    dense = vectors.get("dense")
+    if isinstance(dense, dict) and isinstance(dense.get("size"), int):
+        return dense["size"]
+    return None
+
+
+def _enforce_published_filter(
+    filters: Optional[Dict[str, str]],
+    include_drafts: bool,
+) -> Dict[str, str]:
+    """
+    Fuerza estado='publicado' salvo que include_drafts=True sea pasado internamente.
+    Ignora cualquier intento del llamante de relajar u omitir 'estado' cuando include_drafts=False.
+    """
+    effective = {
+        k: v
+        for k, v in (filters or {}).items()
+        if k != "estado" and v
+    }
+    if not include_drafts:
+        effective["estado"] = "publicado"
+    elif filters and filters.get("estado"):
+        effective["estado"] = filters["estado"]
+    return effective
+
+
 class HybridVectorRecord(BaseModel):
     id: str
     parent_id: Optional[str] = None
-    rama_cientifica: str = "nutricion"
+    rama_cientifica: str = "general"
     asignatura: str = "general"
     documento_origen: str = ""
+    documento_id: Optional[str] = None
+    tarjeta_id: Optional[str] = None
+    estado: str = "borrador"  # Fail-closed: requiere 'publicado' explícito para ser visible en RAG
+    s3_key: Optional[str] = None
     unidad: str = ""
     pagina_inicio: int = 1
     pagina_fin: int = 1
@@ -79,6 +151,7 @@ class VectorRepository(Protocol):
         query_text: str,
         top_k: int = 5,
         filters: Optional[Dict[str, str]] = None,
+        include_drafts: bool = False,
     ) -> List[Dict[str, Any]]:
         ...
 
@@ -119,13 +192,18 @@ class InMemoryVectorRepository:
         query_text: str,
         top_k: int = 5,
         filters: Optional[Dict[str, str]] = None,
+        include_drafts: bool = False,
     ) -> List[Dict[str, Any]]:
         q_dense = compute_deterministic_dense_vector(query_text)
         q_sparse = compute_sparse_terms(query_text)
+        effective_filters = _enforce_published_filter(filters, include_drafts=include_drafts)
 
         scored: List[Tuple[float, HybridVectorRecord]] = []
         for rec in self._store.values():
-            if filters and not _matches_filters(rec, filters):
+            if not _matches_filters(rec, effective_filters):
+                continue
+            # Descarte defensivo explícito de borradores/payloads incompletos
+            if not include_drafts and rec.estado != "publicado":
                 continue
 
             dense_vec = rec.embedding or compute_deterministic_dense_vector(rec.contenido_markdown)
@@ -143,9 +221,14 @@ class InMemoryVectorRepository:
             {
                 "id": rec.id,
                 "score": round(score, 4),
+                "estado": rec.estado,
                 "rama_cientifica": rec.rama_cientifica,
                 "asignatura": rec.asignatura,
                 "documento_origen": rec.documento_origen,
+                "documento_id": rec.documento_id,
+                "tarjeta_id": rec.tarjeta_id,
+                "s3_key": rec.s3_key,
+                "content_hash": rec.content_hash,
                 "pagina_inicio": rec.pagina_inicio,
                 "contenido_markdown": rec.contenido_markdown,
             }
@@ -154,19 +237,25 @@ class InMemoryVectorRepository:
 
 
 class QdrantVectorRepository:
-    """Cliente REST para Qdrant con soporte híbrido (vectores densos + payload indexes)."""
+    """Cliente REST fail-closed para Qdrant v2 (1024d Cosine + sparse_terms + payload indexes)."""
 
     def __init__(
         self,
         url: str = QDRANT_URL,
         api_key: str = QDRANT_API_KEY,
         collection: str = QDRANT_COLLECTION,
-        vector_size: int = 64,
+        vector_size: int = EMBEDDING_DIMENSION,
+        embedding_client: Optional[EmbeddingClient] = None,
+        http_client: Optional[httpx.Client] = None,
     ) -> None:
         self.url = url.rstrip("/")
         self.api_key = api_key
         self.collection = collection
-        self.vector_size = vector_size
+        self.vector_size = int(vector_size)
+        self.embedding_client: EmbeddingClient = embedding_client or HttpEmbeddingClient(
+            dimension=self.vector_size
+        )
+        self._http_client = http_client
 
     def _headers(self) -> Dict[str, str]:
         headers = {"Content-Type": "application/json"}
@@ -174,129 +263,182 @@ class QdrantVectorRepository:
             headers["api-key"] = self.api_key
         return headers
 
-    def ensure_collection(self) -> None:
+    def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        url = f"{self.url}{path}"
+        if self._http_client is not None:
+            return self._http_client.request(method, url, headers=self._headers(), **kwargs)
         with httpx.Client(timeout=10.0) as client:
-            res = client.get(
-                f"{self.url}/collections/{self.collection}",
-                headers=self._headers(),
+            return client.request(method, url, headers=self._headers(), **kwargs)
+
+    def _ensure_payload_indexes(self) -> None:
+        for field_name in COLLECTION_SCHEMA_V2_INDEXES:
+            res = self._request(
+                "PUT",
+                f"/collections/{self.collection}/index",
+                json={"field_name": field_name, "field_schema": "keyword"},
             )
-            if res.status_code == 404:
-                client.put(
-                    f"{self.url}/collections/{self.collection}",
-                    headers=self._headers(),
-                    json={
-                        "vectors": {"size": self.vector_size, "distance": "Cosine"},
-                    },
-                ).raise_for_status()
-                for field_name in ("rama_cientifica", "asignatura", "documento_origen"):
-                    client.put(
-                        f"{self.url}/collections/{self.collection}/index",
-                        headers=self._headers(),
-                        json={"field_name": field_name, "field_schema": "keyword"},
-                    )
+            res.raise_for_status()
+
+    def ensure_collection(self) -> None:
+        res = self._request("GET", f"/collections/{self.collection}")
+        if res.status_code == 404:
+            create_res = self._request(
+                "PUT",
+                f"/collections/{self.collection}",
+                json={
+                    "vectors": {"size": self.vector_size, "distance": "Cosine"},
+                },
+            )
+            create_res.raise_for_status()
+            self._ensure_payload_indexes()
+            return
+
+        res.raise_for_status()
+        existing_size = _extract_collection_vector_size(res.json())
+        if existing_size != self.vector_size:
+            raise QdrantSchemaMismatchError(
+                f"La colección Qdrant '{self.collection}' tiene dimensión {existing_size}, "
+                f"pero se requiere {self.vector_size}. Abortando (fail-closed) sin modificarla."
+            )
+        self._ensure_payload_indexes()
 
     def get_existing_hashes(self, chunk_ids: List[str]) -> Dict[str, Tuple[str, str]]:
         if not chunk_ids:
             return {}
-        with httpx.Client(timeout=10.0) as client:
-            res = client.post(
-                f"{self.url}/collections/{self.collection}/points",
-                headers=self._headers(),
-                json={"ids": chunk_ids, "with_payload": ["content_hash", "embed_hash"]},
-            )
-            if res.status_code != 200:
-                return {}
-            out: Dict[str, Tuple[str, str]] = {}
-            for pt in res.json().get("result", []):
-                payload = pt.get("payload", {})
-                if "content_hash" in payload and "embed_hash" in payload:
-                    out[str(pt["id"])] = (payload["content_hash"], payload["embed_hash"])
-            return out
+        res = self._request(
+            "POST",
+            f"/collections/{self.collection}/points",
+            json={"ids": chunk_ids, "with_payload": ["content_hash", "embed_hash"]},
+        )
+        if res.status_code != 200:
+            return {}
+        out: Dict[str, Tuple[str, str]] = {}
+        for pt in res.json().get("result", []):
+            payload = pt.get("payload", {})
+            if "content_hash" in payload and "embed_hash" in payload:
+                out[str(pt["id"])] = (payload["content_hash"], payload["embed_hash"])
+        return out
 
     def upsert_chunk(self, record: HybridVectorRecord) -> bool:
-        dense_vec = record.embedding or compute_deterministic_dense_vector(
-            record.contenido_markdown, dim=self.vector_size
+        raw_vec = (
+            record.embedding
+            if record.embedding is not None
+            else self.embedding_client.embed_query(record.contenido_markdown)
         )
+        dense_vec = validate_embedding_vector(raw_vec, expected_dim=self.vector_size)
         sparse = record.sparse_terms or compute_sparse_terms(record.contenido_markdown)
-        with httpx.Client(timeout=10.0) as client:
-            res = client.put(
-                f"{self.url}/collections/{self.collection}/points",
-                headers=self._headers(),
-                json={
-                    "points": [
-                        {
-                            "id": record.id,
-                            "vector": dense_vec,
-                            "payload": {
-                                "parent_id": record.parent_id,
-                                "rama_cientifica": record.rama_cientifica,
-                                "asignatura": record.asignatura,
-                                "documento_origen": record.documento_origen,
-                                "unidad": record.unidad,
-                                "pagina_inicio": record.pagina_inicio,
-                                "pagina_fin": record.pagina_fin,
-                                "contenido_markdown": record.contenido_markdown,
-                                "content_hash": record.content_hash,
-                                "embed_hash": record.embed_hash,
-                                "sparse_terms": sparse,
-                            },
-                        }
-                    ]
-                },
-            )
-            res.raise_for_status()
-            return True
+        res = self._request(
+            "PUT",
+            f"/collections/{self.collection}/points",
+            json={
+                "points": [
+                    {
+                        "id": record.id,
+                        "vector": dense_vec,
+                        "payload": {
+                            "parent_id": record.parent_id,
+                            "rama_cientifica": record.rama_cientifica,
+                            "asignatura": record.asignatura,
+                            "documento_origen": record.documento_origen,
+                            "documento_id": record.documento_id,
+                            "tarjeta_id": record.tarjeta_id,
+                            "estado": record.estado,
+                            "s3_key": record.s3_key,
+                            "unidad": record.unidad,
+                            "pagina_inicio": record.pagina_inicio,
+                            "pagina_fin": record.pagina_fin,
+                            "contenido_markdown": record.contenido_markdown,
+                            "content_hash": record.content_hash,
+                            "embed_hash": record.embed_hash,
+                            "sparse_terms": sparse,
+                        },
+                    }
+                ]
+            },
+        )
+        res.raise_for_status()
+        return True
 
     def backfill_embedding(
         self, chunk_id: str, new_embed_hash: str, embedding: List[float]
     ) -> bool:
-        with httpx.Client(timeout=10.0) as client:
-            res = client.post(
-                f"{self.url}/collections/{self.collection}/points/payload",
-                headers=self._headers(),
-                json={"payload": {"embed_hash": new_embed_hash}, "points": [chunk_id]},
-            )
-            res.raise_for_status()
-            return True
+        dense_vec = validate_embedding_vector(embedding, expected_dim=self.vector_size)
+        vec_res = self._request(
+            "PUT",
+            f"/collections/{self.collection}/points/vectors",
+            json={"points": [{"id": chunk_id, "vector": dense_vec}]},
+        )
+        vec_res.raise_for_status()
+        payload_res = self._request(
+            "POST",
+            f"/collections/{self.collection}/points/payload",
+            json={"payload": {"embed_hash": new_embed_hash}, "points": [chunk_id]},
+        )
+        payload_res.raise_for_status()
+        return True
+
+    def count_points(self, exact: bool = True) -> int:
+        res = self._request(
+            "POST",
+            f"/collections/{self.collection}/points/count",
+            json={"exact": exact},
+        )
+        res.raise_for_status()
+        return int(res.json().get("result", {}).get("count", 0))
+
+    def scroll_sample(self, limit: int = 3) -> List[Dict[str, Any]]:
+        res = self._request(
+            "POST",
+            f"/collections/{self.collection}/points/scroll",
+            json={"limit": limit, "with_payload": True, "with_vector": False},
+        )
+        res.raise_for_status()
+        return list(res.json().get("result", {}).get("points", []))
 
     def hybrid_search(
         self,
         query_text: str,
         top_k: int = 5,
         filters: Optional[Dict[str, str]] = None,
+        include_drafts: bool = False,
     ) -> List[Dict[str, Any]]:
-        q_dense = compute_deterministic_dense_vector(query_text, dim=self.vector_size)
+        q_dense = validate_embedding_vector(
+            self.embedding_client.embed_query(query_text),
+            expected_dim=self.vector_size,
+        )
         q_sparse = compute_sparse_terms(query_text)
+        effective_filters = _enforce_published_filter(filters, include_drafts=include_drafts)
 
-        qdrant_filter = None
-        if filters:
-            qdrant_filter = {
-                "must": [
-                    {"key": k, "match": {"value": v}}
-                    for k, v in filters.items()
-                    if v
-                ]
-            }
+        qdrant_filter = {
+            "must": [
+                {"key": k, "match": {"value": v}}
+                for k, v in effective_filters.items()
+                if v
+            ]
+        }
 
-        with httpx.Client(timeout=10.0) as client:
-            res = client.post(
-                f"{self.url}/collections/{self.collection}/points/search",
-                headers=self._headers(),
-                json={
-                    "vector": q_dense,
-                    "filter": qdrant_filter,
-                    "limit": max(top_k * 2, 10),
-                    "with_payload": True,
-                },
-            )
-            res.raise_for_status()
-            candidates = res.json().get("result", [])
+        res = self._request(
+            "POST",
+            f"/collections/{self.collection}/points/search",
+            json={
+                "vector": q_dense,
+                "filter": qdrant_filter,
+                "limit": max(top_k * 2, 10),
+                "with_payload": True,
+            },
+        )
+        res.raise_for_status()
+        candidates = res.json().get("result", [])
 
         reranked: List[Tuple[float, Dict[str, Any]]] = []
         for item in candidates:
-            payload = item.get("payload", {})
+            payload = item.get("payload") or {}
+            # Descarte defensivo: nunca devolver borradores o puntos sin estado='publicado'
+            if not include_drafts and payload.get("estado") != "publicado":
+                continue
+
             dense_score = float(item.get("score", 0.0))
-            sparse_vec = payload.get("sparse_terms", {})
+            sparse_vec = payload.get("sparse_terms") or {}
             sparse_score = sum(q_sparse.get(k, 0.0) * float(v) for k, v in sparse_vec.items())
             hybrid_score = 0.4 * dense_score + 0.6 * min(1.0, sparse_score * 5.0)
             reranked.append(
@@ -305,9 +447,14 @@ class QdrantVectorRepository:
                     {
                         "id": str(item.get("id")),
                         "score": round(hybrid_score, 4),
+                        "estado": payload.get("estado"),
                         "rama_cientifica": payload.get("rama_cientifica"),
                         "asignatura": payload.get("asignatura"),
                         "documento_origen": payload.get("documento_origen"),
+                        "documento_id": payload.get("documento_id"),
+                        "tarjeta_id": payload.get("tarjeta_id"),
+                        "s3_key": payload.get("s3_key"),
+                        "content_hash": payload.get("content_hash"),
                         "pagina_inicio": payload.get("pagina_inicio"),
                         "contenido_markdown": payload.get("contenido_markdown", ""),
                     },
@@ -315,6 +462,15 @@ class QdrantVectorRepository:
             )
         reranked.sort(key=lambda x: x[0], reverse=True)
         return [entry for _, entry in reranked[:top_k]]
+
+
+def ensure_vector_dim_match(vector: List[float], expected_dim: int = EMBEDDING_DIMENSION) -> List[float]:
+    """Alias público de validación estricta de dimensión."""
+    if len(vector) != expected_dim:
+        raise EmbeddingDimensionError(
+            f"Dimensión de embedding inválida: esperada={expected_dim}, recibida={len(vector)}."
+        )
+    return validate_embedding_vector(vector, expected_dim=expected_dim)
 
 
 def _matches_filters(rec: HybridVectorRecord, filters: Dict[str, str]) -> bool:

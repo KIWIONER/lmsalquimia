@@ -240,7 +240,7 @@ export async function POST(request: NextRequest) {
       const { data: doc, error: docErr } = await supabaseAdmin
         .schema("nutricionista")
         .from("documentos")
-        .select("id, nombre, carpeta")
+        .select("id, nombre, carpeta, s3_key")
         .eq("id", id)
         .single();
       if (docErr || !doc) throw docErr || new Error("Documento no encontrado");
@@ -248,7 +248,7 @@ export async function POST(request: NextRequest) {
       const { data: cards, error: cardsErr } = await supabaseAdmin
         .schema("nutricionista")
         .from("tarjetas")
-        .select("id, titulo, contenido, orden, needs_review")
+        .select("id, titulo, contenido, orden, needs_review, content_hash")
         .eq("documento_id", id)
         .order("orden", { ascending: true });
       if (cardsErr) throw cardsErr;
@@ -285,6 +285,8 @@ export async function POST(request: NextRequest) {
             documento_id: doc.id,
             asignatura: doc.carpeta || "general",
             documento_origen: doc.nombre,
+            estado: "publicado",
+            s3_key: doc.s3_key || undefined,
             cards: cards || [],
           }),
           signal: AbortSignal.timeout(8000),
