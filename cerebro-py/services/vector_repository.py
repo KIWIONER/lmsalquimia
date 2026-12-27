@@ -15,6 +15,7 @@ Esquema v2:
 import hashlib
 import math
 import re
+import time
 import unicodedata
 from typing import Any, Dict, List, Optional, Protocol, Tuple
 
@@ -319,6 +320,9 @@ class InMemoryVectorRepository:
         ]
 
 
+_RETRYABLE_STATUS_CODES = frozenset({502, 503, 504})
+
+
 class QdrantVectorRepository:
     """Cliente REST fail-closed para Qdrant v2 (1024d Cosine + sparse_terms + payload indexes)."""
 
@@ -330,15 +334,43 @@ class QdrantVectorRepository:
         vector_size: int = EMBEDDING_DIMENSION,
         embedding_client: Optional[EmbeddingClient] = None,
         http_client: Optional[httpx.Client] = None,
+        timeout_s: float = 10.0,
+        max_retries: int = 2,
+        retry_backoff_s: float = 0.2,
     ) -> None:
         self.url = url.rstrip("/")
         self.api_key = api_key
         self.collection = collection
         self.vector_size = int(vector_size)
+        self._owns_embedding_client = embedding_client is None
         self.embedding_client: EmbeddingClient = embedding_client or HttpEmbeddingClient(
             dimension=self.vector_size
         )
         self._http_client = http_client
+        self._owned_client: Optional[httpx.Client] = None
+        self.timeout_s = float(timeout_s)
+        self.max_retries = max(0, int(max_retries))
+        self.retry_backoff_s = max(0.0, float(retry_backoff_s))
+
+    def _get_client(self) -> httpx.Client:
+        if self._http_client is not None:
+            return self._http_client
+        if self._owned_client is None or self._owned_client.is_closed:
+            self._owned_client = httpx.Client(timeout=self.timeout_s)
+        return self._owned_client
+
+    def close(self) -> None:
+        if self._owned_client is not None and not self._owned_client.is_closed:
+            self._owned_client.close()
+        self._owned_client = None
+        if self._owns_embedding_client and hasattr(self.embedding_client, "close"):
+            self.embedding_client.close()
+
+    def __enter__(self) -> "QdrantVectorRepository":
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
 
     def _headers(self) -> Dict[str, str]:
         headers = {"Content-Type": "application/json"}
@@ -346,28 +378,50 @@ class QdrantVectorRepository:
             headers["api-key"] = self.api_key
         return headers
 
-    def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        idempotent: bool = False,
+        **kwargs: Any,
+    ) -> httpx.Response:
         url = f"{self.url}{path}"
-        if self._http_client is not None:
-            return self._http_client.request(method, url, headers=self._headers(), **kwargs)
-        with httpx.Client(timeout=10.0) as client:
-            return client.request(method, url, headers=self._headers(), **kwargs)
+        client = self._get_client()
+        retries = self.max_retries if idempotent else 0
+        for attempt in range(retries + 1):
+            try:
+                res = client.request(method, url, headers=self._headers(), **kwargs)
+                if res.status_code in _RETRYABLE_STATUS_CODES and attempt < retries:
+                    if self.retry_backoff_s > 0:
+                        time.sleep(self.retry_backoff_s * (2 ** attempt))
+                    continue
+                return res
+            except (httpx.ConnectError, httpx.TimeoutException):
+                if attempt < retries:
+                    if self.retry_backoff_s > 0:
+                        time.sleep(self.retry_backoff_s * (2 ** attempt))
+                    continue
+                raise
+        raise RuntimeError("Reintentos HTTP agotados inesperadamente.")
 
     def _ensure_payload_indexes(self) -> None:
         for field_name in COLLECTION_SCHEMA_V2_INDEXES:
             res = self._request(
                 "PUT",
                 f"/collections/{self.collection}/index",
+                idempotent=True,
                 json={"field_name": field_name, "field_schema": "keyword"},
             )
             res.raise_for_status()
 
     def ensure_collection(self) -> None:
-        res = self._request("GET", f"/collections/{self.collection}")
+        res = self._request("GET", f"/collections/{self.collection}", idempotent=True)
         if res.status_code == 404:
             create_res = self._request(
                 "PUT",
                 f"/collections/{self.collection}",
+                idempotent=True,
                 json={
                     "vectors": {"size": self.vector_size, "distance": "Cosine"},
                 },
@@ -391,6 +445,7 @@ class QdrantVectorRepository:
         res = self._request(
             "POST",
             f"/collections/{self.collection}/points",
+            idempotent=True,
             json={"ids": chunk_ids, "with_payload": ["content_hash", "embed_hash"]},
         )
         if res.status_code != 200:
@@ -413,6 +468,7 @@ class QdrantVectorRepository:
         res = self._request(
             "PUT",
             f"/collections/{self.collection}/points",
+            idempotent=True,
             json={
                 "points": [
                     {
@@ -449,12 +505,15 @@ class QdrantVectorRepository:
         vec_res = self._request(
             "PUT",
             f"/collections/{self.collection}/points/vectors",
+            idempotent=True,
             json={"points": [{"id": chunk_id, "vector": dense_vec}]},
         )
         vec_res.raise_for_status()
         payload_res = self._request(
             "POST",
             f"/collections/{self.collection}/points/payload",
+            idempotent=True,
+            params={"wait": "true"},
             json={"payload": {"embed_hash": new_embed_hash}, "points": [chunk_id]},
         )
         payload_res.raise_for_status()
@@ -464,6 +523,7 @@ class QdrantVectorRepository:
         res = self._request(
             "POST",
             f"/collections/{self.collection}/points/count",
+            idempotent=True,
             json={"exact": exact},
         )
         res.raise_for_status()
@@ -473,6 +533,7 @@ class QdrantVectorRepository:
         res = self._request(
             "POST",
             f"/collections/{self.collection}/points/scroll",
+            idempotent=True,
             json={"limit": limit, "with_payload": True, "with_vector": False},
         )
         res.raise_for_status()
@@ -494,6 +555,7 @@ class QdrantVectorRepository:
         res = self._request(
             "POST",
             f"/collections/{self.collection}/points/scroll",
+            idempotent=True,
             json=body,
         )
         res.raise_for_status()
@@ -524,6 +586,8 @@ class QdrantVectorRepository:
         res = self._request(
             "POST",
             f"/collections/{self.collection}/points/delete",
+            idempotent=True,
+            params={"wait": "true"},
             json={
                 "filter": {
                     "must": [{"key": "documento_id", "match": {"value": doc_id}}]
@@ -541,6 +605,8 @@ class QdrantVectorRepository:
         res = self._request(
             "POST",
             f"/collections/{self.collection}/points/delete",
+            idempotent=True,
+            params={"wait": "true"},
             json={
                 "filter": {
                     "must": [{"key": "tarjeta_id", "match": {"any": clean_ids}}]
@@ -558,6 +624,8 @@ class QdrantVectorRepository:
         res = self._request(
             "POST",
             f"/collections/{self.collection}/points/delete",
+            idempotent=True,
+            params={"wait": "true"},
             json={
                 "filter": {
                     "must": [{"key": "asignatura", "match": {"value": subject}}]
@@ -578,6 +646,8 @@ class QdrantVectorRepository:
         res = self._request(
             "POST",
             f"/collections/{self.collection}/points/payload",
+            idempotent=True,
+            params={"wait": "true"},
             json={
                 "payload": {"estado": normalized_estado},
                 "filter": {
@@ -613,6 +683,7 @@ class QdrantVectorRepository:
         res = self._request(
             "POST",
             f"/collections/{self.collection}/points/search",
+            idempotent=True,
             json={
                 "vector": q_dense,
                 "filter": qdrant_filter,

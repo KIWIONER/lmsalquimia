@@ -49,9 +49,12 @@ export type AdminApiEndpoint = '/api/admin/tarjetas' | '/api/admin/documents';
 
 export interface AdminApiResponse {
   error?: string;
+  estado?: string;
   qdrantIndexed?: boolean;
+  qdrantSynced?: boolean;
   indexedCount?: number;
   qdrantWarning?: string | null;
+  s3Warning?: string | null;
   total?: number;
   cards?: AdminCard[];
   documents?: AdminDocument[];

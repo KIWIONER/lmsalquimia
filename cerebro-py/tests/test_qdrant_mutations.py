@@ -66,10 +66,17 @@ def test_in_memory_mutations_and_validation():
 
 
 def test_qdrant_repo_mutation_http_payloads():
-    calls: List[tuple[str, str, dict[str, Any]]] = []
+    calls: List[tuple[str, str, str | None, dict[str, Any]]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        calls.append((request.method, request.url.path, json.loads(request.content.decode("utf-8"))))
+        calls.append(
+            (
+                request.method,
+                request.url.path,
+                request.url.params.get("wait"),
+                json.loads(request.content.decode("utf-8")),
+            )
+        )
         return httpx.Response(200, json={"status": "ok", "result": {}})
 
     transport = httpx.MockTransport(handler)
@@ -90,6 +97,7 @@ def test_qdrant_repo_mutation_http_payloads():
         (
             "POST",
             "/collections/alquimia_ciencia_v2/points/payload",
+            "true",
             {
                 "payload": {"estado": "borrador"},
                 "filter": {"must": [{"key": "documento_id", "match": {"value": "doc-1"}}]},
@@ -98,19 +106,139 @@ def test_qdrant_repo_mutation_http_payloads():
         (
             "POST",
             "/collections/alquimia_ciencia_v2/points/delete",
+            "true",
             {"filter": {"must": [{"key": "documento_id", "match": {"value": "doc-1"}}]}},
         ),
         (
             "POST",
             "/collections/alquimia_ciencia_v2/points/delete",
+            "true",
             {"filter": {"must": [{"key": "tarjeta_id", "match": {"any": ["t1", "t2"]}}]}},
         ),
         (
             "POST",
             "/collections/alquimia_ciencia_v2/points/delete",
+            "true",
             {"filter": {"must": [{"key": "asignatura", "match": {"value": "nutricion"}}]}},
         ),
     ]
+
+
+def test_qdrant_and_embedding_retry_and_client_lifecycle():
+    from services.embedding_client import EmbeddingUnavailableError, HttpEmbeddingClient
+
+    # Qdrant: reintenta en 503 para lectura idempotente y recupera en el segundo intento
+    q_attempts = 0
+
+    def q_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal q_attempts
+        q_attempts += 1
+        if q_attempts == 1:
+            return httpx.Response(503, json={"error": "temporary"})
+        return httpx.Response(200, json={"result": {"count": 42}})
+
+    with httpx.Client(transport=httpx.MockTransport(q_handler)) as injected:
+        repo = QdrantVectorRepository(
+            url="http://qdrant.local:6333",
+            collection="alquimia_ciencia_v2",
+            vector_size=1024,
+            http_client=injected,
+            max_retries=2,
+            retry_backoff_s=0.0,
+        )
+        assert repo.count_points() == 42
+        assert q_attempts == 2
+        repo.close()
+        assert not injected.is_closed
+
+    # Qdrant: NO reintenta en operación no idempotente (/points/batch)
+    batch_attempts = 0
+
+    def batch_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal batch_attempts
+        batch_attempts += 1
+        return httpx.Response(503, json={"error": "fail"})
+
+    with httpx.Client(transport=httpx.MockTransport(batch_handler)) as injected:
+        repo = QdrantVectorRepository(
+            url="http://qdrant.local:6333",
+            collection="alquimia_ciencia_v2",
+            vector_size=1024,
+            http_client=injected,
+            max_retries=2,
+            retry_backoff_s=0.0,
+        )
+        with pytest.raises(httpx.HTTPStatusError):
+            repo.batch_set_payload([("p1", {"estado": "borrador"})])
+        assert batch_attempts == 1
+
+    # Embeddings: reintenta en 502 y recupera; no reintenta en 500
+    e_attempts = 0
+
+    def e_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal e_attempts
+        e_attempts += 1
+        if e_attempts == 1:
+            return httpx.Response(502, json={"error": "bad gateway"})
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": [0.1] * 4}]})
+
+    with httpx.Client(transport=httpx.MockTransport(e_handler)) as injected:
+        emb = HttpEmbeddingClient(
+            provider="openai_compat",
+            base_url="http://emb.local/v1",
+            dimension=4,
+            http_client=injected,
+            max_retries=2,
+            retry_backoff_s=0.0,
+        )
+        assert len(emb.embed_query("proteína")) == 4
+        assert e_attempts == 2
+        emb.close()
+        assert not injected.is_closed
+
+    e500_attempts = 0
+
+    def e500_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal e500_attempts
+        e500_attempts += 1
+        return httpx.Response(500, json={"error": "internal"})
+
+    with httpx.Client(transport=httpx.MockTransport(e500_handler)) as injected:
+        emb = HttpEmbeddingClient(
+            provider="openai_compat",
+            base_url="http://emb.local/v1",
+            dimension=4,
+            http_client=injected,
+            max_retries=2,
+            retry_backoff_s=0.0,
+        )
+        with pytest.raises(EmbeddingUnavailableError):
+            emb.embed_query("proteína")
+        assert e500_attempts == 1
+
+
+def test_default_vector_repo_singleton_and_lifespan_close(monkeypatch):
+    import main as main_mod
+    from services import chat_service
+
+    chat_service.close_default_vector_repo()
+    monkeypatch.setattr(chat_service, "QDRANT_URL", "http://qdrant.local:6333")
+    monkeypatch.setattr(chat_service, "QDRANT_COLLECTION", "alquimia_ciencia_v2")
+
+    repo_a = main_mod._get_vector_repo()
+    repo_b = chat_service.get_default_vector_repo()
+    assert repo_a is repo_b
+    assert repo_a.embedding_client is repo_b.embedding_client
+
+    # Simular shutdown de lifespan FastAPI
+    with TestClient(app):
+        pass
+
+    assert chat_service._default_vector_repo is None
+    # Tras shutdown, el siguiente acceso crea un singleton nuevo limpio
+    repo_c = chat_service.get_default_vector_repo()
+    assert repo_c is not repo_a
+    chat_service.close_default_vector_repo()
 
 
 def test_vector_mutation_endpoints_validation_and_success(monkeypatch):

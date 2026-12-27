@@ -77,7 +77,7 @@ resource "aws_sqs_queue" "alquimia_jobs_dlq" {
 
 resource "aws_sqs_queue" "alquimia_jobs" {
   name                       = "${local.name_prefix}-async-jobs"
-  visibility_timeout_seconds = 360    # 6x timeout de Lambda (60s)
+  visibility_timeout_seconds = 720    # 6x timeout de Lambda (120s)
   message_retention_seconds  = 345600 # 4 días
   sqs_managed_sse_enabled    = true
 

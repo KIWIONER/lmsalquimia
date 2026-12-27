@@ -3,6 +3,7 @@ Cliente fail-closed de embeddings para BAAI/bge-m3 (1024d).
 Prohibido cualquier fallback silencioso a vectores cero, aleatorios, hash o mock.
 """
 import math
+import time
 from typing import Any, List, Optional, Protocol
 
 import httpx
@@ -58,6 +59,9 @@ def validate_embedding_vector(vector: Any, expected_dim: int = EMBEDDING_DIMENSI
     return out
 
 
+_RETRYABLE_STATUS_CODES = frozenset({502, 503, 504})
+
+
 class HttpEmbeddingClient:
     """
     Cliente HTTP fail-closed compatible con:
@@ -75,6 +79,8 @@ class HttpEmbeddingClient:
         api_key: str = EMBEDDINGS_API_KEY,
         timeout_s: float = EMBEDDINGS_TIMEOUT_S,
         http_client: Optional[httpx.Client] = None,
+        max_retries: int = 2,
+        retry_backoff_s: float = 0.2,
     ) -> None:
         self.provider = (provider or "").strip().lower()
         self.base_url = (base_url or "").strip().rstrip("/")
@@ -83,6 +89,27 @@ class HttpEmbeddingClient:
         self.api_key = (api_key or "").strip()
         self.timeout_s = float(timeout_s)
         self._http_client = http_client
+        self._owned_client: Optional[httpx.Client] = None
+        self.max_retries = max(0, int(max_retries))
+        self.retry_backoff_s = max(0.0, float(retry_backoff_s))
+
+    def _get_client(self) -> httpx.Client:
+        if self._http_client is not None:
+            return self._http_client
+        if self._owned_client is None or self._owned_client.is_closed:
+            self._owned_client = httpx.Client(timeout=self.timeout_s)
+        return self._owned_client
+
+    def close(self) -> None:
+        if self._owned_client is not None and not self._owned_client.is_closed:
+            self._owned_client.close()
+        self._owned_client = None
+
+    def __enter__(self) -> "HttpEmbeddingClient":
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
 
     def _headers(self) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
@@ -147,20 +174,46 @@ class HttpEmbeddingClient:
         if not texts:
             return []
         url, body = self._build_request(texts)
+        client = self._get_client()
+        last_exc: Optional[Exception] = None
+        res: Optional[httpx.Response] = None
+
+        for attempt in range(self.max_retries + 1):
+            try:
+                res = client.post(url, headers=self._headers(), json=body)
+                if res.status_code in _RETRYABLE_STATUS_CODES and attempt < self.max_retries:
+                    if self.retry_backoff_s > 0:
+                        time.sleep(self.retry_backoff_s * (2 ** attempt))
+                    continue
+                break
+            except (httpx.ConnectError, httpx.TimeoutException) as exc:
+                last_exc = exc
+                if attempt < self.max_retries:
+                    if self.retry_backoff_s > 0:
+                        time.sleep(self.retry_backoff_s * (2 ** attempt))
+                    continue
+                if isinstance(exc, httpx.TimeoutException):
+                    raise EmbeddingUnavailableError(
+                        f"Timeout llamando al servicio de embeddings ({self.timeout_s}s)."
+                    ) from exc
+                raise EmbeddingUnavailableError(
+                    f"Error de red/HTTP llamando al servicio de embeddings: {exc}"
+                ) from exc
+            except httpx.HTTPError as exc:
+                raise EmbeddingUnavailableError(
+                    f"Error de red/HTTP llamando al servicio de embeddings: {exc}"
+                ) from exc
+
+        if res is None:
+            raise EmbeddingUnavailableError(
+                f"Error de red/HTTP llamando al servicio de embeddings: {last_exc}"
+            )
+
         try:
-            if self._http_client is not None:
-                res = self._http_client.post(url, headers=self._headers(), json=body)
-            else:
-                with httpx.Client(timeout=self.timeout_s) as client:
-                    res = client.post(url, headers=self._headers(), json=body)
             res.raise_for_status()
             data = res.json()
         except EmbeddingServiceError:
             raise
-        except httpx.TimeoutException as exc:
-            raise EmbeddingUnavailableError(
-                f"Timeout llamando al servicio de embeddings ({self.timeout_s}s)."
-            ) from exc
         except httpx.HTTPError as exc:
             hint = ""
             if (

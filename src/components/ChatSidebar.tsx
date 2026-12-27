@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '@/lib/shared/supabase';
 import { useChatStore } from '../store/chatStore';
 import ReactMarkdown from 'react-markdown';
@@ -33,6 +33,17 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
 
     useEffect(scrollToBottom, [messages]);
 
+    const handleProactiveSupport = useCallback((unitId: string) => {
+        setIsAlerting(true);
+        addMessage({ 
+            role: 'assistant', 
+            content: `He notado que la evaluación de la ${unitId} está siendo un desafío. ¡No te preocupes! La nutrición clínica requiere tiempo. ¿Quieres que revisemos los conceptos clave de este apartado juntos?`,
+        });
+        
+        // El pulso dura unos segundos para llamar la atención sin molestar
+        setTimeout(() => setIsAlerting(false), 5000);
+    }, [addMessage]);
+
     // Subscribirse a notificaciones de fallo (Trigger Proactivo)
     useEffect(() => {
         const channel = supabase
@@ -51,18 +62,7 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
         return () => {
             supabase.removeChannel(channel);
         };
-    }, []);
-
-    const handleProactiveSupport = (unitId: string) => {
-        setIsAlerting(true);
-        addMessage({ 
-            role: 'assistant', 
-            content: `He notado que la evaluación de la ${unitId} está siendo un desafío. ¡No te preocupes! La nutrición clínica requiere tiempo. ¿Quieres que revisemos los conceptos clave de este apartado juntos?`,
-        });
-        
-        // El pulso dura unos segundos para llamar la atención sin molestar
-        setTimeout(() => setIsAlerting(false), 5000);
-    };
+    }, [handleProactiveSupport]);
 
     const normalizeMarkdown = (text: string) => {
         if (!text) return '';

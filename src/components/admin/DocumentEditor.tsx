@@ -148,6 +148,7 @@ const DocumentEditor = () => {
             sensors={sensors}
             onVerifyBulk={actions.handleVerifyBulk}
             onPublishDocument={editor.handlePublishDocument}
+            onUnpublishDocument={editor.handleUnpublishDocument}
             onSelectCard={editor.handleSelectCard}
             onUpdateLocalTarjeta={actions.updateLocalTarjeta}
             onDeleteCard={actions.handleDeleteCard}
