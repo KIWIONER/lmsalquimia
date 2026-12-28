@@ -267,6 +267,7 @@ async def stream_rag_tutor(
                 ),
                 system_prompt=system_prompt,
                 source_context=rag_context,
+                user_query=query,
                 feature="tutor_chat",
                 user_id=user_id,
                 session_id=session_id,

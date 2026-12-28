@@ -16,7 +16,7 @@ interface ChatSidebarProps {
 export function stripInternalTags(text: string): string {
     if (!text) return '';
     return text
-        .replace(/\[\[\s*CORRECTA\s*:\s*[a-d]\s*\]\]/gi, '')
+        .replace(/\[\[\s*CORRECTA\s*:\s*[a-d]\)?\s*\]\]/gi, '')
         .replace(/\[\[\s*COMPLETADO\s*\]\]/gi, '')
         .replace(/\[\[\s*REFS\s*:[\s\S]*?\]\]/gi, '')
         .replace(/\n{3,}/g, '\n\n')
@@ -25,7 +25,7 @@ export function stripInternalTags(text: string): string {
 
 export function extractCorrectOptionId(text: string): string | null {
     if (!text) return null;
-    const match = text.match(/\[\[\s*CORRECTA\s*:\s*([a-d])\s*\]\]/i);
+    const match = text.match(/\[\[\s*CORRECTA\s*:\s*([a-d])\)?\s*\]\]/i);
     return match ? match[1].toLowerCase() : null;
 }
 

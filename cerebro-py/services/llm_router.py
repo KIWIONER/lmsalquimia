@@ -10,6 +10,7 @@ from config import (
     CLOUDFLARE_ACCOUNT_ID,
     CLOUDFLARE_API_TOKEN,
     CLOUDFLARE_LLM_MODEL,
+    CLOUDFLARE_LLM_TIMEOUT_S,
     GEMINI_API_KEY,
     GEMINI_MODEL,
     LLM_MODE,
@@ -89,7 +90,7 @@ async def _default_provider_caller(
         if "gemma-4" in model.lower():
             payload["chat_template_kwargs"] = {"enable_thinking": False}
 
-        async with httpx.AsyncClient(timeout=LLM_REQUEST_TIMEOUT_S) as client:
+        async with httpx.AsyncClient(timeout=CLOUDFLARE_LLM_TIMEOUT_S) as client:
             res = await client.post(
                 url,
                 headers={
@@ -423,7 +424,9 @@ class LLMRouter:
         guardrail_errors: list[str] = []
         if req.source_context.strip():
             guardrail_passed, guardrail_errors = validate_numerical_integrity(
-                req.source_context, text
+                req.source_context,
+                text,
+                allowed_extra_text=req.user_query,
             )
             if not guardrail_passed:
                 text = (
