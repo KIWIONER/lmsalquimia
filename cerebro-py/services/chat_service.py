@@ -138,28 +138,28 @@ async def _fetch_supabase_context(query: str) -> str:
 
 _OUTLINE_KEYWORDS: tuple[str, ...] = (
     "esquema",
+    "temario",
     "resumen",
-    "índice",
     "indice",
     "tema entero",
     "unidad completa",
 )
 
 
+def _normalize_match_text(text: str) -> str:
+    """Normaliza texto (sin tildes, minúsculas y separadores como '.', '-', '_') para comparar slugs y nombres."""
+    raw = (text or "").strip().lower()
+    decomposed = unicodedata.normalize("NFD", raw)
+    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return re.sub(r"[^a-z0-9]+", " ", stripped).strip()
+
+
 def _is_outline_query(query: str) -> bool:
-    """Detecta si el alumno pide un esquema, índice o resumen global de la unidad."""
-    normalized = (query or "").strip().lower()
+    """Detecta si el alumno pide un esquema, índice, temario o resumen global de la unidad."""
+    normalized = _normalize_match_text(query)
     if not normalized:
         return False
     return any(kw in normalized for kw in _OUTLINE_KEYWORDS)
-
-
-def _normalize_match_text(text: str) -> str:
-    """Normaliza texto para comparar slugs con nombres de documentos en Supabase."""
-    raw = (text or "").replace("-", " ").replace("_", " ").strip().lower()
-    decomposed = unicodedata.normalize("NFD", raw)
-    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
-    return re.sub(r"\s+", " ", stripped).strip()
 
 
 def _humanize_slug(raw: str) -> str:
@@ -240,7 +240,7 @@ async def _fetch_unit_outline_from_supabase(
             "select=titulo,contenido,orden,documentos!inner(id,nombre,carpeta,estado)",
             "documentos.estado=eq.publicado",
             "order=orden.asc",
-            "limit=60",
+            "limit=250",
         ]
         if asignatura_slug:
             params.append(f"documentos.carpeta=eq.{quote(asignatura_slug.strip(), safe='')}")
@@ -292,10 +292,13 @@ async def _fetch_unit_outline_from_supabase(
         total_chars = 0
         for idx, item in enumerate(published, start=1):
             titulo = str(item.get("titulo") or f"Apartado {idx}").strip()
-            resumen = _truncate_at_boundary(str(item.get("contenido") or ""), 180)
+            resumen = _truncate_at_boundary(str(item.get("contenido") or ""), 120)
             line = f"{idx}. {titulo}: {resumen}" if resumen else f"{idx}. {titulo}"
             if total_chars + len(line) > 6000:
-                break
+                # Si se alcanza el límite de resumen, seguir incluyendo solo los títulos para no perder tarjetas
+                line = f"{idx}. {titulo}"
+                if total_chars + len(line) > 7500:
+                    break
             lines.append(line)
             total_chars += len(line) + 1
         return "\n".join(lines)
