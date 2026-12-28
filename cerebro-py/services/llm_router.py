@@ -26,7 +26,18 @@ from config import (
 )
 from schemas.llm import LLMRouterRequest, LLMRouterResponse
 from services.guardrails import detect_prompt_injection, validate_numerical_integrity
-from services.observability import LangfuseObserver, default_observer, estimate_cost_usd
+from services.llm_budget import (
+    BudgetReservation,
+    LLMBudgetExceededError,
+    LLMBudgetManager,
+    get_default_budget_manager,
+)
+from services.observability import (
+    MODEL_RATES_PER_1M,
+    LangfuseObserver,
+    default_observer,
+    estimate_cost_usd,
+)
 
 logger = logging.getLogger("cerebro-py.llm_router")
 
@@ -302,6 +313,7 @@ class LLMRouter:
         observer: Optional[LangfuseObserver] = None,
         provider_caller: Optional[ProviderCaller] = None,
         provider_chain: Optional[List[Tuple[str, str]]] = None,
+        budget_manager: Optional[LLMBudgetManager] = None,
     ) -> None:
         self.primary_provider = primary_provider
         self.primary_model = primary_model
@@ -315,6 +327,26 @@ class LLMRouter:
                 self.provider_chain.append((fallback_provider, fallback_model))
         self.observer = observer or default_observer
         self.provider_caller = provider_caller or _default_provider_caller
+        self.budget_manager = budget_manager or get_default_budget_manager()
+
+    def _ordered_chain_for_budget(self, budget_state: str) -> List[Tuple[str, str]]:
+        """In degraded_soft, prioritize cheapest cloud model by MODEL_RATES_PER_1M (excluding local_gpu in prod_api)."""
+        if budget_state != "degraded_soft":
+            return self.provider_chain
+        prod_mode = (LLM_MODE or "prod_api").strip().lower() == "prod_api"
+        eligible = [
+            (p, m)
+            for (p, m) in self.provider_chain
+            if not (prod_mode and p == "local_gpu")
+        ]
+        if not eligible:
+            eligible = list(self.provider_chain)
+
+        def _rate_key(item: Tuple[str, str]) -> float:
+            in_r, out_r = MODEL_RATES_PER_1M.get(item[1], (0.20, 0.80))
+            return in_r + out_r
+
+        return sorted(eligible, key=_rate_key)
 
     def _has_credentials(self, provider: str) -> bool:
         """Corte temprano: evita esperar timeout cuando no hay credenciales para el proveedor."""
@@ -360,65 +392,97 @@ class LLMRouter:
         fallback_used = False
         repair_retried = False
 
+        reservation: Optional[BudgetReservation] = None
+        actual_tokens: Optional[int] = 0
+        budget_state = "normal"
+
+        if self.budget_manager is not None and self.budget_manager.config.enabled:
+            est_tokens = max(
+                1,
+                (len(req.prompt or "") + len(req.system_prompt or "")) // 4 + max(0, int(req.max_tokens)),
+            )
+            reservation = await self.budget_manager.reserve(req.user_id, est_tokens)
+            if not reservation.allowed:
+                raise LLMBudgetExceededError(
+                    state=reservation.state,
+                    retry_after_s=reservation.retry_after_s,
+                    reason=reservation.reason,
+                )
+            budget_state = reservation.state
+
+        active_chain = self._ordered_chain_for_budget(budget_state)
         raw_result: Optional[Dict[str, Any]] = None
         last_error: Optional[Exception] = None
-
-        for idx, (candidate_provider, candidate_model) in enumerate(self.provider_chain):
-            if not self._has_credentials(candidate_provider):
-                logger.warning(
-                    "Proveedor LLM '%s' omitido: credenciales no configuradas.",
-                    candidate_provider,
-                )
-                continue
-            try:
-                raw_result = await self.provider_caller(candidate_provider, candidate_model, req)
-                provider_used = candidate_provider
-                model_used = candidate_model
-                fallback_used = idx > 0
-                break
-            except Exception as exc:
-                last_error = exc
-                logger.warning(
-                    "Fallo en proveedor LLM '%s' (%s): %s",
-                    candidate_provider,
-                    candidate_model,
-                    type(exc).__name__,
-                )
-
-        if raw_result is None:
-            if last_error is not None:
-                logger.exception(
-                    "Todos los proveedores LLM fallaron en la cadena %s",
-                    [p for p, _ in self.provider_chain],
-                    exc_info=last_error,
-                )
-                raise last_error
-            raise RuntimeError("Ningún proveedor LLM tiene credenciales configuradas.")
-
-        text = str(raw_result.get("text", "")).strip()
-        in_tokens = int(raw_result.get("input_tokens", 0))
-        out_tokens = int(raw_result.get("output_tokens", 0))
-
+        in_tokens = 0
+        out_tokens = 0
+        text = ""
         parsed_json: Optional[Dict[str, Any]] = None
         schema_valid = True
 
-        if response_schema is not None:
-            parsed_json, schema_valid = self._validate_schema(text, response_schema)
-            if not schema_valid:
-                repair_retried = True
-                repair_req = req.model_copy(
-                    update={
-                        "prompt": (
-                            f"{req.prompt}\n\nIMPORTANTE: Devuelve exclusivamente JSON válido "
-                            f"ajustado al esquema requerido, sin texto ni markdown adicional."
-                        )
-                    }
-                )
-                repaired = await self.provider_caller(provider_used, model_used, repair_req)
-                text = str(repaired.get("text", "")).strip()
-                in_tokens += int(repaired.get("input_tokens", 0))
-                out_tokens += int(repaired.get("output_tokens", 0))
+        try:
+            for idx, (candidate_provider, candidate_model) in enumerate(active_chain):
+                if not self._has_credentials(candidate_provider):
+                    logger.warning(
+                        "Proveedor LLM '%s' omitido: credenciales no configuradas.",
+                        candidate_provider,
+                    )
+                    continue
+                try:
+                    raw_result = await self.provider_caller(candidate_provider, candidate_model, req)
+                    provider_used = candidate_provider
+                    model_used = candidate_model
+                    fallback_used = idx > 0 or (
+                        budget_state == "degraded_soft"
+                        and (candidate_provider, candidate_model) != self.provider_chain[0]
+                    )
+                    break
+                except Exception as exc:
+                    last_error = exc
+                    logger.warning(
+                        "Fallo en proveedor LLM '%s' (%s): %s",
+                        candidate_provider,
+                        candidate_model,
+                        type(exc).__name__,
+                    )
+
+            if raw_result is None:
+                if last_error is not None:
+                    logger.exception(
+                        "Todos los proveedores LLM fallaron en la cadena %s",
+                        [p for p, _ in active_chain],
+                        exc_info=last_error,
+                    )
+                    raise last_error
+                raise RuntimeError("Ningún proveedor LLM tiene credenciales configuradas.")
+
+            text = str(raw_result.get("text", "")).strip()
+            has_usage = ("input_tokens" in raw_result) or ("output_tokens" in raw_result)
+            in_tokens = int(raw_result.get("input_tokens", 0))
+            out_tokens = int(raw_result.get("output_tokens", 0))
+
+            if response_schema is not None:
                 parsed_json, schema_valid = self._validate_schema(text, response_schema)
+                if not schema_valid:
+                    repair_retried = True
+                    repair_req = req.model_copy(
+                        update={
+                            "prompt": (
+                                f"{req.prompt}\n\nIMPORTANTE: Devuelve exclusivamente JSON válido "
+                                f"ajustado al esquema requerido, sin texto ni markdown adicional."
+                            )
+                        }
+                    )
+                    repaired = await self.provider_caller(provider_used, model_used, repair_req)
+                    text = str(repaired.get("text", "")).strip()
+                    has_usage = has_usage or ("input_tokens" in repaired) or ("output_tokens" in repaired)
+                    in_tokens += int(repaired.get("input_tokens", 0))
+                    out_tokens += int(repaired.get("output_tokens", 0))
+                    parsed_json, schema_valid = self._validate_schema(text, response_schema)
+
+            actual_tokens = (in_tokens + out_tokens) if has_usage else None
+        finally:
+            if reservation is not None and self.budget_manager is not None:
+                await self.budget_manager.reconcile(reservation, actual_tokens)
 
         guardrail_passed = True
         guardrail_errors: list[str] = []

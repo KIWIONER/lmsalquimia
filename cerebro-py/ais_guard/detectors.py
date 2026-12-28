@@ -8,7 +8,11 @@ import uuid
 from urllib.parse import unquote
 
 TRACE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
+TRAVERSAL_SEQ_RE = re.compile(r"(?:\.\.[\\/]|[\\/]\.\.(?:[\\/]|$))")
+SENSITIVE_PATH_RE = re.compile(
+    r"(?i)(?:/etc/(?:passwd|shadow|hosts)(?:$|[/?#\\])|/proc/self/)"
+)
 BEARER_SCRUB_RE = re.compile(r"(?i)bearer\s+[A-Za-z0-9._~+/=-]+")
 _UUID_RE = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -66,7 +70,7 @@ def scrub_payload(value: str, max_len: int = 512) -> str:
 
 
 def detect_path_traversal(raw_value: str | None) -> bool:
-    """Decode up to 2 URL-encoding passes and flag traversal / absolute path patterns."""
+    """Decode up to 2 URL-encoding passes and flag real traversal / sensitive system paths."""
     if not raw_value:
         return False
     decoded = raw_value
@@ -79,13 +83,11 @@ def detect_path_traversal(raw_value: str | None) -> bool:
     for item in (raw_value, decoded):
         if "\x00" in item:
             return True
-        if "\\" in item:
-            return True
-        if ".." in item:
-            return True
-        if item.startswith("/"):
-            return True
         if WINDOWS_DRIVE_RE.match(item):
+            return True
+        if TRAVERSAL_SEQ_RE.search(item):
+            return True
+        if SENSITIVE_PATH_RE.search(item):
             return True
     return False
 

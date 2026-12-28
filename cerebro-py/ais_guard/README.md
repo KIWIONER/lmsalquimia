@@ -25,6 +25,19 @@ Configura el comportamiento mediante variables de entorno (por defecto arranca e
 | `AIS_FAIL_OPEN` | `true` | Si Redis falla o expira el timeout, registra warning localmente y deja pasar la petición sin lanzar `500`. |
 | `AIS_EXCLUDED_PATHS` | `"/health,/docs,/openapi.json,/redoc"` | Lista separada por comas de rutas excluidas del middleware (ej. `"/health,/docs,/webhooks/stripe"`). |
 | `AIS_BULKHEAD_ENABLED` | `true` | Aísla los límites de ráfaga y bloqueos TTL por `(app_id, route, session/ip)` en lugar de usar un kill switch global. |
+| `AIS_LUA_ATOMIC_ENABLED` | `true` | Ejecuta kill switch, bucket IP, bulkhead, cuota diaria y *low-and-slow* en **1 round-trip** atómico (`EVALSHA` con fallback `EVAL` ante `NOSCRIPT`). |
+| `AIS_KILLSWITCH_ENABLED` | `true` | Habilita la lectura de `ais:killswitch:{app_id}` (con TTL) para entrar en modo solo lectura (`503` + `Retry-After`). |
+| `AIS_KILLSWITCH_METHODS` | `POST,PUT,PATCH,DELETE` | Métodos HTTP bloqueados cuando el kill switch está activo. `GET/HEAD/OPTIONS` siguen operativos. |
+| `AIS_KILLSWITCH_EXEMPT_PATHS` | `""` | Rutas adicionales exentas del kill switch (separadas por comas). |
+| `AIS_IP_RL_LIMIT` | `0` | Límite secundario por IP evaluado **antes** de crear claves por sujeto no autenticado (`0` = desactivado; recomendado `60` para dar margen a NAT escolar). |
+| `AIS_IP_RL_WINDOW_S` | `60` | Ventana del bucket secundario por IP en segundos. |
+| `AIS_IP_RL_BAN_TTL_S` | `30` | Duración del bloqueo temporal por IP (`ip_rate_limit_ttl`) en segundos. |
+| `AIS_DAILY_REQ_LIMIT` | `0` | Cuota diaria de peticiones por sujeto con `INCR` + `EXPIRE` (`0` = desactivado). |
+| `AIS_DAILY_WINDOW_S` | `86400` | TTL de la cuota diaria en segundos. |
+| `AIS_SLOW_ENABLED` | `false` | Activa detección *low-and-slow* no bloqueante (`vector="low_and_slow_suspected"`). |
+| `AIS_SLOW_WINDOW_S` | `600` | Ventana larga para detección *low-and-slow* en segundos. |
+| `AIS_SLOW_THRESHOLD` | `100` | Umbral de peticiones en `AIS_SLOW_WINDOW_S` para emitir alerta. |
+| `AIS_SLOW_COOLDOWN_S` | `300` | Cooldown de deduplicación (`SET ... EX ... NX`) para evitar tormenta de alertas. |
 
 ## Worker multi-app
 
