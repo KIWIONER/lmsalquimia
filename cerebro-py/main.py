@@ -435,6 +435,12 @@ async def chat_stream_endpoint(
     session_id = payload.get("sessionId") or "default"
     user_id = payload.get("userId") or "anonymous"
     rama = payload.get("ramaCientifica")
+    raw_topics = payload.get("topics")
+    topics = (
+        [str(t).strip() for t in raw_topics if str(t).strip()][:20]
+        if isinstance(raw_topics, list)
+        else None
+    )
     if not query:
         raise HTTPException(status_code=400, detail="Query no proporcionada")
 
@@ -445,6 +451,7 @@ async def chat_stream_endpoint(
             session_id=session_id,
             user_id=user_id,
             rama_cientifica=rama,
+            topics=topics,
             include_drafts=False,
         ),
         media_type="text/event-stream",
@@ -463,6 +470,12 @@ async def chat_sync_endpoint(
     session_id = payload.get("sessionId") or "default"
     user_id = payload.get("userId") or "anonymous"
     rama = payload.get("ramaCientifica")
+    raw_topics = payload.get("topics")
+    topics = (
+        [str(t).strip() for t in raw_topics if str(t).strip()][:20]
+        if isinstance(raw_topics, list)
+        else None
+    )
     if not query:
         raise HTTPException(status_code=400, detail="Query no proporcionada")
 
@@ -476,6 +489,7 @@ async def chat_sync_endpoint(
             session_id=session_id,
             user_id=user_id,
             rama_cientifica=rama,
+            topics=topics,
             include_drafts=False,
         ):
             if chunk.startswith("data: ") and not chunk.startswith("data: [DONE]"):

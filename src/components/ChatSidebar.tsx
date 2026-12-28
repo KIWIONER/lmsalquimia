@@ -143,7 +143,9 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
             isOptionSelect: true,
             isTestContinuation: true,
             current_slug,
-            current_carpeta
+            current_carpeta,
+            ...(moduleName ? { moduleName } : {}),
+            ...(unitName ? { unitName } : {}),
         });
     };
 
@@ -180,7 +182,9 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
         // Llamamos a la acción centralizada
         await sendMessage(finalInput, {
             current_slug,
-            current_carpeta
+            current_carpeta,
+            ...(moduleName ? { moduleName } : {}),
+            ...(unitName ? { unitName } : {}),
         });
     };
 
