@@ -232,13 +232,18 @@ ${context.blockContent}
     }
 
     try {
+      const topicCandidates = [
+        typeof context.current_slug === 'string' ? context.current_slug.trim() : '',
+        typeof context.moduleName === 'string' ? context.moduleName.trim() : '',
+        typeof context.unitName === 'string' ? context.unitName.trim() : '',
+      ].filter((t): t is string => t.length > 0);
+      const uniqueTopics = [...new Set(topicCandidates)].slice(0, 20);
+
       const payload = {
         action: 'chat' as const,
         chatInput: aiInput,
         sessionId,
-        ...(typeof context.current_slug === 'string' && context.current_slug.trim()
-          ? { topics: [context.current_slug.trim()] }
-          : {}),
+        ...(uniqueTopics.length > 0 ? { topics: uniqueTopics } : {}),
       };
 
       const response = await fetch('/api/cerebro', {
