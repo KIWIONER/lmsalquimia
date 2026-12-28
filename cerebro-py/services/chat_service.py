@@ -205,6 +205,7 @@ async def stream_rag_tutor(
                     "Responde con rigor y no inventes dosis ni unidades fuera del contexto."
                 ),
                 source_context=rag_context,
+                user_query=query,
                 feature="tutor_chat",
                 user_id=user_id,
                 session_id=session_id,

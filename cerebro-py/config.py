@@ -95,6 +95,9 @@ LLM_PROVIDER_ORDER = [
     if p.strip()
 ]
 LLM_REQUEST_TIMEOUT_S = float(os.getenv("LLM_REQUEST_TIMEOUT_S", "5.2"))
+CLOUDFLARE_LLM_TIMEOUT_S = float(
+    os.getenv("CLOUDFLARE_LLM_TIMEOUT_S", os.getenv("LLM_REQUEST_TIMEOUT_S", "5.2"))
+)
 
 _DERIVED_CF_ACCOUNT_ID = _extract_cloudflare_account_id(EMBEDDINGS_BASE_URL)
 CLOUDFLARE_ACCOUNT_ID = (

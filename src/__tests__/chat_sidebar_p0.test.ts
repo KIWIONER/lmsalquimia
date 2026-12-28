@@ -38,4 +38,17 @@ describe("ChatSidebar P0 evaluation and tag stripping", () => {
       isCorrect: false,
     });
   });
+
+  it("strips and parses [[CORRECTA: b)]] with optional closing parenthesis", () => {
+    const aiTextWithParen = "La respuesta seleccionada es incorrecta.\n\n[[CORRECTA: b)]]\n\nExplicación.";
+    expect(extractCorrectOptionId(aiTextWithParen)).toBe("b");
+    expect(evaluateOptionSelection("b", aiTextWithParen)).toEqual({
+      correctOptId: "b",
+      isCorrect: true,
+    });
+    const cleaned = stripInternalTags(aiTextWithParen);
+    expect(cleaned).not.toContain("[[CORRECTA:");
+    expect(cleaned).toContain("La respuesta seleccionada es incorrecta.");
+    expect(cleaned).toContain("Explicación.");
+  });
 });

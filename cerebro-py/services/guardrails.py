@@ -79,12 +79,16 @@ def validate_bidirectional_numerical_integrity(
 def validate_numerical_integrity(
     source_text: str,
     generated_text: str,
+    allowed_extra_text: str = "",
 ) -> Tuple[bool, List[str]]:
     """
     Compara las cantidades y unidades clínicas generadas en TODO el mensaje completo
-    contra el texto fuente. Garantiza que toda cifra clínica tenga respaldo estricto.
+    contra el texto fuente (y opcionalmente cifras citadas por el usuario en su pregunta
+    para poder negarlas/contrastarlas sin falsos positivos).
     """
     source_dosages = extract_numerical_dosages(source_text)
+    if allowed_extra_text:
+        source_dosages = source_dosages | extract_numerical_dosages(allowed_extra_text)
     generated_dosages = extract_numerical_dosages(generated_text)
 
     if not generated_dosages:

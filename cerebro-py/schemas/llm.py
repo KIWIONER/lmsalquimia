@@ -22,6 +22,7 @@ class LLMRouterRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=16000)
     system_prompt: str = Field(default="")
     source_context: str = Field(default="")
+    user_query: str = Field(default="")
     feature: FeatureType = "tutor_chat"
     user_id: str = Field(default="anonymous")
     session_id: str = Field(default="default")
