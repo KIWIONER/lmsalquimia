@@ -270,10 +270,12 @@ PREGUNTA: ${text}`;
 
     try {
       const payload = {
+        action: 'chat' as const,
         chatInput: aiInput,
         sessionId,
-        isTestRequest: isTestRequest || freshStateUpdated.isTestActive,
-        ...context,
+        ...(typeof context.current_slug === 'string' && context.current_slug.trim()
+          ? { topics: [context.current_slug.trim()] }
+          : {}),
       };
 
       const response = await fetch('/api/cerebro', {
@@ -282,7 +284,13 @@ PREGUNTA: ${text}`;
         body: JSON.stringify(payload),
       });
 
-      if (!response.ok) throw new Error('Cerebro no responde');
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => null);
+        console.error('Cerebro HTTP error:', response.status, errBody);
+        throw new Error(
+          errBody?.error || `Cerebro no responde (HTTP ${response.status})`
+        );
+      }
 
       const data = await response.json();
       let aiText =

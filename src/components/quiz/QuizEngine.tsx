@@ -194,34 +194,15 @@ const QuizEngine = ({ modules }: { modules: QuizModule[] }) => {
         setStatus('generating');
         setError(null);
 
-        const aiPrompt = `Eres "Cerebro", tutor experto en Nutrición y Dietética de Alquimia LMS.
-Genera un cuestionario de evaluación adaptativa con exactamente ${numQuestions} preguntas en idioma CASTELLANO.
-Nivel de Dificultad: ${difficulty}/10.
-Modo: ${mode}.
-Unidades Didácticas Seleccionadas: ${selectedTopics.join(', ')}.
-
-REGLA OBLIGATORIA: Responde ÚNICAMENTE con un arreglo JSON puro de ${numQuestions} objetos (sin texto conversacional antes o después), con este formato:
-[
-  {
-    "id": "q1",
-    "text": "Texto de la pregunta",
-    "options": ["Opción A", "Opción B", "Opción C", "Opción D"],
-    "correctAnswer": 0,
-    "rationale": "Explicación clínica detallada de la respuesta correcta",
-    "hint": "Pista útil para el modo práctica"
-  }
-]`;
-
         try {
             const webhookUrl = '/api/cerebro';
             const payload = {
-                chatInput: aiPrompt,
-                action: "generate_quiz",
+                action: "generate_quiz" as const,
                 sessionId: `quiz-${Date.now()}`,
-                difficulty: difficulty,
-                mode: mode,
-                num_questions: numQuestions,
-                selected_slugs: selectedTopics
+                difficulty,
+                mode,
+                numQuestions,
+                selectedTopics,
             };
 
             const response = await fetch(webhookUrl, {
