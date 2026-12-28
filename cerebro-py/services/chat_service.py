@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from typing import AsyncGenerator, Optional
 
 import httpx
@@ -23,6 +24,26 @@ from services.vector_repository import QdrantVectorRepository, VectorRepository
 
 _default_vector_repo: Optional[VectorRepository] = None
 _default_router = LLMRouter(observer=default_observer)
+logger = logging.getLogger("cerebro-py.chat_service")
+
+
+def _truncate_at_boundary(text: str, max_chars: int) -> str:
+    """Trunca un texto respetando límite de frase o palabra completa (nunca corta a mitad de palabra)."""
+    cleaned = (text or "").strip()
+    if len(cleaned) <= max_chars:
+        return cleaned
+
+    candidate = cleaned[:max_chars]
+    # Preferir el último final de frase dentro del límite (si conserva al menos un tercio)
+    last_sentence = max(candidate.rfind(". "), candidate.rfind("! "), candidate.rfind("? "))
+    if last_sentence >= max_chars // 3:
+        return candidate[: last_sentence + 1].strip()
+
+    # Si no hay final de frase adecuado, cortar en el último espacio
+    last_space = candidate.rfind(" ")
+    if last_space > 0:
+        return candidate[:last_space].rstrip(" ,;:") + "…"
+    return candidate
 
 
 def _get_supabase_headers() -> dict[str, str]:
@@ -102,7 +123,9 @@ async def _fetch_supabase_context(query: str) -> str:
                     if isinstance(i.get("documentos"), dict)
                     and i["documentos"].get("estado") == "publicado"
                 ]
-                return " ".join([i.get("contenido", "")[:220] for i in items])
+                return " ".join(
+                    [_truncate_at_boundary(i.get("contenido", ""), 220) for i in items if i.get("contenido")]
+                )
     except Exception:
         pass
     return ""
@@ -179,38 +202,38 @@ async def stream_rag_tutor(
                 session_id=session_id,
             )
             llm_res = await active_router.generate(llm_req)
-            full_response = llm_res.content
+            full_response = (llm_res.content or "").strip()
         except Exception:
+            logger.exception(
+                "Error invocando LLMRouter en stream_rag_tutor [session_id=%s, user_id=%s]",
+                session_id,
+                user_id,
+            )
             full_response = ""
+    else:
+        logger.warning(
+            "Ningún proveedor LLM configurado (GEMINI_API_KEY/OPENAI_API_KEY vacías) [session_id=%s]",
+            session_id,
+        )
 
     if not full_response:
-        greeting = (
-            "¡Hola! Como Profesor de Alquimia, abordo tu consulta desde el rigor científico y clínico. "
+        full_response = (
+            "Lo siento, el servicio de tutoría IA no está disponible temporalmente. "
+            "Por favor, inténtalo de nuevo en unos instantes."
         )
-        body = (
-            f"En relación a tu pregunta sobre «{query.strip()}», debemos analizar los mecanismos "
-            "fisiológicos, bioquímicos y las magnitudes de referencia aplicables. "
-        )
-        if rag_context:
-            body += f"En nuestros módulos didácticos se especifica: «{rag_context.strip()[:300]}». "
-        advice = (
-            "\n\n💡 **Gema de Sabiduría:** Verifica siempre las unidades y rangos de referencia en tu "
-            "bibliografía base. ¿Quieres repasar la tarjeta de esta lección o hacer una auto-evaluación?"
-        )
-        full_response = greeting + body + advice
         default_observer.record_trace(
             {
                 "user_id": user_id,
                 "session_id": session_id,
                 "feature": "tutor_chat",
                 "prompt_version": "v2.0",
-                "provider": "local-fallback",
-                "model": "local-fallback",
-                "fallback_used": False,
+                "provider": "unavailable",
+                "model": "none",
+                "fallback_used": True,
                 "cache_hit": False,
-                "latency_ms": 1.0,
-                "input_tokens": len(query) // 4,
-                "output_tokens": len(full_response) // 4,
+                "latency_ms": 0.0,
+                "input_tokens": 0,
+                "output_tokens": 0,
                 "cost_usd": 0.0,
                 "schema_valid": True,
                 "guardrail_passed": True,

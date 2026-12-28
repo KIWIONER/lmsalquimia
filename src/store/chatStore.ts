@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+export const DEFAULT_TEST_QUESTIONS = 3;
+
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'system_info';
   content: string;
@@ -128,10 +130,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const { addMessage, setLoading, openChat, setCardHighlights, markCardSummarized, endTest } =
       get();
 
+    // Evitar doble clic / envíos concurrentes que desalineen el contador de preguntas
+    if (get().loading) return;
+
     const isTestRequest = context.isTestRequest === true;
     const isSummaryRequest = context.isTestRequest === false;
     const isHighlightRequest = context.isHighlightRequest === true;
     const isTestContinuation = context.isTestContinuation === true;
+    const isOptionSelect = context.isOptionSelect === true;
+    const totalQuestions = DEFAULT_TEST_QUESTIONS;
 
     // ── Iniciar sesión nueva para un test fresco ──
     if (isTestRequest) {
@@ -143,15 +150,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
         testQuestionCount: 1,
       });
       if (context.blockContent) get().setActiveTestContent(context.blockContent);
-    } else if (get().isTestActive) {
-      set((state) => ({ testQuestionCount: state.testQuestionCount + 1 }));
     }
 
     openChat();
 
     // ── Indicador visual en el chat ──
     if (context.isHidden) {
-      if (!context.isOptionSelect) {
+      if (!isOptionSelect) {
         let infoText = 'Procesando...';
         if (isTestRequest) infoText = 'Generando test de autoevaluación...';
         else if (isSummaryRequest) infoText = 'Generando resumen de la tarjeta...';
@@ -166,12 +171,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
     setLoading(true);
 
     const freshStateUpdated = get();
-    const currentQuestionNum = freshStateUpdated.testQuestionCount;
-
-    // ── Construcción del prompt ──
-    const sysRules = `Eres "Cerebro", tutor experto de Alquimia LMS.
-IDIOMA: Responde SIEMPRE EN CASTELLANO, sin excepción.
-REGLAS: No inventes nada. Usa solo el contenido proporcionado. Formato Markdown puro.`;
+    const isAdvancingTest = freshStateUpdated.isTestActive && (isOptionSelect || isTestContinuation);
+    const currentQuestionNum = isAdvancingTest
+      ? freshStateUpdated.testQuestionCount + 1
+      : freshStateUpdated.testQuestionCount;
 
     let aiInput = '';
     let sessionId =
@@ -182,90 +185,50 @@ REGLAS: No inventes nada. Usa solo el contenido proporcionado. Formato Markdown 
 
     if (isTestRequest) {
       sessionId = freshStateUpdated.activeTestSessionId || `test-${Date.now()}`;
-      aiInput = `${sysRules}
-
-=== MODO TEST (PREGUNTA 1/5) ===
-USA SOLO ESTE TEXTO DE LA LECCIÓN COMO VERDAD ABSOLUTA (considera equivalencias entre gallego y castellano):
+      aiInput = `Genera la pregunta 1 de ${totalQuestions} de opción múltiple en castellano basada únicamente en este contenido de la lección:
 """
 ${context.blockContent}
 """
 
-REGLAS OBLIGATORIAS DE FORMATO:
-1. Redacta la pregunta 1 de 5 sobre el texto en CASTELLANO.
-2. Incluye OBLIGATORIAMENTE 4 opciones estructuradas a), b), c), d) en líneas separadas.
-Ejemplo:
-a) Primera opción
-b) Segunda opción
-c) Tercera opción
-d) Cuarta opción
-
-ORDEN: ${text}`;
-    } else if (context.isOptionSelect || isTestContinuation) {
+Incluye 4 opciones estructuradas a), b), c), d) en líneas separadas.`;
+    } else if (isOptionSelect || isTestContinuation) {
       sessionId = freshStateUpdated.activeTestSessionId || `test-resume-${Date.now()}`;
-      
-      const title = currentQuestionNum > 5 
-        ? '=== EVALUACIÓN DE LA PREGUNTA 5 Y FINALIZACIÓN DEL TEST ==='
-        : `=== EVALUACIÓN DE LA PREGUNTA ${currentQuestionNum - 1} Y CREACIÓN DE LA PREGUNTA ${currentQuestionNum} ===`;
-
+      const isFinalEvaluation = currentQuestionNum > totalQuestions;
       const lastAssistantMsg = [...freshStateUpdated.messages].reverse().find(m => m.role === 'assistant');
-      const previousQuestionText = lastAssistantMsg ? lastAssistantMsg.content : "Pregunta previa no encontrada.";
+      const previousQuestionText = lastAssistantMsg ? lastAssistantMsg.content : 'Pregunta previa no encontrada.';
 
-      aiInput = `${sysRules}
-
-${title}
-USA SOLO ESTE TEXTO DE LA LECCIÓN COMO VERDAD ABSOLUTA (considera equivalencias entre gallego y castellano):
+      aiInput = `Evalúa la respuesta del alumno a la pregunta ${currentQuestionNum - 1} de ${totalQuestions} usando solo este contenido:
 """
 ${freshStateUpdated.activeTestContent}
 """
 
-PREGUNTA FORMULADA AL ALUMNO:
+Pregunta formulada:
 """
 ${previousQuestionText}
 """
 
-RESPUESTA SELECCIONADA POR EL ALUMNO: "${text}"
+Respuesta seleccionada: "${text}"
 
-REGLAS OBLIGATORIAS DE EVALUACIÓN PASO A PASO:
-1. PASO 1 (Verificación): Analiza la "Opción seleccionada" por el alumno comparándola con la PREGUNTA FORMULADA y el TEXTO DE LA LECCIÓN. ¿Esta opción responde correctamente a la pregunta?
-2. PASO 2 (Veredicto): 
-   - Si la opción elegida por el alumno es INCORRECTA o no coincide con la verdad del texto: Escribe obligatoriamente en la primera línea "❌ INCORRECTO" seguido de un salto de línea. Luego explica brevemente el error y cuál era la correcta.
-   - Si la opción elegida por el alumno es CORRECTA: Escribe obligatoriamente en la primera línea "✅ ¡CORRECTO!" seguido de un salto de línea.
-3. PASO 3 (Etiqueta Obligatoria): Escribe SIEMPRE en una nueva línea la etiqueta "[[CORRECTA: X]]" (sustituyendo X por la letra real a, b, c o d de la respuesta correcta).
-4. PASO 4 (Siguiente paso):
+Incluye la etiqueta exacta "[[CORRECTA: X]]" (sustituyendo X por a, b, c o d) en una línea nueva y explica brevemente por qué.
 ${
-  currentQuestionNum > 5
-    ? '   - ESTA ES LA EVALUACIÓN FINAL. NO redactes más preguntas. Escribe obligatoriamente al final [[COMPLETADO]].'
-    : `   - Redacta a continuación la PREGUNTA ${currentQuestionNum} DE 5 con sus 4 opciones a), b), c), d) en líneas separadas.`
+  isFinalEvaluation
+    ? 'Es la evaluación final: no redactes más preguntas y termina con [[COMPLETADO]].'
+    : `A continuación redacta la pregunta ${currentQuestionNum} de ${totalQuestions} con 4 opciones a), b), c), d) en líneas separadas.`
 }`;
     } else if (isHighlightRequest) {
-      aiInput = `${sysRules}
-
-=== ANÁLISIS PARA SUBRAYADO ===
-Analiza el siguiente texto y extrae las 15-20 frases más importantes y representativas.
-Texto:
+      aiInput = `Analiza el siguiente texto y extrae las 15-20 frases más importantes y representativas:
 """
 ${context.blockContent}
 """
-Responde SOLO con el siguiente formato (sin texto adicional):
-[[REFS: frase literal 1 | frase literal 2 | ... | frase literal 20]]`;
+Responde solo con: [[REFS: frase literal 1 | frase literal 2 | ... | frase literal 20]]`;
     } else if (isSummaryRequest) {
-      aiInput = `${sysRules}
-
-=== RESUMEN ===
-Resume ÚNICAMENTE este texto en máximo 5 frases clave. Sin añadir información externa.
-Texto:
+      aiInput = `Resume únicamente este texto en máximo 5 frases clave, sin añadir información externa:
 """
 ${context.blockContent}
-"""
-
-ORDEN: ${text}`;
+"""`;
     } else {
-      // Chat normal (fuera de test)
-      aiInput = `${sysRules}
-
-Tienes acceso a "obtener-documento-actual" para el slug: "${context.current_slug || ''}".
-
-PREGUNTA: ${text}`;
+      // Chat normal: enviar solo la pregunta del usuario (el system_prompt reside en cerebro-py)
+      aiInput = text;
     }
 
     try {
@@ -295,6 +258,11 @@ PREGUNTA: ${text}`;
       const data = await response.json();
       let aiText =
         data.output || data.response || data.text || 'Error al procesar la solicitud.';
+
+      // Solo avanzar el contador cuando la respuesta de evaluación se recibió correctamente
+      if (isAdvancingTest) {
+        set({ testQuestionCount: currentQuestionNum });
+      }
 
       // ── Extraer REFS para subrayado ──
       const refsMatch = aiText.match(/\[\[\s*REFS\s*:\s*([\s\S]*?)\s*\]\]/i);
