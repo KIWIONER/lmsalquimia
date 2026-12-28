@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 from typing import Optional
 
@@ -77,8 +78,35 @@ ALLOWED_S3_PREFIXES = tuple(
     if p.strip()
 )
 
-# LLM Router (Fase 2 + Modalidad Dev GPU Local)
+def _extract_cloudflare_account_id(base_url: str) -> str:
+    """Extrae account_id de EMBEDDINGS_BASE_URL si apunta a Cloudflare Workers AI."""
+    match = re.match(
+        r"^https://api\.cloudflare\.com/client/v4/accounts/([^/]+)/ai/v1/?$",
+        (base_url or "").strip(),
+    )
+    return match.group(1).strip() if match else ""
+
+
+# LLM Router (Fase 2 + Cloudflare Workers AI + Modalidad Dev GPU Local)
 LLM_MODE = os.getenv("LLM_MODE", "prod_api")
+LLM_PROVIDER_ORDER = [
+    p.strip().lower()
+    for p in os.getenv("LLM_PROVIDER_ORDER", "gemini,cloudflare,openai").split(",")
+    if p.strip()
+]
+LLM_REQUEST_TIMEOUT_S = float(os.getenv("LLM_REQUEST_TIMEOUT_S", "5.2"))
+
+_DERIVED_CF_ACCOUNT_ID = _extract_cloudflare_account_id(EMBEDDINGS_BASE_URL)
+CLOUDFLARE_ACCOUNT_ID = (
+    os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip() or _DERIVED_CF_ACCOUNT_ID
+)
+CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN", "").strip() or (
+    EMBEDDINGS_API_KEY if _DERIVED_CF_ACCOUNT_ID else ""
+)
+CLOUDFLARE_LLM_MODEL = os.getenv(
+    "CLOUDFLARE_LLM_MODEL", "@cf/google/gemma-4-26b-a4b-it"
+).strip()
+
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")

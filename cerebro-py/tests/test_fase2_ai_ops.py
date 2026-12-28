@@ -243,10 +243,10 @@ async def test_default_gemini_caller_normalizes_model_uses_header_and_falls_back
     assert "key=" not in gemini_call["url"]
     assert "test-gemini-secret-key" not in gemini_call["url"]
     assert gemini_call["headers"].get("x-goog-api-key") == "test-gemini-secret-key"
-    assert gemini_call["timeout"] == 6.5
+    assert gemini_call["timeout"] == 5.2
 
     assert openai_call["url"] == "https://api.openai.com/v1/chat/completions"
-    assert openai_call["timeout"] == 6.5
+    assert openai_call["timeout"] == 5.2
 
     assert res.fallback_used is True
     assert res.provider == "openai"
