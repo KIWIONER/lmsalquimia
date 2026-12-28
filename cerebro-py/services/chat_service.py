@@ -1,6 +1,8 @@
 import asyncio
 import json
 import logging
+import re
+import unicodedata
 from typing import AsyncGenerator, Optional
 
 import httpx
@@ -134,6 +136,44 @@ async def _fetch_supabase_context(query: str) -> str:
     return ""
 
 
+_OUTLINE_KEYWORDS: tuple[str, ...] = (
+    "esquema",
+    "resumen",
+    "índice",
+    "indice",
+    "tema entero",
+    "unidad completa",
+)
+
+
+def _is_outline_query(query: str) -> bool:
+    """Detecta si el alumno pide un esquema, índice o resumen global de la unidad."""
+    normalized = (query or "").strip().lower()
+    if not normalized:
+        return False
+    return any(kw in normalized for kw in _OUTLINE_KEYWORDS)
+
+
+def _normalize_match_text(text: str) -> str:
+    """Normaliza texto para comparar slugs con nombres de documentos en Supabase."""
+    raw = (text or "").replace("-", " ").replace("_", " ").strip().lower()
+    decomposed = unicodedata.normalize("NFD", raw)
+    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return re.sub(r"\s+", " ", stripped).strip()
+
+
+def _humanize_slug(raw: str) -> str:
+    """Convierte un slug con guiones a una etiqueta legible capitalizada (preservando UD1, UD2, etc.)."""
+    tokens = [t for t in re.split(r"[-_\s]+", (raw or "").strip()) if t]
+    formatted: list[str] = []
+    for tok in tokens:
+        if re.fullmatch(r"ud\d+", tok, flags=re.IGNORECASE):
+            formatted.append(tok.upper())
+        else:
+            formatted.append(tok.capitalize())
+    return " ".join(formatted)
+
+
 def _extract_active_asignatura_slug(topics: Optional[list[str]]) -> Optional[str]:
     """Extrae el slug de asignatura (primer segmento) si el primer topic tiene formato 'asignatura/unidad'."""
     if not topics:
@@ -145,8 +185,19 @@ def _extract_active_asignatura_slug(topics: Optional[list[str]]) -> Optional[str
     return None
 
 
+def _extract_active_unidad_slug(topics: Optional[list[str]]) -> Optional[str]:
+    """Extrae el slug de unidad (segundo segmento) si el primer topic tiene formato 'asignatura/unidad'."""
+    if not topics:
+        return None
+    primary = str(topics[0]).strip()
+    if "/" in primary:
+        tail = primary.split("/", 1)[1].strip()
+        return tail or None
+    return None
+
+
 def _format_active_location(topics: Optional[list[str]]) -> str:
-    """Construye una descripción legible de la asignatura/unidad activa sin exponer metadatos innecesarios."""
+    """Construye una descripción legible de la asignatura/unidad activa sin exponer slugs internos."""
     if not topics:
         return ""
     cleaned = [str(t).strip() for t in topics if str(t).strip()]
@@ -156,22 +207,105 @@ def _format_active_location(topics: Optional[list[str]]) -> str:
     parts: list[str] = []
     if "/" in primary:
         asignatura_slug, unidad_slug = primary.split("/", 1)
-        asignatura_label = asignatura_slug.replace("-", " ").strip()
-        unidad_label = unidad_slug.replace("-", " ").strip()
+        asignatura_label = _humanize_slug(asignatura_slug)
+        unidad_label = _humanize_slug(unidad_slug)
         if asignatura_label:
             parts.append(f"asignatura='{asignatura_label}'")
         if unidad_label:
             parts.append(f"unidad='{unidad_label}'")
-        parts.append(f"slug='{primary}'")
     else:
-        parts.append(f"tema='{primary.replace('-', ' ').strip()}'")
-        if primary != primary.replace("-", " ").strip():
-            parts.append(f"slug='{primary}'")
+        tema_label = _humanize_slug(primary)
+        if tema_label:
+            parts.append(f"tema='{tema_label}'")
 
-    extras = [t for t in cleaned[1:] if t not in primary]
+    extras = [t for t in cleaned[1:] if t not in primary and "/" not in t]
     if extras:
         parts.append(f"contexto='{', '.join(extras)}'")
     return ", ".join(parts)
+
+
+async def _fetch_unit_outline_from_supabase(
+    asignatura_slug: Optional[str],
+    unidad_slug: Optional[str],
+    topics: Optional[list[str]] = None,
+) -> str:
+    """Obtiene los títulos y resúmenes breves ordenados (orden ASC) de todas las tarjetas publicadas de la UD."""
+    if not SUPABASE_URL:
+        return ""
+    try:
+        from urllib.parse import quote
+
+        headers = _get_supabase_headers()
+        params = [
+            "select=titulo,contenido,orden,documentos!inner(id,nombre,carpeta,estado)",
+            "documentos.estado=eq.publicado",
+            "order=orden.asc",
+            "limit=60",
+        ]
+        if asignatura_slug:
+            params.append(f"documentos.carpeta=eq.{quote(asignatura_slug.strip(), safe='')}")
+
+        url = f"{SUPABASE_URL}/rest/v1/tarjetas?{'&'.join(params)}"
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            res = await client.get(url, headers=headers)
+        if res.status_code != 200:
+            return ""
+        raw_items = res.json()
+        if not isinstance(raw_items, list) or not raw_items:
+            return ""
+
+        published = [
+            item
+            for item in raw_items
+            if isinstance(item, dict)
+            and isinstance(item.get("documentos"), dict)
+            and item["documentos"].get("estado") == "publicado"
+        ]
+        if not published:
+            return ""
+
+        # Filtrar por unidad activa cuando viene especificada (evita mezclar otras UDs de la misma asignatura)
+        if unidad_slug:
+            target_unit = _normalize_match_text(unidad_slug)
+            unit_matched = [
+                item
+                for item in published
+                if target_unit
+                and (
+                    target_unit in _normalize_match_text(str(item["documentos"].get("nombre") or ""))
+                    or _normalize_match_text(str(item["documentos"].get("nombre") or "")) in target_unit
+                )
+            ]
+            if unit_matched:
+                published = unit_matched
+            else:
+                distinct_docs = {
+                    str(item["documentos"].get("id") or item["documentos"].get("nombre") or "")
+                    for item in published
+                }
+                if len(distinct_docs) > 1:
+                    return ""
+
+        published.sort(key=lambda i: (int(i.get("orden") or 0)))
+
+        lines: list[str] = []
+        total_chars = 0
+        for idx, item in enumerate(published, start=1):
+            titulo = str(item.get("titulo") or f"Apartado {idx}").strip()
+            resumen = _truncate_at_boundary(str(item.get("contenido") or ""), 180)
+            line = f"{idx}. {titulo}: {resumen}" if resumen else f"{idx}. {titulo}"
+            if total_chars + len(line) > 6000:
+                break
+            lines.append(line)
+            total_chars += len(line) + 1
+        return "\n".join(lines)
+    except Exception:
+        logger.warning(
+            "No se pudo obtener el esquema ordenado desde Supabase [asignatura=%s, unidad=%s]",
+            asignatura_slug,
+            unidad_slug,
+        )
+        return ""
 
 
 async def stream_rag_tutor(
@@ -206,32 +340,43 @@ async def stream_rag_tutor(
         filters["estado"] = "publicado"
 
     active_asignatura = _extract_active_asignatura_slug(topics)
+    active_unidad = _extract_active_unidad_slug(topics)
     active_location = _format_active_location(topics)
+    is_outline = _is_outline_query(query)
 
-    # Priorizar la asignatura activa en Qdrant; si no hay resultados, fallback suave a búsqueda global
-    hits = []
-    if active_asignatura:
-        scoped_filters = {**filters, "asignatura": active_asignatura}
-        hits = repo.hybrid_search(
-            query,
-            top_k=3,
-            filters=scoped_filters,
-            include_drafts=include_drafts,
+    rag_context = ""
+    if is_outline and not include_drafts and (active_asignatura or active_unidad):
+        rag_context = await _fetch_unit_outline_from_supabase(
+            active_asignatura,
+            active_unidad,
+            topics=topics,
         )
-    if not hits:
-        hits = repo.hybrid_search(
-            query,
-            top_k=3,
-            filters=filters or None,
-            include_drafts=include_drafts,
-        )
-    # Descarte defensivo: nunca incluir puntos sin estado='publicado' en contexto público
-    safe_hits = [
-        h
-        for h in hits
-        if (include_drafts or h.get("estado") == "publicado") and h.get("contenido_markdown")
-    ]
-    rag_context = "\n".join(h["contenido_markdown"] for h in safe_hits)
+
+    if not rag_context:
+        # Priorizar la asignatura activa en Qdrant; si no hay resultados, fallback suave a búsqueda global
+        hits = []
+        if active_asignatura:
+            scoped_filters = {**filters, "asignatura": active_asignatura}
+            hits = repo.hybrid_search(
+                query,
+                top_k=3,
+                filters=scoped_filters,
+                include_drafts=include_drafts,
+            )
+        if not hits:
+            hits = repo.hybrid_search(
+                query,
+                top_k=3,
+                filters=filters or None,
+                include_drafts=include_drafts,
+            )
+        # Descarte defensivo: nunca incluir puntos sin estado='publicado' en contexto público
+        safe_hits = [
+            h
+            for h in hits
+            if (include_drafts or h.get("estado") == "publicado") and h.get("contenido_markdown")
+        ]
+        rag_context = "\n".join(h["contenido_markdown"] for h in safe_hits)
 
     if not rag_context and not include_drafts:
         rag_context = await _fetch_supabase_context(query)
@@ -253,7 +398,13 @@ async def stream_rag_tutor(
             if active_location:
                 system_prompt += (
                     f"\nUbicación activa del alumno en el LMS: {active_location}. "
-                    "Si pregunta en qué asignatura, módulo o unidad está, responde usando exactamente esa ubicación activa."
+                    "Si pregunta en qué asignatura, módulo o unidad está, responde usando exactamente esa ubicación activa. "
+                    "Usa siempre el nombre legible de la asignatura y unidad; no menciones slugs internos."
+                )
+            if is_outline:
+                system_prompt += (
+                    "\nPresenta el esquema en bullets estructurados y concisos, "
+                    "cubriendo todos los apartados del contexto en orden."
                 )
 
             llm_req = LLMRouterRequest(
@@ -271,6 +422,7 @@ async def stream_rag_tutor(
                 feature="tutor_chat",
                 user_id=user_id,
                 session_id=session_id,
+                max_tokens=900 if is_outline else 640,
             )
             llm_res = await active_router.generate(llm_req)
             full_response = (llm_res.content or "").strip()
