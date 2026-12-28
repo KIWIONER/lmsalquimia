@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { useUIStore } from "../../store/uiStore";
-import { useChatStore } from "../../store/chatStore";
+import { DEFAULT_TEST_QUESTIONS, useChatStore } from "../../store/chatStore";
 import { useLessonCards, LessonBlock } from "./hooks/useLessonCards";
 import { useTextHighlighter } from "./hooks/useTextHighlighter";
 import { LessonTocSidebar } from "./components/LessonTocSidebar";
@@ -125,7 +125,7 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
 
     const handleStartTest = (block: LessonBlock) => {
         useChatStore.getState().setActiveTestingCardId(String(block.id));
-        const prompt = `Por favor, genera un mini-test adaptativo de 3 preguntas de opción múltiple basado exclusivamente en el siguiente contenido:\n\n### ${block.titulo}\n${block.contenido}`;
+        const prompt = `Por favor, genera un mini-test adaptativo de ${DEFAULT_TEST_QUESTIONS} preguntas de opción múltiple basado exclusivamente en el siguiente contenido:\n\n### ${block.titulo}\n${block.contenido}`;
         sendMessage(prompt, { isTestRequest: true, targetBlockId: String(block.id), blockContent: block.contenido, current_slug: unitName });
     };
 

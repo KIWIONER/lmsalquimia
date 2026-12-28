@@ -13,6 +13,33 @@ interface ChatSidebarProps {
   unitSlug?: string;
 }
 
+export function stripInternalTags(text: string): string {
+    if (!text) return '';
+    return text
+        .replace(/\[\[\s*CORRECTA\s*:\s*[a-d]\s*\]\]/gi, '')
+        .replace(/\[\[\s*COMPLETADO\s*\]\]/gi, '')
+        .replace(/\[\[\s*REFS\s*:[\s\S]*?\]\]/gi, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
+export function extractCorrectOptionId(text: string): string | null {
+    if (!text) return null;
+    const match = text.match(/\[\[\s*CORRECTA\s*:\s*([a-d])\s*\]\]/i);
+    return match ? match[1].toLowerCase() : null;
+}
+
+export function evaluateOptionSelection(
+    selectedOptId: string | undefined,
+    aiResponseText: string
+): { correctOptId: string | null; isCorrect: boolean | null } {
+    const correctOptId = extractCorrectOptionId(aiResponseText);
+    if (!selectedOptId || !correctOptId) {
+        return { correctOptId, isCorrect: null };
+    }
+    return { correctOptId, isCorrect: selectedOptId.toLowerCase() === correctOptId };
+}
+
 const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlug }) => {
     const { messages, loading, sendMessage, initChatIfNeeded, addMessage, closeChat, isTestActive } = useChatStore();
     const [input, setInput] = useState('');
@@ -95,7 +122,7 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
     };
 
     const handleOptionSelect = (msgIndex: number, option: { id: string; text: string }) => {
-        if (loading) return;
+        if (loading || selectedOptions[msgIndex]) return;
         
         // Guardar la opción pulsada asociada al índice del mensaje en el historial
         setSelectedOptions(prev => ({ ...prev, [msgIndex]: option.id }));
@@ -231,25 +258,14 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
                                         const subsequentMessages = messages.slice(i + 1);
                                         const aiResponseMsg = subsequentMessages.find(m => m.role === 'assistant');
                                         const aiResponseText = aiResponseMsg?.content || '';
-                                        const nextMsgText = aiResponseText;
 
-                                        // Extraer la opción correcta devuelta por la IA (p. ej: [[CORRECTA: A]])
-                                        const correctMatch = aiResponseText.match(/\[\[\s*CORRECTA\s*:\s*([a-d])\s*\]\]/i);
-                                        const correctOptId = correctMatch ? correctMatch[1].toLowerCase() : null;
+                                        // Evaluación determinista únicamente a partir de la etiqueta explícita [[CORRECTA: X]]
+                                        const { correctOptId, isCorrect } = evaluateOptionSelection(selectedOptId, aiResponseText);
 
-                                        // Es correcto si las letras coinciden o si la respuesta contiene confirmación afirmativa
-                                        const isCorrect = Boolean(
-                                            aiResponseText && (
-                                                correctOptId 
-                                                    ? selectedOptId === correctOptId 
-                                                    : /✅|¡correcto!|es correcta|muy bien|acierto/i.test(aiResponseText)
-                                            )
-                                        );
-
-                                        // Limpiamos el contenido si hay botones interactivos para no duplicar información
-                                        let displayContent = msg.content;
+                                        // Limpiamos etiquetas internas siempre y opciones si hay botones interactivos
+                                        let displayContent = stripInternalTags(msg.content);
                                         if (isInteractive) {
-                                            displayContent = msg.content.split('\n')
+                                            displayContent = displayContent.split('\n')
                                                 .filter(line => !line.trim().match(/^[\*\_\s]*([a-d])[\.\)\:-]\s*(.*)/i))
                                                 .join('\n');
                                         }
@@ -281,31 +297,35 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
                                                         {options.map((opt) => {
                                                              const isSelected = selectedOptId === opt.id;
                                                              const isAnswered = Boolean(selectedOptId);
-
-                                                             // Extraer la letra de la opción correcta de la respuesta de la IA (p. ej: [[CORRECTA: B]])
-                                                             const correctMatch = nextMsgText.match(/\[\[\s*CORRECTA\s*:\s*([a-d])\s*\]\]/i);
-                                                             const correctOptId = correctMatch ? correctMatch[1].toLowerCase() : null;
-                                                             const isThisTheCorrectOption = !isCorrect && isAnswered && correctOptId === opt.id;
+                                                             const isThisTheCorrectOption =
+                                                                 isAnswered &&
+                                                                 correctOptId !== null &&
+                                                                 isCorrect === false &&
+                                                                 correctOptId === opt.id;
 
                                                              let buttonStyle = 'bg-white border-slate-200 text-slate-700 hover:border-medical-green-500 hover:bg-medical-green-50';
                                                              let badgeStyle = 'bg-slate-100 text-slate-400 group-hover:bg-medical-green-500 group-hover:text-white';
                                                              let icon = null;
 
                                                              if (isSelected) {
-                                                                 if (!nextMsgText) {
+                                                                 if (!aiResponseText) {
                                                                      // Mientras se procesa la respuesta
                                                                      buttonStyle = 'bg-medical-green-50 border-medical-green-500 text-medical-green-900 font-bold ring-2 ring-medical-green-500/20 animate-pulse';
                                                                      badgeStyle = 'bg-medical-green-500 text-white';
-                                                                 } else if (isCorrect) {
-                                                                     // Respuesta correcta elegida
+                                                                 } else if (isCorrect === true) {
+                                                                     // Respuesta correcta elegida (etiqueta explícita validada)
                                                                      buttonStyle = 'bg-emerald-50 border-emerald-500 text-emerald-900 font-bold shadow-md ring-2 ring-emerald-500/20';
                                                                      badgeStyle = 'bg-emerald-600 text-white';
                                                                      icon = <CheckCircle size={16} className="text-emerald-600 shrink-0 ml-auto" />;
-                                                                 } else {
-                                                                     // Respuesta incorrecta elegida
+                                                                 } else if (isCorrect === false) {
+                                                                     // Respuesta incorrecta elegida (etiqueta explícita validada)
                                                                      buttonStyle = 'bg-rose-50 border-rose-400 text-rose-900 font-bold shadow-md ring-2 ring-rose-400/20';
                                                                      badgeStyle = 'bg-rose-600 text-white';
                                                                      icon = <XCircle size={16} className="text-rose-600 shrink-0 ml-auto" />;
+                                                                 } else {
+                                                                     // Sin etiqueta [[CORRECTA: X]] validada: estado neutro
+                                                                     buttonStyle = 'bg-slate-100 border-slate-300 text-slate-800 font-bold';
+                                                                     badgeStyle = 'bg-slate-500 text-white';
                                                                  }
                                                              } else if (isThisTheCorrectOption) {
                                                                  // Opción correcta resaltada (Highlight en Verde) junto a la respuesta fallada
