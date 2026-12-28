@@ -3,8 +3,8 @@ import { z } from "zod";
 export const CerebroChatRequestSchema = z
   .object({
     action: z.literal("chat").optional().default("chat"),
-    query: z.string().trim().min(1).max(2000).optional(),
-    chatInput: z.string().trim().min(1).max(2000).optional(),
+    query: z.string().trim().min(1).max(12000).optional(),
+    chatInput: z.string().trim().min(1).max(12000).optional(),
     sessionId: z.string().trim().min(1).max(120).optional(),
     topics: z.array(z.string().trim().min(1)).max(20).optional(),
     ramaCientifica: z.string().trim().min(1).max(80).optional(),
@@ -15,7 +15,7 @@ export const CerebroChatRequestSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["query"],
-        message: "Se requiere 'query' o 'chatInput' (1-2000 caracteres).",
+        message: "Se requiere 'query' o 'chatInput' (1-12000 caracteres).",
       });
     }
   });
