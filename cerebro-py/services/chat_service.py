@@ -6,6 +6,8 @@ from typing import AsyncGenerator, Optional
 import httpx
 
 from config import (
+    CLOUDFLARE_ACCOUNT_ID,
+    CLOUDFLARE_API_TOKEN,
     EMBEDDING_DIMENSION,
     GEMINI_API_KEY,
     OPENAI_API_KEY,
@@ -18,12 +20,13 @@ from config import (
 from schemas.llm import LLMRouterRequest
 from services.embedding_client import EmbeddingUnavailableError
 from services.guardrails import detect_prompt_injection
-from services.llm_router import LLMRouter
+from services.llm_router import LLMRouter, create_router_for_mode
 from services.observability import default_observer
 from services.vector_repository import QdrantVectorRepository, VectorRepository
 
 _default_vector_repo: Optional[VectorRepository] = None
-_default_router = LLMRouter(observer=default_observer)
+_default_router = create_router_for_mode()
+_default_router.observer = default_observer
 logger = logging.getLogger("cerebro-py.chat_service")
 
 
@@ -179,7 +182,12 @@ async def stream_rag_tutor(
         rag_context = await _fetch_supabase_context(query)
 
     full_response = ""
-    if GEMINI_API_KEY or OPENAI_API_KEY:
+    has_any_provider = bool(
+        (CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN)
+        or GEMINI_API_KEY
+        or OPENAI_API_KEY
+    )
+    if has_any_provider:
         try:
             active_router = router or _default_router
             llm_req = LLMRouterRequest(

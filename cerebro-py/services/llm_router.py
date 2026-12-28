@@ -1,14 +1,20 @@
 import json
+import logging
 import time
-from typing import Any, Awaitable, Callable, Dict, Optional, Type
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, Type
 
 import httpx
 from pydantic import BaseModel, ValidationError
 
 from config import (
+    CLOUDFLARE_ACCOUNT_ID,
+    CLOUDFLARE_API_TOKEN,
+    CLOUDFLARE_LLM_MODEL,
     GEMINI_API_KEY,
     GEMINI_MODEL,
     LLM_MODE,
+    LLM_PROVIDER_ORDER,
+    LLM_REQUEST_TIMEOUT_S,
     LOCAL_LLM_API_KEY,
     LOCAL_LLM_MODEL,
     LOCAL_LLM_NUM_CTX,
@@ -21,7 +27,37 @@ from schemas.llm import LLMRouterRequest, LLMRouterResponse
 from services.guardrails import detect_prompt_injection, validate_numerical_integrity
 from services.observability import LangfuseObserver, default_observer, estimate_cost_usd
 
+logger = logging.getLogger("cerebro-py.llm_router")
+
 ProviderCaller = Callable[[str, str, LLMRouterRequest], Awaitable[Dict[str, Any]]]
+
+
+def _default_model_for_provider(provider: str) -> str:
+    if provider == "cloudflare":
+        return CLOUDFLARE_LLM_MODEL
+    if provider == "gemini":
+        return GEMINI_MODEL
+    if provider == "openai":
+        return OPENAI_FALLBACK_MODEL
+    if provider == "local_gpu":
+        return LOCAL_LLM_MODEL
+    return ""
+
+
+def _build_provider_chain(order: List[str]) -> List[Tuple[str, str]]:
+    """Construye la cadena ordenada de (provider, model) evitando duplicados."""
+    seen: set[str] = set()
+    chain: List[Tuple[str, str]] = []
+    for raw in order:
+        p = raw.strip().lower()
+        if not p or p in seen:
+            continue
+        model = _default_model_for_provider(p)
+        if not model:
+            continue
+        seen.add(p)
+        chain.append((p, model))
+    return chain
 
 
 async def _default_provider_caller(
@@ -30,6 +66,54 @@ async def _default_provider_caller(
     req: LLMRouterRequest,
 ) -> Dict[str, Any]:
     """Llamada HTTP directa a Gemini (primario) u OpenAI (fallback) sin dependencias pesadas."""
+    if provider == "cloudflare":
+        if not CLOUDFLARE_ACCOUNT_ID or not CLOUDFLARE_API_TOKEN:
+            raise RuntimeError("Credenciales de Cloudflare Workers AI no configuradas")
+        url = (
+            f"https://api.cloudflare.com/client/v4/accounts/"
+            f"{CLOUDFLARE_ACCOUNT_ID}/ai/v1/chat/completions"
+        )
+        messages = []
+        if req.system_prompt:
+            messages.append({"role": "system", "content": req.system_prompt})
+        messages.append({"role": "user", "content": req.prompt})
+
+        payload: Dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "temperature": req.temperature,
+            "max_tokens": req.max_tokens,
+        }
+        # Gemma 4 consume tokens en reasoning_content por defecto (hasta ~12s);
+        # desactivar thinking para chat en tiempo real (~1s y sin content vacío).
+        if "gemma-4" in model.lower():
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
+
+        async with httpx.AsyncClient(timeout=LLM_REQUEST_TIMEOUT_S) as client:
+            res = await client.post(
+                url,
+                headers={
+                    "Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+            )
+            if res.status_code >= 400:
+                raise RuntimeError(f"Cloudflare Workers AI HTTP {res.status_code}")
+            data = res.json()
+            choices = data.get("choices") or []
+            if not choices or not isinstance(choices, list):
+                raise RuntimeError("Cloudflare Workers AI devolvió una respuesta sin choices")
+            text = (choices[0].get("message", {}).get("content") or "").strip()
+            if not text:
+                raise RuntimeError("Cloudflare Workers AI devolvió contenido vacío")
+            usage = data.get("usage") or {}
+            return {
+                "text": text,
+                "input_tokens": int(usage.get("prompt_tokens", max(1, len(req.prompt) // 4))),
+                "output_tokens": int(usage.get("completion_tokens", max(1, len(text) // 4))),
+            }
+
     if provider == "gemini":
         if not GEMINI_API_KEY:
             raise RuntimeError("GEMINI_API_KEY no configurada")
@@ -48,21 +132,23 @@ async def _default_provider_caller(
         if req.system_prompt:
             body["systemInstruction"] = {"parts": [{"text": req.system_prompt}]}
 
-        async with httpx.AsyncClient(timeout=6.5) as client:
+        async with httpx.AsyncClient(timeout=LLM_REQUEST_TIMEOUT_S) as client:
             res = await client.post(
                 url,
                 headers={"x-goog-api-key": GEMINI_API_KEY},
                 json=body,
             )
             if res.status_code >= 400:
-                raise RuntimeError(f"Gemini HTTP {res.status_code}: {res.text[:200]}")
+                raise RuntimeError(f"Gemini HTTP {res.status_code}")
             data = res.json()
             text = (
                 data.get("candidates", [{}])[0]
                 .get("content", {})
                 .get("parts", [{}])[0]
                 .get("text", "")
-            )
+            ).strip()
+            if not text:
+                raise RuntimeError("Gemini devolvió contenido vacío")
             usage = data.get("usageMetadata", {})
             return {
                 "text": text,
@@ -78,7 +164,7 @@ async def _default_provider_caller(
             messages.append({"role": "system", "content": req.system_prompt})
         messages.append({"role": "user", "content": req.prompt})
 
-        async with httpx.AsyncClient(timeout=6.5) as client:
+        async with httpx.AsyncClient(timeout=LLM_REQUEST_TIMEOUT_S) as client:
             res = await client.post(
                 "https://api.openai.com/v1/chat/completions",
                 headers={
@@ -93,9 +179,11 @@ async def _default_provider_caller(
                 },
             )
             if res.status_code >= 400:
-                raise RuntimeError(f"OpenAI HTTP {res.status_code}: {res.text[:200]}")
+                raise RuntimeError(f"OpenAI HTTP {res.status_code}")
             data = res.json()
-            text = data["choices"][0]["message"]["content"]
+            text = (data["choices"][0]["message"]["content"] or "").strip()
+            if not text:
+                raise RuntimeError("OpenAI devolvió contenido vacío")
             usage = data.get("usage", {})
             return {
                 "text": text,
@@ -170,6 +258,7 @@ async def _default_provider_caller(
 def create_router_for_mode(
     mode: Optional[str] = None,
     provider_caller: Optional[ProviderCaller] = None,
+    provider_order: Optional[List[str]] = None,
 ) -> "LLMRouter":
     """Crea un LLMRouter configurado para GPU local (dev/pruebas) o API cloud (prod)."""
     active_mode = (mode or LLM_MODE).strip().lower()
@@ -181,11 +270,21 @@ def create_router_for_mode(
             fallback_model=LOCAL_LLM_MODEL,
             provider_caller=provider_caller,
         )
+    chain = _build_provider_chain(provider_order or LLM_PROVIDER_ORDER)
+    if not chain:
+        chain = [
+            ("gemini", GEMINI_MODEL),
+            ("cloudflare", CLOUDFLARE_LLM_MODEL),
+            ("openai", OPENAI_FALLBACK_MODEL),
+        ]
+    primary_provider, primary_model = chain[0]
+    fallback_provider, fallback_model = chain[1] if len(chain) > 1 else chain[0]
     return LLMRouter(
-        primary_provider="gemini",
-        primary_model=GEMINI_MODEL,
-        fallback_provider="openai",
-        fallback_model=OPENAI_FALLBACK_MODEL,
+        primary_provider=primary_provider,
+        primary_model=primary_model,
+        fallback_provider=fallback_provider,
+        fallback_model=fallback_model,
+        provider_chain=chain,
         provider_caller=provider_caller,
     )
 
@@ -201,13 +300,32 @@ class LLMRouter:
         fallback_model: str = OPENAI_FALLBACK_MODEL,
         observer: Optional[LangfuseObserver] = None,
         provider_caller: Optional[ProviderCaller] = None,
+        provider_chain: Optional[List[Tuple[str, str]]] = None,
     ) -> None:
         self.primary_provider = primary_provider
         self.primary_model = primary_model
         self.fallback_provider = fallback_provider
         self.fallback_model = fallback_model
+        if provider_chain is not None:
+            self.provider_chain = list(provider_chain)
+        else:
+            self.provider_chain = [(primary_provider, primary_model)]
+            if (fallback_provider, fallback_model) != (primary_provider, primary_model):
+                self.provider_chain.append((fallback_provider, fallback_model))
         self.observer = observer or default_observer
         self.provider_caller = provider_caller or _default_provider_caller
+
+    def _has_credentials(self, provider: str) -> bool:
+        """Corte temprano: evita esperar timeout cuando no hay credenciales para el proveedor."""
+        if self.provider_caller is not _default_provider_caller:
+            return True
+        if provider == "cloudflare":
+            return bool(CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN)
+        if provider == "gemini":
+            return bool(GEMINI_API_KEY)
+        if provider == "openai":
+            return bool(OPENAI_API_KEY)
+        return True
 
     async def generate(
         self,
@@ -242,13 +360,39 @@ class LLMRouter:
         repair_retried = False
 
         raw_result: Optional[Dict[str, Any]] = None
-        try:
-            raw_result = await self.provider_caller(self.primary_provider, self.primary_model, req)
-        except Exception:
-            fallback_used = True
-            provider_used = self.fallback_provider
-            model_used = self.fallback_model
-            raw_result = await self.provider_caller(self.fallback_provider, self.fallback_model, req)
+        last_error: Optional[Exception] = None
+
+        for idx, (candidate_provider, candidate_model) in enumerate(self.provider_chain):
+            if not self._has_credentials(candidate_provider):
+                logger.warning(
+                    "Proveedor LLM '%s' omitido: credenciales no configuradas.",
+                    candidate_provider,
+                )
+                continue
+            try:
+                raw_result = await self.provider_caller(candidate_provider, candidate_model, req)
+                provider_used = candidate_provider
+                model_used = candidate_model
+                fallback_used = idx > 0
+                break
+            except Exception as exc:
+                last_error = exc
+                logger.warning(
+                    "Fallo en proveedor LLM '%s' (%s): %s",
+                    candidate_provider,
+                    candidate_model,
+                    type(exc).__name__,
+                )
+
+        if raw_result is None:
+            if last_error is not None:
+                logger.exception(
+                    "Todos los proveedores LLM fallaron en la cadena %s",
+                    [p for p, _ in self.provider_chain],
+                    exc_info=last_error,
+                )
+                raise last_error
+            raise RuntimeError("Ningún proveedor LLM tiene credenciales configuradas.")
 
         text = str(raw_result.get("text", "")).strip()
         in_tokens = int(raw_result.get("input_tokens", 0))
