@@ -96,6 +96,11 @@ class AISGuardConfig:
     waf_query_params: tuple[str, ...] = ("name", "path", "file", "filepath")
     session_cookie_names: tuple[str, ...] = ("session", "session_id", "sid")
 
+    # Telemetry / correlation metadata (100% agnostic, env-driven)
+    deploy_sha: str = ""
+    edge_request_id_header: str = ""
+    hash_ip_in_events: bool = False
+
     # Redis Stream telemetry settings
     events_stream_key: str = "ais:events"
     events_maxlen: int = 1000
@@ -128,6 +133,12 @@ class AISGuardConfig:
         object.__setattr__(self, "slow_cooldown_s", max(1, int(self.slow_cooldown_s)))
         object.__setattr__(self, "enum_window_s", max(1, int(self.enum_window_s)))
         object.__setattr__(self, "enum_404_threshold", max(1, int(self.enum_404_threshold)))
+        object.__setattr__(self, "deploy_sha", (self.deploy_sha or "").strip()[:64])
+        object.__setattr__(
+            self,
+            "edge_request_id_header",
+            (self.edge_request_id_header or "").strip().lower(),
+        )
         object.__setattr__(self, "events_maxlen", max(1, int(self.events_maxlen)))
         object.__setattr__(self, "sample_per_group", validate_sample_per_group(int(self.sample_per_group)))
         object.__setattr__(self, "batch_max", max(1, int(self.batch_max)))
@@ -181,6 +192,9 @@ class AISGuardConfig:
             enum_window_s=_parse_int(os.getenv("AIS_ENUM_WINDOW_S"), 60, min_value=1),
             enum_404_threshold=_parse_int(os.getenv("AIS_ENUM_404_THRESHOLD"), 3, min_value=1),
             trust_proxy_headers=_parse_bool(os.getenv("AIS_TRUST_PROXY_HEADERS"), False),
+            deploy_sha=os.getenv("AIS_DEPLOY_SHA", ""),
+            edge_request_id_header=os.getenv("AIS_EDGE_REQUEST_ID_HEADER", ""),
+            hash_ip_in_events=_parse_bool(os.getenv("AIS_HASH_IP_IN_EVENTS"), False),
             events_stream_key=os.getenv("AIS_EVENTS_STREAM_KEY", "ais:events"),
             events_maxlen=_parse_int(os.getenv("AIS_EVENTS_MAXLEN"), 1000, min_value=1),
             sample_per_group=validate_sample_per_group(

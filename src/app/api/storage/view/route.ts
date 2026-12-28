@@ -50,7 +50,7 @@ async function canStudentAccessKey(userId: string, key: string): Promise<boolean
       .from("documentos")
       .select("id")
       .eq("estado", "publicado")
-      .or(`url.eq.${s3Uri},url.eq.${key}`)
+      .in("url", [s3Uri, key])
       .limit(1)
       .maybeSingle();
     if (pubDoc) return true;
@@ -69,7 +69,7 @@ function sanitizeS3Key(rawKey: string | null): string | null {
     key = withoutScheme.slice(slashIdx + 1);
   }
   key = key.replace(/^\/+/, "");
-  if (!key || key.includes("..") || key.includes("\\")) return null;
+  if (!key || key.includes("..") || key.includes("\\") || /[,()]/.test(key)) return null;
   const allowedPrefix = ALLOWED_S3_PREFIXES.some((p) => key.startsWith(`${p}/`));
   if (!allowedPrefix || !key.toLowerCase().endsWith(".pdf")) return null;
   return key;

@@ -22,6 +22,69 @@ from config import (
 
 logger = logging.getLogger("cerebro-py.llm_budget")
 
+# Atomic reservation across user + global daily counters (check-before-increment).
+# KEYS: [user_key, global_key]
+# ARGV: [est, user_limit, global_limit, soft_threshold, soft_block_anon (1|0), is_anon (1|0), ttl_s]
+# Returns: {allowed (1|0), state, reason, user_inc (1|0), global_inc (1|0)}
+RESERVE_BUDGET_LUA = """
+local user_key = KEYS[1]
+local global_key = KEYS[2]
+local est = tonumber(ARGV[1])
+local user_limit = tonumber(ARGV[2])
+local global_limit = tonumber(ARGV[3])
+local soft_threshold = tonumber(ARGV[4])
+local soft_block_anon = tonumber(ARGV[5]) == 1
+local is_anon = tonumber(ARGV[6]) == 1
+local ttl_s = tonumber(ARGV[7])
+
+local user_total = tonumber(redis.call('GET', user_key) or '0')
+local global_total = tonumber(redis.call('GET', global_key) or '0')
+
+if user_limit > 0 and (user_total + est) > user_limit then
+    return {0, 'exhausted', 'user_quota_exceeded', 0, 0}
+end
+
+if global_limit > 0 and (global_total + est) > global_limit then
+    return {0, 'exhausted', 'global_quota_exceeded', 0, 0}
+end
+
+if global_limit > 0 and soft_block_anon and is_anon and (global_total + est) >= soft_threshold then
+    return {0, 'exhausted', 'anonymous_soft_blocked', 0, 0}
+end
+
+local user_inc = 0
+local global_inc = 0
+local state = 'normal'
+
+if user_limit > 0 then
+    redis.call('INCRBY', user_key, est)
+    if redis.call('TTL', user_key) == -1 then
+        redis.call('EXPIRE', user_key, ttl_s)
+    end
+    user_inc = 1
+end
+
+if global_limit > 0 then
+    local new_global = redis.call('INCRBY', global_key, est)
+    if redis.call('TTL', global_key) == -1 then
+        redis.call('EXPIRE', global_key, ttl_s)
+    end
+    global_inc = 1
+    if new_global >= soft_threshold then
+        state = 'degraded_soft'
+    end
+end
+
+return {1, state, 'ok', user_inc, global_inc}
+"""
+
+RESERVE_BUDGET_LUA_SHA = hashlib.sha1(RESERVE_BUDGET_LUA.encode("utf-8")).hexdigest()
+
+
+def _is_noscript_error(exc: Exception) -> bool:
+    return "NOSCRIPT" in str(exc).upper() or exc.__class__.__name__ == "NoScriptError"
+
+
 # Clamps counter at >= 0 after applying signed delta (KEYS[1], ARGV[1]=delta, ARGV[2]=ttl_s)
 _ADJUST_FLOOR_LUA = """
 local current = redis.call('INCRBY', KEYS[1], tonumber(ARGV[1]))
@@ -240,8 +303,34 @@ class LLMBudgetManager:
                 return "degraded_soft", 0
         return "normal", 0
 
+    async def _eval_reserve_lua(
+        self,
+        redis: Any,
+        *,
+        user_key: str,
+        global_key: str,
+        est: int,
+        is_anon: bool,
+        ttl_s: int,
+    ) -> list[Any]:
+        args = (
+            est,
+            int(self.config.user_daily_token_limit),
+            int(self.config.global_daily_token_limit),
+            int(self.config.global_soft_threshold),
+            1 if self.config.soft_block_anonymous else 0,
+            1 if is_anon else 0,
+            int(ttl_s),
+        )
+        try:
+            return await redis.evalsha(RESERVE_BUDGET_LUA_SHA, 2, user_key, global_key, *args)
+        except Exception as exc:
+            if not _is_noscript_error(exc):
+                raise
+            return await redis.eval(RESERVE_BUDGET_LUA, 2, user_key, global_key, *args)
+
     async def reserve(self, user_id: str | None, estimated_tokens: int) -> BudgetReservation:
-        """Atomically reserve estimated tokens on the current UTC day keys."""
+        """Atomically reserve estimated tokens on the current UTC day keys via single Lua script."""
         est = max(1, int(estimated_tokens))
         day_key, user_key, global_key, ttl_s, retry_after_s = self._keys(user_id)
 
@@ -281,133 +370,61 @@ class LLMBudgetManager:
                 reason="redis_unavailable",
             )
 
-        user_inc = False
-        global_inc = False
-        state = "normal"
-
-        # 1. User daily limit
-        if self.config.user_daily_token_limit > 0:
-            user_total, failed = await self._run(
-                lambda: redis.incrby(user_key, est),
-                op_name="budget_incr_user",
-                default=0,
+        is_anon = (user_id or "anonymous").strip().lower() in ("", "anonymous")
+        raw, failed = await self._run(
+            lambda: self._eval_reserve_lua(
+                redis,
+                user_key=user_key,
+                global_key=global_key,
+                est=est,
+                is_anon=is_anon,
+                ttl_s=ttl_s,
+            ),
+            op_name="budget_reserve_lua",
+            default=None,
+        )
+        if failed or not raw or len(raw) < 5:
+            if self.config.fail_open:
+                return BudgetReservation(
+                    allowed=True,
+                    state="normal",
+                    reserved_tokens=0,
+                    day_key=day_key,
+                    user_key=user_key,
+                    global_key=global_key,
+                    ttl_s=ttl_s,
+                    reason="redis_error_fail_open",
+                )
+            return BudgetReservation(
+                allowed=False,
+                state="exhausted",
+                reserved_tokens=0,
+                day_key=day_key,
+                user_key=user_key,
+                global_key=global_key,
+                ttl_s=ttl_s,
+                retry_after_s=60,
+                reason="redis_error_fail_closed",
             )
-            if failed:
-                if self.config.fail_open:
-                    return BudgetReservation(
-                        allowed=True,
-                        state="normal",
-                        reserved_tokens=0,
-                        day_key=day_key,
-                        user_key=user_key,
-                        global_key=global_key,
-                        ttl_s=ttl_s,
-                        reason="redis_error_fail_open",
-                    )
-                return BudgetReservation(
-                    allowed=False,
-                    state="exhausted",
-                    reserved_tokens=0,
-                    day_key=day_key,
-                    user_key=user_key,
-                    global_key=global_key,
-                    ttl_s=ttl_s,
-                    retry_after_s=60,
-                    reason="redis_error_fail_closed",
-                )
-            user_inc = True
-            if int(user_total) == est:
-                await self._run(
-                    lambda: redis.expire(user_key, ttl_s),
-                    op_name="budget_expire_user",
-                    default=None,
-                )
-            if int(user_total) > self.config.user_daily_token_limit:
-                await self._adjust_floor(redis, user_key, -est, ttl_s)
-                return BudgetReservation(
-                    allowed=False,
-                    state="exhausted",
-                    reserved_tokens=0,
-                    day_key=day_key,
-                    user_key=user_key,
-                    global_key=global_key,
-                    ttl_s=ttl_s,
-                    retry_after_s=retry_after_s,
-                    reason="user_quota_exceeded",
-                )
 
-        # 2. Global daily limit & soft degradation
-        if self.config.global_daily_token_limit > 0:
-            global_total, failed = await self._run(
-                lambda: redis.incrby(global_key, est),
-                op_name="budget_incr_global",
-                default=0,
+        allowed = int(raw[0]) == 1
+        state = raw[1].decode("utf-8", errors="ignore") if isinstance(raw[1], bytes) else str(raw[1])
+        reason = raw[2].decode("utf-8", errors="ignore") if isinstance(raw[2], bytes) else str(raw[2])
+        user_inc = int(raw[3]) == 1
+        global_inc = int(raw[4]) == 1
+
+        if not allowed:
+            return BudgetReservation(
+                allowed=False,
+                state=state,
+                reserved_tokens=0,
+                day_key=day_key,
+                user_key=user_key,
+                global_key=global_key,
+                ttl_s=ttl_s,
+                retry_after_s=retry_after_s,
+                reason=reason,
             )
-            if failed:
-                if user_inc:
-                    await self._adjust_floor(redis, user_key, -est, ttl_s)
-                if self.config.fail_open:
-                    return BudgetReservation(
-                        allowed=True,
-                        state="normal",
-                        reserved_tokens=0,
-                        day_key=day_key,
-                        user_key=user_key,
-                        global_key=global_key,
-                        ttl_s=ttl_s,
-                        reason="redis_error_fail_open",
-                    )
-                return BudgetReservation(
-                    allowed=False,
-                    state="exhausted",
-                    reserved_tokens=0,
-                    day_key=day_key,
-                    user_key=user_key,
-                    global_key=global_key,
-                    ttl_s=ttl_s,
-                    retry_after_s=60,
-                    reason="redis_error_fail_closed",
-                )
-            global_inc = True
-            if int(global_total) == est:
-                await self._run(
-                    lambda: redis.expire(global_key, ttl_s),
-                    op_name="budget_expire_global",
-                    default=None,
-                )
-            if int(global_total) > self.config.global_daily_token_limit:
-                await self._adjust_floor(redis, global_key, -est, ttl_s)
-                if user_inc:
-                    await self._adjust_floor(redis, user_key, -est, ttl_s)
-                return BudgetReservation(
-                    allowed=False,
-                    state="exhausted",
-                    reserved_tokens=0,
-                    day_key=day_key,
-                    user_key=user_key,
-                    global_key=global_key,
-                    ttl_s=ttl_s,
-                    retry_after_s=retry_after_s,
-                    reason="global_quota_exceeded",
-                )
-            if int(global_total) >= self.config.global_soft_threshold:
-                is_anon = (user_id or "anonymous").strip().lower() in ("", "anonymous")
-                if self.config.soft_block_anonymous and is_anon:
-                    await self._adjust_floor(redis, global_key, -est, ttl_s)
-                    if user_inc:
-                        await self._adjust_floor(redis, user_key, -est, ttl_s)
-                    return BudgetReservation(
-                        allowed=False,
-                        state="exhausted",
-                        reserved_tokens=0,
-                        day_key=day_key,
-                        user_key=user_key,
-                        global_key=global_key,
-                        ttl_s=ttl_s,
-                        retry_after_s=retry_after_s,
-                        reason="anonymous_soft_blocked",
-                    )
-                state = "degraded_soft"
 
         return BudgetReservation(
             allowed=True,
@@ -417,6 +434,7 @@ class LLMBudgetManager:
             user_key=user_key,
             global_key=global_key,
             ttl_s=ttl_s,
+            reason=reason,
             user_incremented=user_inc,
             global_incremented=global_inc,
         )

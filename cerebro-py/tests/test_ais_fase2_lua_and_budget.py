@@ -215,6 +215,46 @@ class InMemoryLuaRedis:
 
         return [1, "allow", would_action, emit_slow, 0]
 
+    def _run_reserve_budget_lua(self, keys: tuple[str, ...], args: tuple[Any, ...]) -> list[Any]:
+        user_key, global_key = keys
+        est, user_limit, global_limit, soft_threshold, soft_block_anon, is_anon, ttl_s = (
+            int(a) for a in args
+        )
+        self._is_expired(user_key)
+        self._is_expired(global_key)
+        user_total = int(self.kv.get(user_key, "0"))
+        global_total = int(self.kv.get(global_key, "0"))
+
+        if user_limit > 0 and (user_total + est) > user_limit:
+            return [0, "exhausted", "user_quota_exceeded", 0, 0]
+        if global_limit > 0 and (global_total + est) > global_limit:
+            return [0, "exhausted", "global_quota_exceeded", 0, 0]
+        if (
+            global_limit > 0
+            and soft_block_anon == 1
+            and is_anon == 1
+            and (global_total + est) >= soft_threshold
+        ):
+            return [0, "exhausted", "anonymous_soft_blocked", 0, 0]
+
+        user_inc = 0
+        global_inc = 0
+        state = "normal"
+        if user_limit > 0:
+            self.kv[user_key] = str(user_total + est)
+            if user_key not in self.ttls:
+                self._expire_sync(user_key, ttl_s)
+            user_inc = 1
+        if global_limit > 0:
+            new_global = global_total + est
+            self.kv[global_key] = str(new_global)
+            if global_key not in self.ttls:
+                self._expire_sync(global_key, ttl_s)
+            global_inc = 1
+            if new_global >= soft_threshold:
+                state = "degraded_soft"
+        return [1, state, "ok", user_inc, global_inc]
+
     async def evalsha(self, sha: str, numkeys: int, *keys_and_args: Any) -> Any:
         async with self._lock:
             self.evalsha_calls += 1
@@ -223,6 +263,8 @@ class InMemoryLuaRedis:
                 raise NoScriptError("NOSCRIPT No matching script. Please use EVAL.")
             keys = tuple(str(k) for k in keys_and_args[:numkeys])
             args = tuple(keys_and_args[numkeys:])
+            if numkeys == 2:
+                return self._run_reserve_budget_lua(keys, args)
             return self._run_hot_path_lua(keys, args)
 
     async def eval(self, script: str, numkeys: int, *keys_and_args: Any) -> Any:
@@ -242,6 +284,11 @@ class InMemoryLuaRedis:
                 if key not in self.ttls:
                     self._expire_sync(key, ttl_s)
                 return cur
+            if numkeys == 2 and "soft_block_anon" in script:
+                from services.llm_budget import RESERVE_BUDGET_LUA_SHA
+
+                self.loaded_shas.add(RESERVE_BUDGET_LUA_SHA)
+                return self._run_reserve_budget_lua(keys, args)
             self.loaded_shas.add(HOT_PATH_LUA_SHA)
             return self._run_hot_path_lua(keys, args)
 
@@ -291,7 +338,7 @@ class InMemoryLuaRedis:
             self.streams[stream_key] = buf[-maxlen:]
         return eid
 
-    def pipeline(self) -> _InMemoryPipeline:
+    def pipeline(self, transaction: bool = True) -> _InMemoryPipeline:
         return _InMemoryPipeline(self)
 
 
@@ -734,14 +781,14 @@ def test_main_chat_stream_header_and_exhausted_keeps_quiz_alive(monkeypatch):
     bm = LLMBudgetManager(
         config=LLMBudgetConfig(
             user_daily_token_limit=0,
-            global_daily_token_limit=100,
+            global_daily_token_limit=10000,
             global_soft_pct=80,
             redis_url="redis://unused",
         ),
         redis_client=r,
     )
     _, _, gkey, ttl_s, _ = bm._keys("u1")
-    asyncio.run(r.set(gkey, "85", ex=ttl_s))
+    asyncio.run(r.set(gkey, "8500", ex=ttl_s))
 
     async def fake_stream(*args, **kwargs):
         yield f"data: {json.dumps({'token': 'hola'})}\n\n"
@@ -762,7 +809,7 @@ def test_main_chat_stream_header_and_exhausted_keeps_quiz_alive(monkeypatch):
     assert "data: " in res_sse.text
 
     # Exhaust budget -> chat & stream return 429, deterministic quiz keeps returning 200
-    asyncio.run(r.set(gkey, "100", ex=ttl_s))
+    asyncio.run(r.set(gkey, "10000", ex=ttl_s))
     res_chat_ex = client.post(
         "/api/chat",
         headers={"X-API-Key": "test-key"},

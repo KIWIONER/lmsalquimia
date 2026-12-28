@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import time
@@ -365,6 +366,7 @@ class LLMRouter:
         req: LLMRouterRequest,
         response_schema: Optional[Type[BaseModel]] = None,
         retrieval_recall: Optional[float] = None,
+        pre_reservation: Optional[BudgetReservation] = None,
     ) -> LLMRouterResponse:
         t0 = time.perf_counter()
 
@@ -392,11 +394,15 @@ class LLMRouter:
         fallback_used = False
         repair_retried = False
 
-        reservation: Optional[BudgetReservation] = None
+        reservation: Optional[BudgetReservation] = pre_reservation
         actual_tokens: Optional[int] = 0
-        budget_state = "normal"
+        budget_state = pre_reservation.state if pre_reservation is not None else "normal"
 
-        if self.budget_manager is not None and self.budget_manager.config.enabled:
+        if (
+            reservation is None
+            and self.budget_manager is not None
+            and self.budget_manager.config.enabled
+        ):
             est_tokens = max(
                 1,
                 (len(req.prompt or "") + len(req.system_prompt or "")) // 4 + max(0, int(req.max_tokens)),
@@ -482,7 +488,14 @@ class LLMRouter:
             actual_tokens = (in_tokens + out_tokens) if has_usage else None
         finally:
             if reservation is not None and self.budget_manager is not None:
-                await self.budget_manager.reconcile(reservation, actual_tokens)
+                # Shield reconcile so SSE client disconnect (CancelledError) still releases budget.
+                # Note: on serverless runtimes (e.g. Vercel Python), abrupt loop teardown may still cut it short.
+                try:
+                    await asyncio.shield(self.budget_manager.reconcile(reservation, actual_tokens))
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.warning("Failed to reconcile LLM budget reservation: %s", type(exc).__name__)
 
         guardrail_passed = True
         guardrail_errors: list[str] = []
@@ -543,6 +556,7 @@ class LLMRouter:
     ) -> None:
         self.observer.record_trace(
             {
+                "trace_id": req.trace_id,
                 "user_id": req.user_id,
                 "session_id": req.session_id,
                 "feature": req.feature,

@@ -21,6 +21,7 @@ from ais_guard.detectors import (
     detect_prompt_injection,
     normalize_route,
     resolve_effective_ip,
+    sanitize_edge_request_id,
     sanitize_trace_id,
     scrub_payload,
 )
@@ -44,6 +45,12 @@ def is_excluded_path(path: str, excluded_paths: tuple[str, ...]) -> bool:
         elif normalized == pattern or normalized.startswith(f"{pattern}/"):
             return True
     return False
+
+
+def _hash_ip(effective_ip: str) -> str:
+    raw = (effective_ip or "unknown").strip() or "unknown"
+    digest = hashlib.sha256(raw.encode("utf-8", errors="ignore")).hexdigest()[:16]
+    return f"ip:{digest}"
 
 
 def _extract_subject(request: Request, effective_ip: str, cookie_names: tuple[str, ...]) -> str:
@@ -133,17 +140,26 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
         route: str,
         status_code: int,
         untrusted_payload: str = "",
+        edge_request_id: str = "",
     ) -> None:
+        event_ip = _hash_ip(effective_ip) if self.config.hash_ip_in_events else (effective_ip or "unknown")
+        event_subject = (
+            _hash_ip(effective_ip)
+            if (self.config.hash_ip_in_events and subject.startswith("ip:"))
+            else subject
+        )
         event = {
             "event_id": str(uuid.uuid4()),
             "app_id": self.config.app_id,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "trace_id": trace_id,
+            "edge_request_id": edge_request_id,
+            "deploy_sha": self.config.deploy_sha,
             "vector": vector,
             "action": action,
             "would_action": would_action,
-            "effective_ip": effective_ip or "unknown",
-            "user_id": subject,
+            "effective_ip": event_ip,
+            "user_id": event_subject,
             "path": scrub_payload(path, max_len=256),
             "route": scrub_payload(route, max_len=256),
             "status_code": str(status_code),
@@ -173,7 +189,7 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
         now = time.time()
         cutoff = now - max(1, window_s)
         member = f"{int(now * 1000)}:{uuid.uuid4().hex}"
-        pipe = redis.pipeline()
+        pipe = redis.pipeline(transaction=True)
         pipe.zremrangebyscore(key, 0, cutoff)
         pipe.zadd(key, {member: now})
         pipe.zcard(key)
@@ -192,7 +208,7 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
         now = time.time()
         cutoff = now - max(1, window_s)
         member = f"{int(now * 1000)}:{uuid.uuid4().hex}"
-        pipe = redis.pipeline()
+        pipe = redis.pipeline(transaction=True)
         pipe.zremrangebyscore(key, 0, cutoff)
         pipe.zadd(key, {member: now})
         pipe.zcard(key)
@@ -200,25 +216,42 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
         results = await pipe.execute()
         return int(results[2])
 
-    def _fail_closed_response(self) -> Response:
+    def _fail_closed_response(self, trace_id: str | None = None) -> Response:
+        headers = {"X-AIS-Action": "fail_closed"}
+        if trace_id:
+            headers["X-Trace-Id"] = trace_id
         return JSONResponse(
             status_code=503,
             content={"detail": "Security backend unavailable."},
-            headers={"X-AIS-Action": "fail_closed"},
+            headers=headers,
         )
 
     async def dispatch(self, request: Request, call_next) -> Response:
         cfg = self.config
         path = request.url.path
 
+        raw_trace_header = request.headers.get("x-trace-id")
+        if raw_trace_header is None:
+            raw_trace_header = request.headers.get("x-correlation-id")
+        trace_id, sanitized = sanitize_trace_id(raw_trace_header)
+        edge_request_id = (
+            sanitize_edge_request_id(request.headers.get(cfg.edge_request_id_header))
+            if cfg.edge_request_id_header
+            else ""
+        )
+        request.state.trace_id = trace_id
+        request.state.trace_id_sanitized = sanitized
+        request.state.edge_request_id = edge_request_id
+
         # Fast-path bypass when disabled or path is excluded.
         if cfg.mode == "off" or is_excluded_path(path, cfg.excluded_paths):
             request.state.ais_mode = cfg.mode
             request.state.ais_action = "allow"
             request.state.would_action = "allow"
-            return await call_next(request)
+            response = await call_next(request)
+            response.headers["X-Trace-Id"] = trace_id
+            return response
 
-        trace_id, sanitized = sanitize_trace_id(request.headers.get("x-trace-id"))
         client_host = request.client.host if request.client else None
         effective_ip = resolve_effective_ip(
             client_host=client_host,
@@ -229,8 +262,6 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
         subject = _extract_subject(request, effective_ip, cfg.session_cookie_names)
         is_shadow = cfg.mode == "shadow"
 
-        request.state.trace_id = trace_id
-        request.state.trace_id_sanitized = sanitized
         request.state.effective_ip = effective_ip
         request.state.ais_app_id = cfg.app_id
         request.state.ais_mode = cfg.mode
@@ -251,8 +282,10 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
                 )
             request.state.ais_fail_open_triggered = True
             if cfg.mode == "enforce" and not cfg.fail_open:
-                return self._fail_closed_response()
-            return await call_next(request)
+                return self._fail_closed_response(trace_id)
+            response = await call_next(request)
+            response.headers["X-Trace-Id"] = trace_id
+            return response
 
         try:
             redis = self._get_redis()
@@ -265,8 +298,10 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
             )
             request.state.ais_fail_open_triggered = True
             if cfg.fail_open:
-                return await call_next(request)
-            return self._fail_closed_response()
+                response = await call_next(request)
+                response.headers["X-Trace-Id"] = trace_id
+                return response
+            return self._fail_closed_response(trace_id)
         query_params = dict(request.query_params)
         user_agent = request.headers.get("user-agent")
         untrusted_sample = json.dumps(
@@ -292,12 +327,13 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
                     route=route,
                     status_code=0,
                     untrusted_payload=untrusted_sample,
+                    edge_request_id=edge_request_id,
                 ),
                 op_name="tag_prompt_injection",
                 default=None,
             )
             if failed and not cfg.fail_open:
-                return self._fail_closed_response()
+                return self._fail_closed_response(trace_id)
 
         # 2. Declarative WAF-lite path traversal check on configured query parameters.
         has_traversal = any(
@@ -322,13 +358,14 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
                 route=route,
                 status_code=status_for_event,
                 untrusted_payload=untrusted_sample,
+                edge_request_id=edge_request_id,
             )
             if not is_shadow:
                 request.state.ais_action = would
                 return JSONResponse(
                     status_code=403,
                     content={"detail": "Blocked by WAF-lite path traversal rule."},
-                    headers={"X-AIS-Action": would},
+                    headers={"X-AIS-Action": would, "X-Trace-Id": trace_id},
                 )
 
         # 3. Kill switch, secondary IP bucket, bulkhead/RL, daily quota & low-and-slow.
@@ -391,7 +428,7 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
                 default=(1, "allow", "allow", 0, 0),
             )
             if lua_failed and not cfg.fail_open:
-                return self._fail_closed_response()
+                return self._fail_closed_response(trace_id)
 
             allowed_flag, action, would_action, emit_slow, retry_after = lua_res
 
@@ -409,6 +446,7 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
                     route=route,
                     status_code=200,
                     untrusted_payload=untrusted_sample,
+                    edge_request_id=edge_request_id,
                 )
 
             if would_action != "allow":
@@ -443,6 +481,7 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
                         route=route,
                         status_code=200,
                         untrusted_payload=untrusted_sample,
+                        edge_request_id=edge_request_id,
                     )
                 elif allowed_flag == 0:
                     request.state.ais_action = action
@@ -459,8 +498,9 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
                         route=route,
                         status_code=block_status,
                         untrusted_payload=untrusted_sample,
+                        edge_request_id=edge_request_id,
                     )
-                    headers = {"X-AIS-Action": action}
+                    headers = {"X-AIS-Action": action, "X-Trace-Id": trace_id}
                     if action in {"kill_switch_active", "ip_rate_limit_ttl", "daily_quota_exceeded"}:
                         headers["Retry-After"] = str(max(1, retry_after))
                     return JSONResponse(
@@ -476,7 +516,7 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
                 default=0,
             )
             if ban_failed and not cfg.fail_open:
-                return self._fail_closed_response()
+                return self._fail_closed_response(trace_id)
 
             allowed = True
             if not ban_failed and not is_banned:
@@ -492,7 +532,7 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
                     default=(True, 0),
                 )
                 if rl_failed and not cfg.fail_open:
-                    return self._fail_closed_response()
+                    return self._fail_closed_response(trace_id)
 
             if is_banned or not allowed:
                 would = "bulkhead_throttle" if cfg.bulkhead_enabled else "rate_limit_ttl"
@@ -511,6 +551,7 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
                         route=route,
                         status_code=200,
                         untrusted_payload=untrusted_sample,
+                        edge_request_id=edge_request_id,
                     )
                 else:
                     if not allowed and not is_banned:
@@ -534,15 +575,17 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
                         route=route,
                         status_code=429,
                         untrusted_payload=untrusted_sample,
+                        edge_request_id=edge_request_id,
                     )
                     return JSONResponse(
                         status_code=429,
                         content={"detail": "Route bulkhead rate limit exceeded."},
-                        headers={"X-AIS-Action": would},
+                        headers={"X-AIS-Action": would, "X-Trace-Id": trace_id},
                     )
 
         # Forward request to the host FastAPI application.
         response = await call_next(request)
+        response.headers["X-Trace-Id"] = trace_id
 
         # 4. Post-response 3x404 enumeration detection (never mutates response).
         if response.status_code == 404:
@@ -569,6 +612,7 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
                     route=route,
                     status_code=404,
                     untrusted_payload=untrusted_sample,
+                    edge_request_id=edge_request_id,
                 )
 
         return response

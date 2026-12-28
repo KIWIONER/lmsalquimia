@@ -4,11 +4,12 @@ import os
 import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from ais_guard import AISGuardMiddleware, load_config
+from ais_guard.detectors import sanitize_trace_id
 from config import (
     ALLOWED_ORIGINS,
     ALQUIMIA_BACKEND_API_KEY,
@@ -65,8 +66,24 @@ app.add_middleware(
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "X-API-Key", "X-Correlation-Id"],
+    allow_headers=["Content-Type", "Authorization", "X-API-Key", "X-Correlation-Id", "X-Trace-Id"],
+    expose_headers=["X-Trace-Id", "X-Correlation-Id", "X-LLM-Budget-State", "X-AIS-Action"],
 )
+
+
+def _resolve_request_trace_id(
+    request: Request,
+    x_correlation_id: str | None = None,
+) -> str:
+    """Reuse trace_id from ais_guard request.state when available, otherwise sanitize header."""
+    state_trace = getattr(request.state, "trace_id", None)
+    if isinstance(state_trace, str) and state_trace.strip():
+        return state_trace.strip()
+    raw = request.headers.get("x-trace-id")
+    if raw is None:
+        raw = x_correlation_id or request.headers.get("x-correlation-id")
+    trace_id, _ = sanitize_trace_id(raw)
+    return trace_id
 
 
 def verify_backend_api_key(
@@ -427,11 +444,12 @@ async def delete_asignatura_vectors(
 
 @app.post("/api/chat/stream", dependencies=[Depends(verify_backend_api_key)])
 async def chat_stream_endpoint(
+    request: Request,
     payload: dict,
     x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
 ):
     """Transmite la respuesta del Profesor en tiempo real vía Server-Sent Events."""
-    correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
+    trace_id = _resolve_request_trace_id(request, x_correlation_id)
     query = payload.get("query") or payload.get("chatInput") or ""
     session_id = payload.get("sessionId") or "default"
     user_id = payload.get("userId") or "anonymous"
@@ -445,18 +463,23 @@ async def chat_stream_endpoint(
     if not query:
         raise HTTPException(status_code=400, detail="Query no proporcionada")
 
-    budget_state, retry_after = await get_default_budget_manager().check_state(user_id)
-    if budget_state == "exhausted":
+    # Reserve atomically BEFORE returning StreamingResponse so race exhaustion returns real HTTP 429
+    budget_mgr = get_default_budget_manager()
+    est_tokens = max(1, len(query) // 4 + 640)
+    reservation = await budget_mgr.reserve(user_id, est_tokens)
+    if not reservation.allowed:
         return JSONResponse(
             status_code=429,
             content={"detail": "Cuota diaria de generación LLM agotada."},
             headers={
-                "X-Correlation-Id": correlation_id,
+                "X-Trace-Id": trace_id,
+                "X-Correlation-Id": trace_id,
                 "X-LLM-Budget-State": "exhausted",
-                "Retry-After": str(max(1, retry_after)),
+                "Retry-After": str(max(1, reservation.retry_after_s)),
             },
         )
 
+    pre_res = reservation if budget_mgr.config.enabled else None
     # Seguridad: nunca aceptar includeDrafts/estado desde el cliente en el chat público
     return StreamingResponse(
         stream_rag_tutor(
@@ -466,23 +489,27 @@ async def chat_stream_endpoint(
             rama_cientifica=rama,
             topics=topics,
             include_drafts=False,
+            trace_id=trace_id,
+            pre_reservation=pre_res,
         ),
         media_type="text/event-stream",
         headers={
-            "X-Correlation-Id": correlation_id,
-            "X-LLM-Budget-State": budget_state,
+            "X-Trace-Id": trace_id,
+            "X-Correlation-Id": trace_id,
+            "X-LLM-Budget-State": reservation.state,
         },
     )
 
 
 @app.post("/api/chat", dependencies=[Depends(verify_backend_api_key)])
 async def chat_sync_endpoint(
+    request: Request,
     payload: dict,
     response: Response,
     x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
 ):
     """Endpoint síncrono compatible con /api/cerebro si no se utiliza SSE."""
-    correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
+    trace_id = _resolve_request_trace_id(request, x_correlation_id)
     query = payload.get("query") or payload.get("chatInput") or ""
     session_id = payload.get("sessionId") or "default"
     user_id = payload.get("userId") or "anonymous"
@@ -502,11 +529,14 @@ async def chat_sync_endpoint(
             status_code=429,
             content={"detail": "Cuota diaria de generación LLM agotada."},
             headers={
-                "X-Correlation-Id": correlation_id,
+                "X-Trace-Id": trace_id,
+                "X-Correlation-Id": trace_id,
                 "X-LLM-Budget-State": "exhausted",
                 "Retry-After": str(max(1, retry_after)),
             },
         )
+    response.headers["X-Trace-Id"] = trace_id
+    response.headers["X-Correlation-Id"] = trace_id
     response.headers["X-LLM-Budget-State"] = budget_state
 
     import json
@@ -521,6 +551,7 @@ async def chat_sync_endpoint(
             rama_cientifica=rama,
             topics=topics,
             include_drafts=False,
+            trace_id=trace_id,
         ):
             if chunk.startswith("data: ") and not chunk.startswith("data: [DONE]"):
                 try:
@@ -533,27 +564,28 @@ async def chat_sync_endpoint(
             status_code=429,
             content={"detail": "Cuota diaria de generación LLM agotada."},
             headers={
-                "X-Correlation-Id": correlation_id,
+                "X-Trace-Id": trace_id,
+                "X-Correlation-Id": trace_id,
                 "X-LLM-Budget-State": exc.state,
                 "Retry-After": str(exc.retry_after_s),
             },
         )
     except EmbeddingDimensionError:
-        logger.exception("Dimensión de embedding inválida en /api/chat [correlation_id=%s]", correlation_id)
+        logger.exception("Dimensión de embedding inválida en /api/chat [trace_id=%s]", trace_id)
         raise HTTPException(
             status_code=502,
             detail={
                 "error": "El servicio de búsqueda semántica devolvió una respuesta inválida.",
-                "correlation_id": correlation_id,
+                "correlation_id": trace_id,
             },
         )
     except (EmbeddingUnavailableError, QdrantSchemaMismatchError):
-        logger.exception("Servicio vectorial no disponible en /api/chat [correlation_id=%s]", correlation_id)
+        logger.exception("Servicio vectorial no disponible en /api/chat [trace_id=%s]", trace_id)
         raise HTTPException(
             status_code=503,
             detail={
                 "error": "El servicio de búsqueda semántica no está disponible en este momento.",
-                "correlation_id": correlation_id,
+                "correlation_id": trace_id,
             },
         )
     return {"response": "".join(collected).strip()}

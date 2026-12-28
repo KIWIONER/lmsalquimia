@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getAuthenticatedSession } from "@/lib/auth/sessionAuth";
 import { parseCerebroRequest } from "@/lib/schemas/cerebro";
-import { getCerebroHeaders, getCerebroPyUrl } from "@/lib/shared/cerebroClient";
+import { getCerebroHeaders, getCerebroPyUrl, sanitizeTraceId } from "@/lib/shared/cerebroClient";
 import { createRequestLogger } from "@/lib/shared/logger";
 import { getErrorMessage } from "@/lib/shared/errors";
 import {
@@ -15,13 +15,16 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 export async function POST(request: NextRequest) {
+  const traceId = sanitizeTraceId(
+    request.headers.get("x-trace-id") ?? request.headers.get("x-correlation-id")
+  );
   try {
     if (process.env.PAUSE_CEREBRO_AI === "true") {
       return NextResponse.json(
         { error: "Servicio de IA temporalmente pausado por mantenimiento." },
         {
           status: 503,
-          headers: { "Cache-Control": "no-store" },
+          headers: { "Cache-Control": "no-store", "X-Trace-Id": traceId },
         }
       );
     }
@@ -32,7 +35,7 @@ export async function POST(request: NextRequest) {
         { error: "No autorizado. Se requiere sesión autenticada para consultar a Alquimia IA." },
         {
           status: 401,
-          headers: { "Cache-Control": "no-store" },
+          headers: { "Cache-Control": "no-store", "X-Trace-Id": traceId },
         }
       );
     }
@@ -99,7 +102,7 @@ export async function POST(request: NextRequest) {
 
       const pyRes = await fetch(`${cerebroPyUrl}/api/quiz/generate`, {
         method: "POST",
-        headers: getCerebroHeaders(),
+        headers: getCerebroHeaders(traceId),
         body: JSON.stringify({
           topics,
           difficulty: body.difficulty,
@@ -113,7 +116,7 @@ export async function POST(request: NextRequest) {
       if (!pyRes.ok) {
         return NextResponse.json(
           { error: "Error generando evaluación adaptativa en cerebro-py." },
-          { status: pyRes.status }
+          { status: pyRes.status, headers: { "X-Trace-Id": traceId } }
         );
       }
 
@@ -122,7 +125,7 @@ export async function POST(request: NextRequest) {
       await setCachedJson(cacheKey, result, 86400);
 
       return NextResponse.json(result, {
-        headers: { "X-Cache-Hit": "false" },
+        headers: { "X-Cache-Hit": "false", "X-Trace-Id": traceId },
       });
     }
 
@@ -147,11 +150,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const logger = createRequestLogger("/api/cerebro", request.headers.get("x-correlation-id") || undefined);
-    const cerebroHeaders = {
-      ...getCerebroHeaders(),
-      "X-Correlation-Id": logger.correlationId,
-    };
+    const logger = createRequestLogger("/api/cerebro", traceId, session.userId);
+    const cerebroHeaders = getCerebroHeaders(traceId);
 
     const pyChatRes = await fetch(`${cerebroPyUrl}/api/chat`, {
       method: "POST",
@@ -171,9 +171,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error: "El servicio cerebro-py no pudo completar la consulta.",
-          correlation_id: logger.correlationId,
+          correlation_id: traceId,
         },
-        { status: pyChatRes.status }
+        { status: pyChatRes.status, headers: { "X-Trace-Id": traceId } }
       );
     }
 
@@ -183,17 +183,17 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json(pyChatData, {
-      headers: { "X-Cache-Hit": "false" },
+      headers: { "X-Cache-Hit": "false", "X-Trace-Id": traceId },
     });
   } catch (error: unknown) {
-    const logger = createRequestLogger("/api/cerebro");
+    const logger = createRequestLogger("/api/cerebro", traceId);
     logger.error("API Cerebro Route Error", { error: getErrorMessage(error) });
     return NextResponse.json(
       {
         error: "El Cerebro de Alquimia no pudo procesar la solicitud en este momento.",
-        correlation_id: logger.correlationId,
+        correlation_id: traceId,
       },
-      { status: 503 }
+      { status: 503, headers: { "X-Trace-Id": traceId } }
     );
   }
 }

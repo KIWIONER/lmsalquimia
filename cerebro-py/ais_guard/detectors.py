@@ -8,12 +8,16 @@ import uuid
 from urllib.parse import unquote
 
 TRACE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+EDGE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
 TRAVERSAL_SEQ_RE = re.compile(r"(?:\.\.[\\/]|[\\/]\.\.(?:[\\/]|$))")
 SENSITIVE_PATH_RE = re.compile(
     r"(?i)(?:/etc/(?:passwd|shadow|hosts)(?:$|[/?#\\])|/proc/self/)"
 )
 BEARER_SCRUB_RE = re.compile(r"(?i)bearer\s+[A-Za-z0-9._~+/=-]+")
+SECRET_KV_SCRUB_RE = re.compile(
+    r"(?i)(['\"]?(?:x-api-key|api_key|apikey|token|secret)['\"]?\s*[:=]\s*['\"]?)([^'\"&\s,;}]+)"
+)
 _UUID_RE = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
@@ -60,9 +64,20 @@ def resolve_effective_ip(
         return fallback
 
 
+def sanitize_edge_request_id(raw_value: str | None) -> str:
+    """Validate optional edge request id header (e.g. CDN/proxy correlation id)."""
+    if not raw_value:
+        return ""
+    candidate = raw_value.strip()
+    if EDGE_REQUEST_ID_RE.match(candidate):
+        return candidate
+    return ""
+
+
 def scrub_payload(value: str, max_len: int = 512) -> str:
-    """Remove Bearer tokens, collapse newlines, and truncate untrusted payload text."""
+    """Remove Bearer tokens and secret query/payload values, collapse newlines, and truncate."""
     cleaned = BEARER_SCRUB_RE.sub("Bearer [REDACTED]", value or "")
+    cleaned = SECRET_KV_SCRUB_RE.sub(r"\1[REDACTED]", cleaned)
     cleaned = cleaned.replace("\r", " ").replace("\n", " ")
     if len(cleaned) > max_len:
         return cleaned[:max_len]

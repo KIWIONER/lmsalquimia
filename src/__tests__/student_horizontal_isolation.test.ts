@@ -50,6 +50,7 @@ function createMockSupabase() {
   const queryBuilder = (schemaName: string, table: string) => {
     const filters: Record<string, unknown> = {};
     let orClause = '';
+    let inFilter: { column: string; values: unknown[] } | null = null;
 
     const resolveRow = () => {
       if (table === 'async_jobs') {
@@ -67,6 +68,9 @@ function createMockSupabase() {
       if (schemaName === 'nutricionista' && table === 'documentos') {
         const match = DOCUMENTOS_DB.find((doc) => {
           if (filters.estado !== undefined && doc.estado !== filters.estado) return false;
+          if (inFilter && inFilter.column === 'url') {
+            if (!inFilter.values.includes(doc.url)) return false;
+          }
           if (orClause) {
             const candidates = orClause
               .split(',')
@@ -90,6 +94,10 @@ function createMockSupabase() {
       },
       or: (clause: string) => {
         orClause = clause;
+        return chain;
+      },
+      in: (column: string, values: unknown[]) => {
+        inFilter = { column, values };
         return chain;
       },
       limit: () => chain,
