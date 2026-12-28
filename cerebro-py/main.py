@@ -4,9 +4,9 @@ import os
 import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from ais_guard import AISGuardMiddleware, load_config
 from config import (
@@ -24,6 +24,7 @@ from services.chat_service import (
     stream_rag_tutor,
 )
 from services.embedding_client import EmbeddingDimensionError, EmbeddingUnavailableError
+from services.llm_budget import LLMBudgetExceededError, get_default_budget_manager
 from services.quiz_service import generate_adaptive_quiz
 from services.url_security import fetch_safe_pdf_bytes
 from services.vector_repository import QdrantSchemaMismatchError, QdrantVectorRepository
@@ -444,6 +445,18 @@ async def chat_stream_endpoint(
     if not query:
         raise HTTPException(status_code=400, detail="Query no proporcionada")
 
+    budget_state, retry_after = await get_default_budget_manager().check_state(user_id)
+    if budget_state == "exhausted":
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Cuota diaria de generación LLM agotada."},
+            headers={
+                "X-Correlation-Id": correlation_id,
+                "X-LLM-Budget-State": "exhausted",
+                "Retry-After": str(max(1, retry_after)),
+            },
+        )
+
     # Seguridad: nunca aceptar includeDrafts/estado desde el cliente en el chat público
     return StreamingResponse(
         stream_rag_tutor(
@@ -455,13 +468,17 @@ async def chat_stream_endpoint(
             include_drafts=False,
         ),
         media_type="text/event-stream",
-        headers={"X-Correlation-Id": correlation_id},
+        headers={
+            "X-Correlation-Id": correlation_id,
+            "X-LLM-Budget-State": budget_state,
+        },
     )
 
 
 @app.post("/api/chat", dependencies=[Depends(verify_backend_api_key)])
 async def chat_sync_endpoint(
     payload: dict,
+    response: Response,
     x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
 ):
     """Endpoint síncrono compatible con /api/cerebro si no se utiliza SSE."""
@@ -478,6 +495,19 @@ async def chat_sync_endpoint(
     )
     if not query:
         raise HTTPException(status_code=400, detail="Query no proporcionada")
+
+    budget_state, retry_after = await get_default_budget_manager().check_state(user_id)
+    if budget_state == "exhausted":
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Cuota diaria de generación LLM agotada."},
+            headers={
+                "X-Correlation-Id": correlation_id,
+                "X-LLM-Budget-State": "exhausted",
+                "Retry-After": str(max(1, retry_after)),
+            },
+        )
+    response.headers["X-LLM-Budget-State"] = budget_state
 
     import json
 
@@ -498,6 +528,16 @@ async def chat_sync_endpoint(
                     collected.append(data.get("token", ""))
                 except Exception:
                     pass
+    except LLMBudgetExceededError as exc:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Cuota diaria de generación LLM agotada."},
+            headers={
+                "X-Correlation-Id": correlation_id,
+                "X-LLM-Budget-State": exc.state,
+                "Retry-After": str(exc.retry_after_s),
+            },
+        )
     except EmbeddingDimensionError:
         logger.exception("Dimensión de embedding inválida en /api/chat [correlation_id=%s]", correlation_id)
         raise HTTPException(

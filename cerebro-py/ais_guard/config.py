@@ -68,11 +68,28 @@ class AISGuardConfig:
     fail_open: bool = True
     excluded_paths: tuple[str, ...] = DEFAULT_EXCLUDED_PATHS
     bulkhead_enabled: bool = True
+    lua_atomic_enabled: bool = True
+
+    # Kill switch (TTL flag in Redis)
+    killswitch_enabled: bool = True
+    killswitch_methods: tuple[str, ...] = ("POST", "PUT", "PATCH", "DELETE")
+    killswitch_exempt_paths: tuple[str, ...] = ()
+
+    # Secondary per-IP rate limit (evaluated before creating unauthenticated subject keys)
+    ip_rl_limit: int = 0
+    ip_rl_window_s: int = 60
+    ip_rl_ban_ttl_s: int = 30
 
     # Behavioral & WAF-lite thresholds
     rl_window_s: int = 1
     rl_limit: int = 20
     bulkhead_ttl_s: int = 15
+    daily_req_limit: int = 0
+    daily_window_s: int = 86400
+    slow_enabled: bool = False
+    slow_window_s: int = 600
+    slow_threshold: int = 100
+    slow_cooldown_s: int = 300
     enum_window_s: int = 60
     enum_404_threshold: int = 3
     trust_proxy_headers: bool = False
@@ -93,9 +110,22 @@ class AISGuardConfig:
         object.__setattr__(self, "app_id", (self.app_id or "default_app").strip() or "default_app")
         object.__setattr__(self, "mode", _parse_mode(self.mode, "shadow"))
         object.__setattr__(self, "redis_timeout_ms", max(1, int(self.redis_timeout_ms)))
+        object.__setattr__(
+            self,
+            "killswitch_methods",
+            tuple(m.strip().upper() for m in self.killswitch_methods if m.strip()),
+        )
+        object.__setattr__(self, "ip_rl_limit", max(0, int(self.ip_rl_limit)))
+        object.__setattr__(self, "ip_rl_window_s", max(1, int(self.ip_rl_window_s)))
+        object.__setattr__(self, "ip_rl_ban_ttl_s", max(1, int(self.ip_rl_ban_ttl_s)))
         object.__setattr__(self, "rl_window_s", max(1, int(self.rl_window_s)))
         object.__setattr__(self, "rl_limit", max(1, int(self.rl_limit)))
         object.__setattr__(self, "bulkhead_ttl_s", max(1, int(self.bulkhead_ttl_s)))
+        object.__setattr__(self, "daily_req_limit", max(0, int(self.daily_req_limit)))
+        object.__setattr__(self, "daily_window_s", max(1, int(self.daily_window_s)))
+        object.__setattr__(self, "slow_window_s", max(1, int(self.slow_window_s)))
+        object.__setattr__(self, "slow_threshold", max(1, int(self.slow_threshold)))
+        object.__setattr__(self, "slow_cooldown_s", max(1, int(self.slow_cooldown_s)))
         object.__setattr__(self, "enum_window_s", max(1, int(self.enum_window_s)))
         object.__setattr__(self, "enum_404_threshold", max(1, int(self.enum_404_threshold)))
         object.__setattr__(self, "events_maxlen", max(1, int(self.events_maxlen)))
@@ -129,9 +159,25 @@ class AISGuardConfig:
             fail_open=_parse_bool(os.getenv("AIS_FAIL_OPEN"), True),
             excluded_paths=_parse_csv(os.getenv("AIS_EXCLUDED_PATHS"), DEFAULT_EXCLUDED_PATHS),
             bulkhead_enabled=_parse_bool(os.getenv("AIS_BULKHEAD_ENABLED"), True),
+            lua_atomic_enabled=_parse_bool(os.getenv("AIS_LUA_ATOMIC_ENABLED"), True),
+            killswitch_enabled=_parse_bool(os.getenv("AIS_KILLSWITCH_ENABLED"), True),
+            killswitch_methods=_parse_csv(
+                os.getenv("AIS_KILLSWITCH_METHODS"),
+                ("POST", "PUT", "PATCH", "DELETE"),
+            ),
+            killswitch_exempt_paths=_parse_csv(os.getenv("AIS_KILLSWITCH_EXEMPT_PATHS"), ()),
+            ip_rl_limit=_parse_int(os.getenv("AIS_IP_RL_LIMIT"), 0, min_value=0),
+            ip_rl_window_s=_parse_int(os.getenv("AIS_IP_RL_WINDOW_S"), 60, min_value=1),
+            ip_rl_ban_ttl_s=_parse_int(os.getenv("AIS_IP_RL_BAN_TTL_S"), 30, min_value=1),
             rl_window_s=_parse_int(os.getenv("AIS_RL_WINDOW_S"), 1, min_value=1),
             rl_limit=_parse_int(os.getenv("AIS_RL_LIMIT"), 20, min_value=1),
             bulkhead_ttl_s=_parse_int(os.getenv("AIS_BULKHEAD_TTL_S"), 15, min_value=1),
+            daily_req_limit=_parse_int(os.getenv("AIS_DAILY_REQ_LIMIT"), 0, min_value=0),
+            daily_window_s=_parse_int(os.getenv("AIS_DAILY_WINDOW_S"), 86400, min_value=1),
+            slow_enabled=_parse_bool(os.getenv("AIS_SLOW_ENABLED"), False),
+            slow_window_s=_parse_int(os.getenv("AIS_SLOW_WINDOW_S"), 600, min_value=1),
+            slow_threshold=_parse_int(os.getenv("AIS_SLOW_THRESHOLD"), 100, min_value=1),
+            slow_cooldown_s=_parse_int(os.getenv("AIS_SLOW_COOLDOWN_S"), 300, min_value=1),
             enum_window_s=_parse_int(os.getenv("AIS_ENUM_WINDOW_S"), 60, min_value=1),
             enum_404_threshold=_parse_int(os.getenv("AIS_ENUM_404_THRESHOLD"), 3, min_value=1),
             trust_proxy_headers=_parse_bool(os.getenv("AIS_TRUST_PROXY_HEADERS"), False),

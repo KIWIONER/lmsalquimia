@@ -24,6 +24,7 @@ from ais_guard.detectors import (
     sanitize_trace_id,
     scrub_payload,
 )
+from ais_guard.lua import eval_hot_path_lua
 
 logger = logging.getLogger("ais_guard")
 
@@ -330,7 +331,7 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
                     headers={"X-AIS-Action": would},
                 )
 
-        # 3. Bulkhead rate-limit / TTL block scoped to (app_id, route, subject).
+        # 3. Kill switch, secondary IP bucket, bulkhead/RL, daily quota & low-and-slow.
         if cfg.bulkhead_enabled:
             rl_key = f"ais:bh:{cfg.app_id}:{route}:{subject}"
             ban_key = f"ais:bh:ban:{cfg.app_id}:{route}:{subject}"
@@ -338,42 +339,70 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
             rl_key = f"ais:rl:{cfg.app_id}:{subject}"
             ban_key = f"ais:rl:ban:{cfg.app_id}:{subject}"
 
-        is_banned, ban_failed = await self._redis_op(
-            request,
-            lambda: redis.exists(ban_key),
-            op_name="bulkhead_check_ban",
-            default=0,
-        )
-        if ban_failed and not cfg.fail_open:
-            return self._fail_closed_response()
+        if cfg.lua_atomic_enabled:
+            ks_key = f"ais:killswitch:{cfg.app_id}"
+            ip_rl_key = f"ais:iprl:{cfg.app_id}:{effective_ip}"
+            ip_ban_key = f"ais:iprl:ban:{cfg.app_id}:{effective_ip}"
+            daily_key = f"ais:daily:{cfg.app_id}:{subject}"
+            slow_key = f"ais:slow:{cfg.app_id}:{subject}"
+            slow_alerted_key = f"ais:slow:alerted:{cfg.app_id}:{subject}"
+            is_write_method = request.method.upper() in cfg.killswitch_methods
+            is_ks_exempt = is_excluded_path(path, cfg.killswitch_exempt_paths)
+            now_ms = int(time.time() * 1000)
+            nonce = uuid.uuid4().hex[:12]
 
-        allowed = True
-        if not ban_failed and not is_banned:
-            (allowed, _), rl_failed = await self._redis_op(
-                request,
-                lambda: self._check_sliding_window(
-                    redis,
-                    key=rl_key,
-                    window_s=cfg.rl_window_s,
-                    limit=cfg.rl_limit,
-                ),
-                op_name="bulkhead_sliding_window",
-                default=(True, 0),
+            keys = (
+                ks_key,
+                ip_rl_key,
+                ip_ban_key,
+                rl_key,
+                ban_key,
+                daily_key,
+                slow_key,
+                slow_alerted_key,
             )
-            if rl_failed and not cfg.fail_open:
+            args = (
+                now_ms,
+                nonce,
+                1 if is_shadow else 0,
+                1 if cfg.killswitch_enabled else 0,
+                1 if is_write_method else 0,
+                1 if is_ks_exempt else 0,
+                1 if cfg.ip_rl_limit > 0 else 0,
+                cfg.ip_rl_window_s,
+                cfg.ip_rl_limit,
+                cfg.ip_rl_ban_ttl_s,
+                cfg.rl_window_s,
+                cfg.rl_limit,
+                cfg.bulkhead_ttl_s,
+                1 if cfg.bulkhead_enabled else 0,
+                1 if cfg.daily_req_limit > 0 else 0,
+                cfg.daily_req_limit,
+                cfg.daily_window_s,
+                1 if cfg.slow_enabled else 0,
+                cfg.slow_window_s,
+                cfg.slow_threshold,
+                cfg.slow_cooldown_s,
+            )
+            lua_res, lua_failed = await self._redis_op(
+                request,
+                lambda: eval_hot_path_lua(redis, keys, args),
+                op_name="lua_hot_path",
+                default=(1, "allow", "allow", 0, 0),
+            )
+            if lua_failed and not cfg.fail_open:
                 return self._fail_closed_response()
 
-        if is_banned or not allowed:
-            would = "bulkhead_throttle" if cfg.bulkhead_enabled else "rate_limit_ttl"
-            request.state.would_action = would
-            if is_shadow:
+            allowed_flag, action, would_action, emit_slow, retry_after = lua_res
+
+            if emit_slow == 1:
                 await self._publish_event(
                     request,
                     redis,
                     trace_id=trace_id,
-                    vector="volumetric_burst",
+                    vector="low_and_slow_suspected",
                     action="allow",
-                    would_action=would,
+                    would_action="slow_throttle_flag",
                     effective_ip=effective_ip,
                     subject=subject,
                     path=path,
@@ -381,34 +410,136 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
                     status_code=200,
                     untrusted_payload=untrusted_sample,
                 )
-            else:
-                if not allowed and not is_banned:
-                    await self._redis_op(
+
+            if would_action != "allow":
+                request.state.would_action = would_action
+                vector = "volumetric_burst"
+                block_status = 429
+                detail = "Route bulkhead rate limit exceeded."
+                if would_action == "kill_switch_active":
+                    vector = "kill_switch"
+                    block_status = 503
+                    detail = "Service temporarily in read-only mode."
+                elif would_action == "ip_rate_limit_ttl":
+                    vector = "ip_volumetric_burst"
+                    block_status = 429
+                    detail = "IP rate limit exceeded."
+                elif would_action == "daily_quota_exceeded":
+                    vector = "daily_quota"
+                    block_status = 429
+                    detail = "Daily request quota exceeded."
+
+                if is_shadow:
+                    await self._publish_event(
                         request,
-                        lambda: redis.set(ban_key, "1", ex=cfg.bulkhead_ttl_s),
-                        op_name="bulkhead_set_ban",
-                        default=None,
+                        redis,
+                        trace_id=trace_id,
+                        vector=vector,
+                        action="allow",
+                        would_action=would_action,
+                        effective_ip=effective_ip,
+                        subject=subject,
+                        path=path,
+                        route=route,
+                        status_code=200,
+                        untrusted_payload=untrusted_sample,
                     )
-                request.state.ais_action = would
-                await self._publish_event(
+                elif allowed_flag == 0:
+                    request.state.ais_action = action
+                    await self._publish_event(
+                        request,
+                        redis,
+                        trace_id=trace_id,
+                        vector=vector,
+                        action=action,
+                        would_action=would_action,
+                        effective_ip=effective_ip,
+                        subject=subject,
+                        path=path,
+                        route=route,
+                        status_code=block_status,
+                        untrusted_payload=untrusted_sample,
+                    )
+                    headers = {"X-AIS-Action": action}
+                    if action in {"kill_switch_active", "ip_rate_limit_ttl", "daily_quota_exceeded"}:
+                        headers["Retry-After"] = str(max(1, retry_after))
+                    return JSONResponse(
+                        status_code=block_status,
+                        content={"detail": detail},
+                        headers=headers,
+                    )
+        else:
+            is_banned, ban_failed = await self._redis_op(
+                request,
+                lambda: redis.exists(ban_key),
+                op_name="bulkhead_check_ban",
+                default=0,
+            )
+            if ban_failed and not cfg.fail_open:
+                return self._fail_closed_response()
+
+            allowed = True
+            if not ban_failed and not is_banned:
+                (allowed, _), rl_failed = await self._redis_op(
                     request,
-                    redis,
-                    trace_id=trace_id,
-                    vector="volumetric_burst",
-                    action=would,
-                    would_action=would,
-                    effective_ip=effective_ip,
-                    subject=subject,
-                    path=path,
-                    route=route,
-                    status_code=429,
-                    untrusted_payload=untrusted_sample,
+                    lambda: self._check_sliding_window(
+                        redis,
+                        key=rl_key,
+                        window_s=cfg.rl_window_s,
+                        limit=cfg.rl_limit,
+                    ),
+                    op_name="bulkhead_sliding_window",
+                    default=(True, 0),
                 )
-                return JSONResponse(
-                    status_code=429,
-                    content={"detail": "Route bulkhead rate limit exceeded."},
-                    headers={"X-AIS-Action": would},
-                )
+                if rl_failed and not cfg.fail_open:
+                    return self._fail_closed_response()
+
+            if is_banned or not allowed:
+                would = "bulkhead_throttle" if cfg.bulkhead_enabled else "rate_limit_ttl"
+                request.state.would_action = would
+                if is_shadow:
+                    await self._publish_event(
+                        request,
+                        redis,
+                        trace_id=trace_id,
+                        vector="volumetric_burst",
+                        action="allow",
+                        would_action=would,
+                        effective_ip=effective_ip,
+                        subject=subject,
+                        path=path,
+                        route=route,
+                        status_code=200,
+                        untrusted_payload=untrusted_sample,
+                    )
+                else:
+                    if not allowed and not is_banned:
+                        await self._redis_op(
+                            request,
+                            lambda: redis.set(ban_key, "1", ex=cfg.bulkhead_ttl_s),
+                            op_name="bulkhead_set_ban",
+                            default=None,
+                        )
+                    request.state.ais_action = would
+                    await self._publish_event(
+                        request,
+                        redis,
+                        trace_id=trace_id,
+                        vector="volumetric_burst",
+                        action=would,
+                        would_action=would,
+                        effective_ip=effective_ip,
+                        subject=subject,
+                        path=path,
+                        route=route,
+                        status_code=429,
+                        untrusted_payload=untrusted_sample,
+                    )
+                    return JSONResponse(
+                        status_code=429,
+                        content={"detail": "Route bulkhead rate limit exceeded."},
+                        headers={"X-AIS-Action": would},
+                    )
 
         # Forward request to the host FastAPI application.
         response = await call_next(request)

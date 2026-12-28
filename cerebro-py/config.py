@@ -120,6 +120,27 @@ LOCAL_LLM_API_KEY = os.getenv("LOCAL_LLM_API_KEY", "ollama")
 LOCAL_LLM_TIMEOUT_S = float(os.getenv("LOCAL_LLM_TIMEOUT_S", "45.0"))
 LOCAL_LLM_NUM_CTX = int(os.getenv("LOCAL_LLM_NUM_CTX", "4096"))
 
+# LLM Budget & Graceful Degradation (Fase 2 AIS)
+LLM_USER_DAILY_TOKEN_LIMIT = int(os.getenv("LLM_USER_DAILY_TOKEN_LIMIT", "0"))
+LLM_GLOBAL_DAILY_TOKEN_LIMIT = int(os.getenv("LLM_GLOBAL_DAILY_TOKEN_LIMIT", "0"))
+LLM_GLOBAL_SOFT_PCT = max(1, min(100, int(os.getenv("LLM_GLOBAL_SOFT_PCT", "80"))))
+LLM_SOFT_BLOCK_ANONYMOUS = os.getenv("LLM_SOFT_BLOCK_ANONYMOUS", "false").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+LLM_BUDGET_REDIS_URL = (
+    os.getenv("LLM_BUDGET_REDIS_URL") or os.getenv("AIS_REDIS_URL") or ""
+).strip()
+LLM_BUDGET_REDIS_TIMEOUT_MS = max(1, int(os.getenv("LLM_BUDGET_REDIS_TIMEOUT_MS", "500")))
+LLM_BUDGET_FAIL_OPEN = os.getenv("LLM_BUDGET_FAIL_OPEN", "true").strip().lower() not in {
+    "0",
+    "false",
+    "no",
+    "off",
+}
+
 # Langfuse Observability (Fase 2)
 LANGFUSE_PUBLIC_KEY = os.getenv("LANGFUSE_PUBLIC_KEY", "")
 LANGFUSE_SECRET_KEY = os.getenv("LANGFUSE_SECRET_KEY", "")
