@@ -52,6 +52,51 @@ def _truncate_at_boundary(text: str, max_chars: int) -> str:
     return candidate
 
 
+_MAX_LLM_PROMPT_CHARS = 16000
+_EMPTY_CONTEXT_PLACEHOLDER = "Sin fragmentos locales."
+_PROMPT_OVERHEAD_LEN = len(
+    "<contexto_rag>\n\n</contexto_rag>\n\n<pregunta_usuario>\n\n</pregunta_usuario>"
+)
+
+
+def _build_bounded_prompt(
+    rag_context: str,
+    query: str,
+    max_chars: int = _MAX_LLM_PROMPT_CHARS,
+) -> tuple[str, str]:
+    """Construye el prompt garantizando <= max_chars; prioriza pregunta del usuario y el inicio más relevante de rag_context."""
+    clean_query = query or ""
+    max_query_chars = max(1, max_chars - _PROMPT_OVERHEAD_LEN)
+    if len(clean_query) > max_query_chars:
+        clean_query = _truncate_at_boundary(clean_query, max_query_chars)
+
+    available_for_context = max(0, max_chars - _PROMPT_OVERHEAD_LEN - len(clean_query))
+    raw_context = rag_context or ""
+    if raw_context and available_for_context > 0:
+        bounded_context = (
+            raw_context
+            if len(raw_context) <= available_for_context
+            else _truncate_at_boundary(raw_context, available_for_context)
+        )
+    else:
+        bounded_context = ""
+
+    display_context = bounded_context or (
+        _EMPTY_CONTEXT_PLACEHOLDER
+        if available_for_context >= len(_EMPTY_CONTEXT_PLACEHOLDER)
+        else ""
+    )
+    prompt = (
+        "<contexto_rag>\n"
+        f"{display_context}\n"
+        "</contexto_rag>\n\n"
+        "<pregunta_usuario>\n"
+        f"{clean_query}\n"
+        "</pregunta_usuario>"
+    )
+    return prompt, bounded_context
+
+
 def _get_supabase_headers() -> dict[str, str]:
     service_key = require_supabase_service_role_key()
     return {
@@ -433,17 +478,12 @@ async def stream_rag_tutor(
                         "cubriendo todos los apartados del contexto en orden."
                     )
 
+                bounded_prompt, bounded_context = _build_bounded_prompt(rag_context, query)
+
                 llm_req = LLMRouterRequest(
-                    prompt=(
-                        "<contexto_rag>\n"
-                        f"{rag_context or 'Sin fragmentos locales.'}\n"
-                        "</contexto_rag>\n\n"
-                        "<pregunta_usuario>\n"
-                        f"{query}\n"
-                        "</pregunta_usuario>"
-                    ),
+                    prompt=bounded_prompt,
                     system_prompt=system_prompt,
-                    source_context=rag_context,
+                    source_context=bounded_context,
                     user_query=query,
                     feature="tutor_chat",
                     user_id=user_id,

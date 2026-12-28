@@ -350,3 +350,59 @@ async def test_pasame_el_indice_del_tema_entero_matches_dotted_doc_name_and_skip
     assert "5. Bibliografía" in captured_req["source_context"]
     assert "transferrina" not in captured_req["source_context"].lower()
 
+
+@pytest.mark.asyncio
+async def test_stream_rag_tutor_truncates_oversized_context_without_validation_error(monkeypatch):
+    """Regresión prod 14:46:10Z: contexto >20.000 chars no debe lanzar ValidationError (max_length=16000)."""
+    monkeypatch.setattr(chat_service, "GEMINI_API_KEY", "fake-gemini")
+
+    huge_context = ("## RACIONES Y MACRONUTRIENTES\nContenido extenso sobre nutrición clínica. " * 400)
+    assert len(huge_context) > 20000
+    user_question = "¿Cuáles son los principios clave de las raciones?"
+    captured_req: Dict[str, Any] = {}
+
+    class _HugeRepo:
+        def hybrid_search(self, query_text, top_k=3, filters=None, include_drafts=False):
+            return [
+                {
+                    "id": "huge-1",
+                    "estado": "publicado",
+                    "contenido_markdown": huge_context,
+                }
+            ]
+
+    async def fake_caller(provider: str, model: str, req: LLMRouterRequest):
+        captured_req["prompt"] = req.prompt
+        captured_req["system_prompt"] = req.system_prompt
+        captured_req["source_context"] = req.source_context
+        return {"text": "Resumen válido dentro del límite.", "input_tokens": 500, "output_tokens": 20}
+
+    router = LLMRouter(
+        observer=LangfuseObserver(public_key="", secret_key=""),
+        provider_caller=fake_caller,
+    )
+
+    chunks = [
+        c
+        async for c in chat_service.stream_rag_tutor(
+            user_question,
+            topics=["alimentacion-equilibrada/ud1-conceptos-basicos"],
+            vector_repo=_HugeRepo(),
+            router=router,
+            include_drafts=False,
+        )
+    ]
+    full_text = "".join(
+        json.loads(c[6:].strip())["token"]
+        for c in chunks
+        if c.startswith("data: ") and not c.startswith("data: [DONE]")
+    )
+
+    assert "no está disponible temporalmente" not in full_text
+    assert len(captured_req["prompt"]) <= 16000
+    assert user_question in captured_req["prompt"]
+    assert "</pregunta_usuario>" in captured_req["prompt"]
+    assert "## RACIONES Y MACRONUTRIENTES" in captured_req["prompt"]
+    assert len(captured_req["source_context"]) < len(huge_context)
+
+
