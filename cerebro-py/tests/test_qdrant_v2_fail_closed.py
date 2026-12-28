@@ -435,8 +435,24 @@ async def test_stream_rag_tutor_uses_default_qdrant_repo_with_published_filter(m
                 },
             ]
 
+    async def fake_caller(provider, model, req):
+        captured["source_context"] = req.source_context
+        return {
+            "text": "Según el material publicado, las alteraciones intrínsecas incluyen pH y actividad de agua.",
+            "input_tokens": 15,
+            "output_tokens": 15,
+        }
+
+    from services.llm_router import LLMRouter
+    from services.observability import LangfuseObserver
+
+    fake_router = LLMRouter(
+        observer=LangfuseObserver(public_key="", secret_key=""),
+        provider_caller=fake_caller,
+    )
+
     monkeypatch.setattr(chat_service, "get_default_vector_repo", lambda: _FakeQdrantRepo())
-    monkeypatch.setattr(chat_service, "GEMINI_API_KEY", "")
+    monkeypatch.setattr(chat_service, "GEMINI_API_KEY", "test-gemini-key")
     monkeypatch.setattr(chat_service, "OPENAI_API_KEY", "")
 
     chunks = [
@@ -444,6 +460,7 @@ async def test_stream_rag_tutor_uses_default_qdrant_repo_with_published_filter(m
         async for chunk in chat_service.stream_rag_tutor(
             "alteraciones intrínsecas de los alimentos",
             rama_cientifica="nutricion",
+            router=fake_router,
             include_drafts=False,
         )
     ]
@@ -454,6 +471,8 @@ async def test_stream_rag_tutor_uses_default_qdrant_repo_with_published_filter(m
     )
     assert captured["include_drafts"] is False
     assert captured["filters"] == {"rama_cientifica": "nutricion", "estado": "publicado"}
+    assert "CONTENIDO DE BORRADOR PROHIBIDO" not in captured["source_context"]
+    assert "alteraciones intrínsecas" in captured["source_context"]
     assert "CONTENIDO DE BORRADOR PROHIBIDO" not in full_text
     assert "alteraciones intrínsecas" in full_text
 

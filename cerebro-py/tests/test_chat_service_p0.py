@@ -20,6 +20,10 @@ async def test_stream_rag_tutor_no_prompt_leak_and_marks_fallback_on_llm_failure
     async def always_fail(provider: str, model: str, req: LLMRouterRequest):
         raise RuntimeError(f"{provider} down (simulated)")
 
+    async def fake_supabase_context(_query: str) -> str:
+        return ""
+
+    monkeypatch.setattr(chat_service, "_fetch_supabase_context", fake_supabase_context)
     failing_router = LLMRouter(observer=test_observer, provider_caller=always_fail)
     repo = InMemoryVectorRepository()
 
