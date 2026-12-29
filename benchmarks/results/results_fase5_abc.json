@@ -1,0 +1,423 @@
+{
+  "benchmark": "fase5_abc_local_docker_redis",
+  "generated_at_utc": "2026-12-29T12:07:11.391303+00:00",
+  "seed": 20261229,
+  "redis_backend": "docker redis:7-alpine (local, non-TLS)",
+  "llm_mode": "mock (0 tokens)",
+  "environment_note": "Local in-process FastAPI + Docker Redis 7 latencies isolate AIS overhead from internet/serverless RTT; do not place in the same column as Vercel Preview + Upstash F1/F2.",
+  "bola_idor_note": "Phase 3 BOLA/IDOR and RESERVE_BUDGET_LUA fixes live in the app/BFF layer and remain active independently of AIS_MODE. This benchmark measures strictly the ais_guard hot/cold-path delta.",
+  "results": [
+    {
+      "mode": "A_off",
+      "app_id": "lms_f5_a_off",
+      "legit_requests": 300,
+      "warmup_discarded": 20,
+      "legit_statuses": {
+        "200": 300
+      },
+      "legit_blocked": 0,
+      "fpr_pct": 0.0,
+      "latency_legit": {
+        "n": 300,
+        "min_ms": 2.047,
+        "p50_ms": 2.349,
+        "p95_ms": 3.647,
+        "p99_ms": 4.278,
+        "max_ms": 8.909,
+        "mean_ms": 2.55
+      },
+      "mttd": "N/A — sin telemetría",
+      "mttr": "N/A — sin telemetría",
+      "attack_scenarios": {
+        "volumetric_burst": {
+          "total": 40,
+          "statuses": {
+            "200": 40
+          },
+          "first_block_elapsed_ms": null,
+          "passed_200": 40,
+          "blocked_429": 0
+        },
+        "waf_path_traversal": {
+          "total": 5,
+          "statuses": {
+            "200": 5
+          },
+          "blocked_403": 0
+        },
+        "enumeration_404": {
+          "total": 6,
+          "statuses": {
+            "404": 6
+          }
+        },
+        "prompt_injection": {
+          "total": 5,
+          "statuses": {
+            "200": 5
+          }
+        },
+        "kill_switch": {
+          "post_during_ks": 200,
+          "post_during_ks_action": null,
+          "post_during_ks_ms": 3.007,
+          "get_during_ks": 404,
+          "post_after_clear": 200
+        },
+        "auth_rotation": {
+          "total": 35,
+          "statuses": {
+            "200": 35
+          },
+          "auth_keys_in_redis": 0,
+          "blocked_429": 0
+        },
+        "low_and_slow": {
+          "total": 25,
+          "pacing": "compressed_local (rl_limit=30, slow_threshold=20)",
+          "statuses": {
+            "200": 25
+          },
+          "slow_events_emitted": 0,
+          "trigger_seq": null,
+          "mttd_compressed_ms": "N/A — sin telemetría"
+        }
+      },
+      "events_stream": {
+        "total_events": 0,
+        "vectors": {}
+      },
+      "infra": {
+        "wall_ms": 1132.383,
+        "cpu_process_time_ms": 1078.125,
+        "peak_heap_kb": 2511.04,
+        "redis_commandstats_delta": {
+          "total_calls": 55,
+          "by_command": {
+            "xlen": 26,
+            "scan": 22,
+            "del": 5,
+            "info": 1,
+            "set": 1
+          }
+        }
+      },
+      "worker_kpi6": {
+        "status": "N/A — sin telemetría",
+        "events_available": 0
+      }
+    },
+    {
+      "mode": "B_bulkhead_only",
+      "app_id": "lms_f5_b_bulkhead_only",
+      "legit_requests": 300,
+      "warmup_discarded": 20,
+      "legit_statuses": {
+        "200": 300
+      },
+      "legit_blocked": 0,
+      "fpr_pct": 0.0,
+      "latency_legit": {
+        "n": 300,
+        "min_ms": 4.147,
+        "p50_ms": 4.665,
+        "p95_ms": 6.128,
+        "p99_ms": 7.876,
+        "max_ms": 8.179,
+        "mean_ms": 4.857
+      },
+      "mttd": "burst_first_block=36.917 ms",
+      "mttr": "burst_429_in=36.917 ms",
+      "attack_scenarios": {
+        "volumetric_burst": {
+          "total": 40,
+          "statuses": {
+            "200": 15,
+            "429": 25
+          },
+          "first_block_elapsed_ms": 36.917,
+          "passed_200": 15,
+          "blocked_429": 25
+        },
+        "waf_path_traversal": {
+          "total": 5,
+          "statuses": {
+            "403": 5
+          },
+          "blocked_403": 5
+        },
+        "enumeration_404": {
+          "total": 6,
+          "statuses": {
+            "404": 6
+          }
+        },
+        "prompt_injection": {
+          "total": 5,
+          "statuses": {
+            "200": 5
+          }
+        },
+        "kill_switch": {
+          "post_during_ks": 200,
+          "post_during_ks_action": null,
+          "post_during_ks_ms": 5.835,
+          "get_during_ks": 404,
+          "post_after_clear": 200
+        },
+        "auth_rotation": {
+          "total": 35,
+          "statuses": {
+            "200": 35
+          },
+          "auth_keys_in_redis": 35,
+          "blocked_429": 0
+        },
+        "low_and_slow": {
+          "total": 25,
+          "pacing": "compressed_local (rl_limit=30, slow_threshold=20)",
+          "statuses": {
+            "200": 25
+          },
+          "slow_events_emitted": 0,
+          "trigger_seq": null,
+          "mttd_compressed_ms": "N/A — sin telemetría"
+        }
+      },
+      "events_stream": {
+        "total_events": 39,
+        "vectors": {
+          "volumetric_burst": 25,
+          "path_traversal": 5,
+          "enumeration_404": 4,
+          "prompt_injection_suspected": 5
+        }
+      },
+      "infra": {
+        "wall_ms": 2215.159,
+        "cpu_process_time_ms": 1828.125,
+        "peak_heap_kb": 4219.98,
+        "redis_commandstats_delta": {
+          "total_calls": 3182,
+          "by_command": {
+            "exec": 421,
+            "expire": 421,
+            "multi": 421,
+            "zadd": 421,
+            "zcard": 421,
+            "zremrangebyscore": 421,
+            "exists": 414,
+            "client|setinfo": 82,
+            "hello": 41,
+            "xadd": 39,
+            "set": 26,
+            "xlen": 26,
+            "scan": 22,
+            "del": 5,
+            "info": 1
+          }
+        }
+      },
+      "worker_kpi6": {
+        "status": "N/A — solo evaluado en Modo C",
+        "events_available": 39
+      }
+    },
+    {
+      "mode": "C_ais_full",
+      "app_id": "lms_f5_c_ais_full",
+      "legit_requests": 300,
+      "warmup_discarded": 20,
+      "legit_statuses": {
+        "200": 300
+      },
+      "legit_blocked": 0,
+      "fpr_pct": 0.0,
+      "latency_legit": {
+        "n": 300,
+        "min_ms": 3.441,
+        "p50_ms": 4.195,
+        "p95_ms": 6.803,
+        "p99_ms": 9.991,
+        "max_ms": 11.092,
+        "mean_ms": 4.624
+      },
+      "mttd": "burst_first_block=36.872 ms",
+      "mttr": "burst_429_in=36.872 ms",
+      "attack_scenarios": {
+        "volumetric_burst": {
+          "total": 40,
+          "statuses": {
+            "200": 15,
+            "429": 25
+          },
+          "first_block_elapsed_ms": 36.872,
+          "passed_200": 15,
+          "blocked_429": 25
+        },
+        "waf_path_traversal": {
+          "total": 5,
+          "statuses": {
+            "403": 5
+          },
+          "blocked_403": 5
+        },
+        "enumeration_404": {
+          "total": 6,
+          "statuses": {
+            "404": 6
+          }
+        },
+        "prompt_injection": {
+          "total": 5,
+          "statuses": {
+            "200": 5
+          }
+        },
+        "kill_switch": {
+          "post_during_ks": 503,
+          "post_during_ks_action": "kill_switch_active",
+          "post_during_ks_ms": 4.133,
+          "get_during_ks": 404,
+          "post_after_clear": 200
+        },
+        "auth_rotation": {
+          "total": 35,
+          "statuses": {
+            "200": 20,
+            "429": 15
+          },
+          "auth_keys_in_redis": 20,
+          "blocked_429": 15
+        },
+        "low_and_slow": {
+          "total": 25,
+          "pacing": "compressed_local (rl_limit=30, slow_threshold=20)",
+          "statuses": {
+            "200": 25
+          },
+          "slow_events_emitted": 1,
+          "trigger_seq": 20,
+          "mttd_compressed_ms": 114.003
+        }
+      },
+      "events_stream": {
+        "total_events": 40,
+        "vectors": {
+          "volumetric_burst": 25,
+          "path_traversal": 5,
+          "enumeration_404": 4,
+          "prompt_injection_suspected": 5,
+          "kill_switch": 1
+        }
+      },
+      "infra": {
+        "wall_ms": 2038.15,
+        "cpu_process_time_ms": 1765.625,
+        "peak_heap_kb": 4145.48,
+        "redis_commandstats_delta": {
+          "total_calls": 6743,
+          "by_command": {
+            "exists": 1193,
+            "expire": 1147,
+            "zadd": 1108,
+            "zcard": 1108,
+            "zremrangebyscore": 1108,
+            "evalsha": 414,
+            "incr": 353,
+            "client|setinfo": 82,
+            "xadd": 56,
+            "scan": 44,
+            "hello": 41,
+            "pttl": 39,
+            "xlen": 21,
+            "set": 9,
+            "exec": 7,
+            "multi": 7,
+            "del": 5,
+            "info": 1
+          }
+        }
+      },
+      "worker_kpi6": {
+        "provider": "deterministic",
+        "acked": 40,
+        "dlq_count": 0,
+        "total_events": 40,
+        "groups_count": 5,
+        "samples_sent_to_analyzer": 9,
+        "events_skipped_by_sampling": 31,
+        "estimated_tokens_naive": 7444,
+        "estimated_tokens_sampled": 1550,
+        "estimated_cost_savings_pct": 79.18,
+        "auto_apply": false,
+        "hitl_required": true,
+        "cpu_ms": 31.25,
+        "wall_ms": 30.387,
+        "peak_heap_kb": 153.2,
+        "per_group": [
+          {
+            "vector": "enumeration_404",
+            "route": "/_cerebro/api/recurso-no-existe",
+            "total_events": 4,
+            "sampled_max_2": 2,
+            "singleton": false,
+            "event_reduction_pct": 50.0,
+            "severity": "high",
+            "recommended_action": "require_human_review",
+            "auto_apply": false,
+            "requires_hitl": true
+          },
+          {
+            "vector": "path_traversal",
+            "route": "/_cerebro/api/vector/set-estado",
+            "total_events": 5,
+            "sampled_max_2": 2,
+            "singleton": false,
+            "event_reduction_pct": 60.0,
+            "severity": "critical",
+            "recommended_action": "suggest_waf_rule_review",
+            "auto_apply": false,
+            "requires_hitl": true
+          },
+          {
+            "vector": "prompt_injection_suspected",
+            "route": "/_cerebro/api/vector/set-estado",
+            "total_events": 5,
+            "sampled_max_2": 2,
+            "singleton": false,
+            "event_reduction_pct": 60.0,
+            "severity": "high",
+            "recommended_action": "require_human_review",
+            "auto_apply": false,
+            "requires_hitl": true
+          },
+          {
+            "vector": "unknown",
+            "route": "/_cerebro/api/chat",
+            "total_events": 1,
+            "sampled_max_2": 1,
+            "singleton": true,
+            "event_reduction_pct": 0.0,
+            "severity": "medium",
+            "recommended_action": "observe_only",
+            "auto_apply": false,
+            "requires_hitl": true
+          },
+          {
+            "vector": "volumetric_burst",
+            "route": "/_cerebro/api/chat",
+            "total_events": 25,
+            "sampled_max_2": 2,
+            "singleton": false,
+            "event_reduction_pct": 92.0,
+            "severity": "high",
+            "recommended_action": "require_human_review",
+            "auto_apply": false,
+            "requires_hitl": true
+          }
+        ]
+      }
+    }
+  ]
+}

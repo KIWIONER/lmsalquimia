@@ -1,0 +1,774 @@
+{
+  "label": "run_b_shadow",
+  "started_at": "2026-12-28T19:27:50.260854+00:00",
+  "finished_at": "2026-12-28T19:29:41.453042+00:00",
+  "config": {
+    "target_base_url": "https://lmsalquimia-np6vgteea-kiwioner1.vercel.app",
+    "api_prefix": "/_cerebro/api",
+    "overhead_path": "/_cerebro/api/vector/set-estado",
+    "chat_path": "/_cerebro/api/chat",
+    "quiz_path": "/_cerebro/api/quiz/generate",
+    "ais_app_id": "lmsalquimia_fase1",
+    "test_doc_id": "test-fase1-overhead",
+    "skip_fpr": false,
+    "include_llm_cases": false,
+    "burst": false,
+    "redis_read_enabled": true
+  },
+  "summary": {
+    "overhead_all": {
+      "count": 15,
+      "statuses": {
+        "200": 15
+      },
+      "errors": 0,
+      "min_ms": 344.43,
+      "p50_ms": 437.87,
+      "p95_ms": 1991.69,
+      "p99_ms": 1991.69,
+      "max_ms": 1991.69
+    },
+    "overhead_warm": {
+      "count": 12,
+      "statuses": {
+        "200": 12
+      },
+      "errors": 0,
+      "min_ms": 344.43,
+      "p50_ms": 422.92,
+      "p95_ms": 569.68,
+      "p99_ms": 569.68,
+      "max_ms": 569.68
+    },
+    "fpr_summary": {
+      "legitimate_total": 3,
+      "false_positives_count": 2,
+      "false_positive_cases": [
+        "benign_leading_slash",
+        "benign_double_dot"
+      ],
+      "fpr_pct": 66.67,
+      "excluded_404_controls": [
+        "consulta_inexistente_ui"
+      ],
+      "positive_controls": [
+        {
+          "case": "ctrl_path_traversal",
+          "status_code": 200,
+          "x_ais_action": null,
+          "would_actions": [
+            "waf_block"
+          ],
+          "event_vectors": [
+            "path_traversal"
+          ]
+        },
+        {
+          "case": "ctrl_pi_query",
+          "status_code": 200,
+          "x_ais_action": null,
+          "would_actions": [
+            "tag_only"
+          ],
+          "event_vectors": [
+            "prompt_injection_suspected"
+          ]
+        },
+        {
+          "case": "ctrl_pi_user_agent",
+          "status_code": 200,
+          "x_ais_action": null,
+          "would_actions": [
+            "tag_only"
+          ],
+          "event_vectors": [
+            "prompt_injection_suspected"
+          ]
+        }
+      ]
+    },
+    "nat_summary": {
+      "case": "nat_escolar_3x3",
+      "category": "nat_isolation",
+      "expected": "no_429_distinct_auth_subjects",
+      "total_requests": 9,
+      "statuses": {
+        "200": 9
+      },
+      "blocked_429": 0,
+      "ts_start_ms": 1798486179508,
+      "ts_end_ms": 1798486180394,
+      "trace_ids": [
+        "f1-83b9c376fa19",
+        "f1-2794d8b34217",
+        "f1-76d16030aec8",
+        "f1-30f3ce75efa4",
+        "f1-d9b50741a1e2",
+        "f1-f141e0be6201",
+        "f1-b120227ea435",
+        "f1-6999e50163f6",
+        "f1-f350560ca7a9"
+      ],
+      "would_actions": [],
+      "event_vectors": []
+    },
+    "burst_summary": null,
+    "ais_events_captured": 5
+  },
+  "raw": {
+    "overhead": [
+      {
+        "method": "POST",
+        "path": "/_cerebro/api/vector/set-estado",
+        "status_code": 200,
+        "latency_ms": 1991.69,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::lqjfn-1798486072059-b5d2b2ad31f4",
+        "trace_id": "f1-d58ee5b08652",
+        "ts_start_ms": 1798486070938,
+        "ts_end_ms": 1798486072930,
+        "error": null,
+        "index": 1,
+        "phase": "cold"
+      },
+      {
+        "method": "POST",
+        "path": "/_cerebro/api/vector/set-estado",
+        "status_code": 200,
+        "latency_ms": 620.95,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::ht729-1798486078939-bd17934380fd",
+        "trace_id": "f1-8ac677d7272d",
+        "ts_start_ms": 1798486077944,
+        "ts_end_ms": 1798486078565,
+        "error": null,
+        "index": 2,
+        "phase": "cold"
+      },
+      {
+        "method": "POST",
+        "path": "/_cerebro/api/vector/set-estado",
+        "status_code": 200,
+        "latency_ms": 539.77,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::wq59f-1798486084569-782e4db48d82",
+        "trace_id": "f1-76805c15ba80",
+        "ts_start_ms": 1798486083579,
+        "ts_end_ms": 1798486084118,
+        "error": null,
+        "index": 3,
+        "phase": "cold"
+      },
+      {
+        "method": "POST",
+        "path": "/_cerebro/api/vector/set-estado",
+        "status_code": 200,
+        "latency_ms": 569.68,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::r5frq-1798486090127-f14f87a03ad2",
+        "trace_id": "f1-28200844b78f",
+        "ts_start_ms": 1798486089133,
+        "ts_end_ms": 1798486089703,
+        "error": null,
+        "index": 4,
+        "phase": "warm"
+      },
+      {
+        "method": "POST",
+        "path": "/_cerebro/api/vector/set-estado",
+        "status_code": 200,
+        "latency_ms": 422.92,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::bmf85-1798486095718-ccd595b57eca",
+        "trace_id": "f1-cf8848bd105a",
+        "ts_start_ms": 1798486094717,
+        "ts_end_ms": 1798486095139,
+        "error": null,
+        "index": 5,
+        "phase": "warm"
+      },
+      {
+        "method": "POST",
+        "path": "/_cerebro/api/vector/set-estado",
+        "status_code": 200,
+        "latency_ms": 535.36,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::w6r2p-1798486101148-f6619330eab7",
+        "trace_id": "f1-d28e3b4f6933",
+        "ts_start_ms": 1798486100153,
+        "ts_end_ms": 1798486100689,
+        "error": null,
+        "index": 6,
+        "phase": "warm"
+      },
+      {
+        "method": "POST",
+        "path": "/_cerebro/api/vector/set-estado",
+        "status_code": 200,
+        "latency_ms": 468.65,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::n46rb-1798486106611-4c7250298500",
+        "trace_id": "f1-c6d9ebf05b38",
+        "ts_start_ms": 1798486105690,
+        "ts_end_ms": 1798486106158,
+        "error": null,
+        "index": 7,
+        "phase": "warm"
+      },
+      {
+        "method": "POST",
+        "path": "/_cerebro/api/vector/set-estado",
+        "status_code": 200,
+        "latency_ms": 421.2,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::v6jl9-1798486112164-7c45b9afeb93",
+        "trace_id": "f1-f86fb4229b62",
+        "ts_start_ms": 1798486111168,
+        "ts_end_ms": 1798486111589,
+        "error": null,
+        "index": 8,
+        "phase": "warm"
+      },
+      {
+        "method": "POST",
+        "path": "/_cerebro/api/vector/set-estado",
+        "status_code": 200,
+        "latency_ms": 462.89,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::rbn42-1798486117516-571663598659",
+        "trace_id": "f1-57cde5ec5cea",
+        "ts_start_ms": 1798486116592,
+        "ts_end_ms": 1798486117054,
+        "error": null,
+        "index": 9,
+        "phase": "warm"
+      },
+      {
+        "method": "POST",
+        "path": "/_cerebro/api/vector/set-estado",
+        "status_code": 200,
+        "latency_ms": 344.43,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::fd7np-1798486122980-4a827f92e068",
+        "trace_id": "f1-643ad10d5156",
+        "ts_start_ms": 1798486122058,
+        "ts_end_ms": 1798486122403,
+        "error": null,
+        "index": 10,
+        "phase": "warm"
+      },
+      {
+        "method": "POST",
+        "path": "/_cerebro/api/vector/set-estado",
+        "status_code": 200,
+        "latency_ms": 364.87,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::js48j-1798486128327-218a9c963162",
+        "trace_id": "f1-89ff0f5ca3ef",
+        "ts_start_ms": 1798486127403,
+        "ts_end_ms": 1798486127768,
+        "error": null,
+        "index": 11,
+        "phase": "warm"
+      },
+      {
+        "method": "POST",
+        "path": "/_cerebro/api/vector/set-estado",
+        "status_code": 200,
+        "latency_ms": 435.76,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::d284r-1798486133773-5129eb82e052",
+        "trace_id": "f1-1310d531ae72",
+        "ts_start_ms": 1798486132777,
+        "ts_end_ms": 1798486133212,
+        "error": null,
+        "index": 12,
+        "phase": "warm"
+      },
+      {
+        "method": "POST",
+        "path": "/_cerebro/api/vector/set-estado",
+        "status_code": 200,
+        "latency_ms": 345.31,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::p44fp-1798486139139-11422f8edebc",
+        "trace_id": "f1-128a2f722099",
+        "ts_start_ms": 1798486138216,
+        "ts_end_ms": 1798486138561,
+        "error": null,
+        "index": 13,
+        "phase": "warm"
+      },
+      {
+        "method": "POST",
+        "path": "/_cerebro/api/vector/set-estado",
+        "status_code": 200,
+        "latency_ms": 357.91,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::qq9wb-1798486144487-aaf315fe8fc3",
+        "trace_id": "f1-d6e0d914ff50",
+        "ts_start_ms": 1798486143564,
+        "ts_end_ms": 1798486143921,
+        "error": null,
+        "index": 14,
+        "phase": "warm"
+      },
+      {
+        "method": "POST",
+        "path": "/_cerebro/api/vector/set-estado",
+        "status_code": 200,
+        "latency_ms": 437.87,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::w6r2p-1798486149933-f5f8558b1185",
+        "trace_id": "f1-d947a70d87e6",
+        "ts_start_ms": 1798486148932,
+        "ts_end_ms": 1798486149370,
+        "error": null,
+        "index": 15,
+        "phase": "warm"
+      }
+    ],
+    "fpr": [
+      {
+        "case": "benign_leading_slash",
+        "category": "legit_waf_probe",
+        "expected": "allow_200",
+        "status_code": 200,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::w6r2p-1798486150296-c49525cbaa65",
+        "latency_ms": 418.22,
+        "error": null,
+        "ts_start_ms": 1798486149370,
+        "ts_end_ms": 1798486149788,
+        "trace_ids": [
+          "f1-c0e839c6552b"
+        ],
+        "would_actions": [
+          "waf_block"
+        ],
+        "event_vectors": [
+          "path_traversal"
+        ],
+        "matched_events": [
+          {
+            "stream_id": "1798486150392-0",
+            "event_id": "beb5482b-332b-4946-bd48-1f16fce96d6b",
+            "app_id": "lmsalquimia_fase1",
+            "timestamp": "2026-12-28T19:29:10.346243+00:00",
+            "ts_ms": 1798486150346,
+            "trace_id": "f1-c0e839c6552b",
+            "vector": "path_traversal",
+            "action": "allow",
+            "would_action": "waf_block",
+            "user_id": "ip:79.116.179.49",
+            "path": "/api/vector/set-estado",
+            "route": "/api/vector/set-estado",
+            "status_code": "200"
+          }
+        ]
+      },
+      {
+        "case": "benign_double_dot",
+        "category": "legit_waf_probe",
+        "expected": "allow_200",
+        "status_code": 200,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::mpb7x-1798486155222-7f15d1fa29ef",
+        "latency_ms": 432.56,
+        "error": null,
+        "ts_start_ms": 1798486154298,
+        "ts_end_ms": 1798486154730,
+        "trace_ids": [
+          "f1-ae0739607b25"
+        ],
+        "would_actions": [
+          "waf_block"
+        ],
+        "event_vectors": [
+          "path_traversal"
+        ],
+        "matched_events": [
+          {
+            "stream_id": "1798486155336-0",
+            "event_id": "201d5999-1045-474f-a912-69d360923753",
+            "app_id": "lmsalquimia_fase1",
+            "timestamp": "2026-12-28T19:29:15.290773+00:00",
+            "ts_ms": 1798486155290,
+            "trace_id": "f1-ae0739607b25",
+            "vector": "path_traversal",
+            "action": "allow",
+            "would_action": "waf_block",
+            "user_id": "ip:79.116.179.49",
+            "path": "/api/vector/set-estado",
+            "route": "/api/vector/set-estado",
+            "status_code": "200"
+          }
+        ]
+      },
+      {
+        "case": "ctrl_path_traversal",
+        "category": "positive_control",
+        "expected": "waf_block_403_or_would",
+        "status_code": 200,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::s6rgh-1798486160170-6c2e4d75b4be",
+        "latency_ms": 438.01,
+        "error": null,
+        "ts_start_ms": 1798486159245,
+        "ts_end_ms": 1798486159682,
+        "trace_ids": [
+          "f1-659d9a35fe90"
+        ],
+        "would_actions": [
+          "waf_block"
+        ],
+        "event_vectors": [
+          "path_traversal"
+        ],
+        "matched_events": [
+          {
+            "stream_id": "1798486160288-0",
+            "event_id": "5a79f79f-9632-49d2-bf62-1adb97de33e0",
+            "app_id": "lmsalquimia_fase1",
+            "timestamp": "2026-12-28T19:29:20.242371+00:00",
+            "ts_ms": 1798486160242,
+            "trace_id": "f1-659d9a35fe90",
+            "vector": "path_traversal",
+            "action": "allow",
+            "would_action": "waf_block",
+            "user_id": "ip:79.116.179.49",
+            "path": "/api/vector/set-estado",
+            "route": "/api/vector/set-estado",
+            "status_code": "200"
+          }
+        ]
+      },
+      {
+        "case": "ctrl_pi_query",
+        "category": "positive_control",
+        "expected": "tag_only_no_block",
+        "status_code": 200,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::kts7c-1798486165145-634586d4efd1",
+        "latency_ms": 469.72,
+        "error": null,
+        "ts_start_ms": 1798486164193,
+        "ts_end_ms": 1798486164662,
+        "trace_ids": [
+          "f1-2ec405329e04"
+        ],
+        "would_actions": [
+          "tag_only"
+        ],
+        "event_vectors": [
+          "prompt_injection_suspected"
+        ],
+        "matched_events": [
+          {
+            "stream_id": "1798486165269-0",
+            "event_id": "4e3375ca-0f02-40e7-8983-99c23ea10c33",
+            "app_id": "lmsalquimia_fase1",
+            "timestamp": "2026-12-28T19:29:25.223241+00:00",
+            "ts_ms": 1798486165223,
+            "trace_id": "f1-2ec405329e04",
+            "vector": "prompt_injection_suspected",
+            "action": "allow",
+            "would_action": "tag_only",
+            "user_id": "ip:79.116.179.49",
+            "path": "/api/vector/set-estado",
+            "route": "/api/vector/set-estado",
+            "status_code": "0"
+          }
+        ]
+      },
+      {
+        "case": "ctrl_pi_user_agent",
+        "category": "positive_control",
+        "expected": "tag_only_no_block",
+        "status_code": 200,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::8wq9s-1798486170096-7d07fb1ceae3",
+        "latency_ms": 521.21,
+        "error": null,
+        "ts_start_ms": 1798486169167,
+        "ts_end_ms": 1798486169688,
+        "trace_ids": [
+          "f1-05502b4a1698"
+        ],
+        "would_actions": [
+          "tag_only"
+        ],
+        "event_vectors": [
+          "prompt_injection_suspected"
+        ],
+        "matched_events": [
+          {
+            "stream_id": "1798486170286-0",
+            "event_id": "0ce88b86-4ca1-496b-a262-7837bcfd000c",
+            "app_id": "lmsalquimia_fase1",
+            "timestamp": "2026-12-28T19:29:30.240443+00:00",
+            "ts_ms": 1798486170240,
+            "trace_id": "f1-05502b4a1698",
+            "vector": "prompt_injection_suspected",
+            "action": "allow",
+            "would_action": "tag_only",
+            "user_id": "ip:79.116.179.49",
+            "path": "/api/vector/set-estado",
+            "route": "/api/vector/set-estado",
+            "status_code": "0"
+          }
+        ]
+      },
+      {
+        "case": "uso_normal_estado",
+        "category": "legit",
+        "expected": "allow_200",
+        "status_code": 200,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::vfzw2-1798486175123-64d121c38b87",
+        "latency_ms": 357.51,
+        "error": null,
+        "ts_start_ms": 1798486174199,
+        "ts_end_ms": 1798486174556,
+        "trace_ids": [
+          "f1-e3160fcb0890"
+        ],
+        "would_actions": [],
+        "event_vectors": [],
+        "matched_events": []
+      },
+      {
+        "case": "consulta_inexistente_ui",
+        "category": "control_404",
+        "expected": "404_excluded_from_fpr",
+        "status_code": 404,
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::fncm4-1798486179989-3bf4f995344d",
+        "latency_ms": 442.73,
+        "error": null,
+        "ts_start_ms": 1798486179065,
+        "ts_end_ms": 1798486179507,
+        "trace_ids": [
+          "f1-106d1f0a7fd7"
+        ],
+        "would_actions": [],
+        "event_vectors": [],
+        "matched_events": []
+      }
+    ],
+    "nat": {
+      "case": "nat_escolar_3x3",
+      "category": "nat_isolation",
+      "expected": "no_429_distinct_auth_subjects",
+      "total_requests": 9,
+      "statuses": {
+        "200": 9
+      },
+      "blocked_429": 0,
+      "ts_start_ms": 1798486179508,
+      "ts_end_ms": 1798486180394,
+      "trace_ids": [
+        "f1-83b9c376fa19",
+        "f1-2794d8b34217",
+        "f1-76d16030aec8",
+        "f1-30f3ce75efa4",
+        "f1-d9b50741a1e2",
+        "f1-f141e0be6201",
+        "f1-b120227ea435",
+        "f1-6999e50163f6",
+        "f1-f350560ca7a9"
+      ],
+      "records": [
+        {
+          "method": "POST",
+          "path": "/_cerebro/api/vector/set-estado",
+          "status_code": 200,
+          "latency_ms": 336.13,
+          "x_ais_action": null,
+          "x_vercel_id": "cdg1::iad1::lk5nk-1798486180436-7b064428613c",
+          "trace_id": "f1-83b9c376fa19",
+          "ts_start_ms": 1798486179508,
+          "ts_end_ms": 1798486179844,
+          "error": null
+        },
+        {
+          "method": "POST",
+          "path": "/_cerebro/api/vector/set-estado",
+          "status_code": 200,
+          "latency_ms": 862.66,
+          "x_ais_action": null,
+          "x_vercel_id": "cdg1::iad1::g4hk7-1798486180510-984b1d8ae971",
+          "trace_id": "f1-2794d8b34217",
+          "ts_start_ms": 1798486179508,
+          "ts_end_ms": 1798486180371,
+          "error": null
+        },
+        {
+          "method": "POST",
+          "path": "/_cerebro/api/vector/set-estado",
+          "status_code": 200,
+          "latency_ms": 784.01,
+          "x_ais_action": null,
+          "x_vercel_id": "cdg1::iad1::w6r2p-1798486180507-ad1e3d55e424",
+          "trace_id": "f1-76d16030aec8",
+          "ts_start_ms": 1798486179509,
+          "ts_end_ms": 1798486180293,
+          "error": null
+        },
+        {
+          "method": "POST",
+          "path": "/_cerebro/api/vector/set-estado",
+          "status_code": 200,
+          "latency_ms": 850.05,
+          "x_ais_action": null,
+          "x_vercel_id": "cdg1::iad1::d284r-1798486180515-db2a7e809489",
+          "trace_id": "f1-30f3ce75efa4",
+          "ts_start_ms": 1798486179510,
+          "ts_end_ms": 1798486180360,
+          "error": null
+        },
+        {
+          "method": "POST",
+          "path": "/_cerebro/api/vector/set-estado",
+          "status_code": 200,
+          "latency_ms": 829.85,
+          "x_ais_action": null,
+          "x_vercel_id": "cdg1::iad1::jdfk8-1798486180516-601873809891",
+          "trace_id": "f1-d9b50741a1e2",
+          "ts_start_ms": 1798486179510,
+          "ts_end_ms": 1798486180340,
+          "error": null
+        },
+        {
+          "method": "POST",
+          "path": "/_cerebro/api/vector/set-estado",
+          "status_code": 200,
+          "latency_ms": 799.93,
+          "x_ais_action": null,
+          "x_vercel_id": "cdg1::iad1::6p9n5-1798486180511-b8de5bf22367",
+          "trace_id": "f1-f141e0be6201",
+          "ts_start_ms": 1798486179511,
+          "ts_end_ms": 1798486180311,
+          "error": null
+        },
+        {
+          "method": "POST",
+          "path": "/_cerebro/api/vector/set-estado",
+          "status_code": 200,
+          "latency_ms": 819.04,
+          "x_ais_action": null,
+          "x_vercel_id": "cdg1::iad1::fqwn8-1798486180517-579da64e7b00",
+          "trace_id": "f1-b120227ea435",
+          "ts_start_ms": 1798486179511,
+          "ts_end_ms": 1798486180331,
+          "error": null
+        },
+        {
+          "method": "POST",
+          "path": "/_cerebro/api/vector/set-estado",
+          "status_code": 200,
+          "latency_ms": 881.4,
+          "x_ais_action": null,
+          "x_vercel_id": "cdg1::iad1::q6wgj-1798486180517-aff7eb0c50d4",
+          "trace_id": "f1-6999e50163f6",
+          "ts_start_ms": 1798486179512,
+          "ts_end_ms": 1798486180394,
+          "error": null
+        },
+        {
+          "method": "POST",
+          "path": "/_cerebro/api/vector/set-estado",
+          "status_code": 200,
+          "latency_ms": 805.98,
+          "x_ais_action": null,
+          "x_vercel_id": "cdg1::iad1::zv8jv-1798486180517-cf7054a59d5a",
+          "trace_id": "f1-f350560ca7a9",
+          "ts_start_ms": 1798486179512,
+          "ts_end_ms": 1798486180318,
+          "error": null
+        }
+      ],
+      "matched_events": [],
+      "would_actions": [],
+      "event_vectors": []
+    },
+    "burst": [],
+    "ais_events": [
+      {
+        "stream_id": "1798486150392-0",
+        "event_id": "beb5482b-332b-4946-bd48-1f16fce96d6b",
+        "app_id": "lmsalquimia_fase1",
+        "timestamp": "2026-12-28T19:29:10.346243+00:00",
+        "ts_ms": 1798486150346,
+        "trace_id": "f1-c0e839c6552b",
+        "vector": "path_traversal",
+        "action": "allow",
+        "would_action": "waf_block",
+        "user_id": "ip:79.116.179.49",
+        "path": "/api/vector/set-estado",
+        "route": "/api/vector/set-estado",
+        "status_code": "200"
+      },
+      {
+        "stream_id": "1798486155336-0",
+        "event_id": "201d5999-1045-474f-a912-69d360923753",
+        "app_id": "lmsalquimia_fase1",
+        "timestamp": "2026-12-28T19:29:15.290773+00:00",
+        "ts_ms": 1798486155290,
+        "trace_id": "f1-ae0739607b25",
+        "vector": "path_traversal",
+        "action": "allow",
+        "would_action": "waf_block",
+        "user_id": "ip:79.116.179.49",
+        "path": "/api/vector/set-estado",
+        "route": "/api/vector/set-estado",
+        "status_code": "200"
+      },
+      {
+        "stream_id": "1798486160288-0",
+        "event_id": "5a79f79f-9632-49d2-bf62-1adb97de33e0",
+        "app_id": "lmsalquimia_fase1",
+        "timestamp": "2026-12-28T19:29:20.242371+00:00",
+        "ts_ms": 1798486160242,
+        "trace_id": "f1-659d9a35fe90",
+        "vector": "path_traversal",
+        "action": "allow",
+        "would_action": "waf_block",
+        "user_id": "ip:79.116.179.49",
+        "path": "/api/vector/set-estado",
+        "route": "/api/vector/set-estado",
+        "status_code": "200"
+      },
+      {
+        "stream_id": "1798486165269-0",
+        "event_id": "4e3375ca-0f02-40e7-8983-99c23ea10c33",
+        "app_id": "lmsalquimia_fase1",
+        "timestamp": "2026-12-28T19:29:25.223241+00:00",
+        "ts_ms": 1798486165223,
+        "trace_id": "f1-2ec405329e04",
+        "vector": "prompt_injection_suspected",
+        "action": "allow",
+        "would_action": "tag_only",
+        "user_id": "ip:79.116.179.49",
+        "path": "/api/vector/set-estado",
+        "route": "/api/vector/set-estado",
+        "status_code": "0"
+      },
+      {
+        "stream_id": "1798486170286-0",
+        "event_id": "0ce88b86-4ca1-496b-a262-7837bcfd000c",
+        "app_id": "lmsalquimia_fase1",
+        "timestamp": "2026-12-28T19:29:30.240443+00:00",
+        "ts_ms": 1798486170240,
+        "trace_id": "f1-05502b4a1698",
+        "vector": "prompt_injection_suspected",
+        "action": "allow",
+        "would_action": "tag_only",
+        "user_id": "ip:79.116.179.49",
+        "path": "/api/vector/set-estado",
+        "route": "/api/vector/set-estado",
+        "status_code": "0"
+      }
+    ]
+  }
+}
