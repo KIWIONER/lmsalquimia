@@ -10,6 +10,7 @@ VALID_MODES: tuple[str, ...] = ("off", "shadow", "enforce")
 VALID_WORKER_PROVIDERS: tuple[str, ...] = ("deterministic", "openai_compat")
 DEFAULT_EXCLUDED_PATHS: tuple[str, ...] = (
     "/health",
+    "/health/ais",
     "/docs",
     "/openapi.json",
     "/redoc",
