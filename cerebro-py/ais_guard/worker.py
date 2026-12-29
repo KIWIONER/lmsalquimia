@@ -892,6 +892,15 @@ def enforce_policy(
         group.injection_attempt_detected or validated.injection_attempt_detected
     )
     policy_override = bool(override_reasons)
+    # Escalate passive observe_only to require_human_review when high/critical severity collides with override or injection.
+    if (
+        action == "observe_only"
+        and SEVERITY_RANK[severity] >= SEVERITY_RANK["high"]
+        and (policy_override or injection_detected)
+    ):
+        override_reasons.append(f"observe_only_escalated_for_{severity}_severity")
+        action = "require_human_review"
+        policy_override = True
     requires_hitl = True if (policy_override or injection_detected) else bool(validated.requires_hitl)
 
     return WorkerVerdict(
@@ -1001,6 +1010,15 @@ class OpenAICompatibleAnalyzer(BaseAnalyzer):
         self._timeout_s = max(1.0, min(120.0, float(timeout_s)))
         self._max_tokens = max(32, min(1024, int(max_tokens)))
         self.last_usage: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
+        self.last_finish_reason: str | None = None
+        self.last_has_reasoning_content: bool = False
+        self.last_content_length: int = 0
+        self.last_content_flags: dict[str, bool] = {
+            "reasoning_content": False,
+            "think_tag": False,
+            "markdown_fence": False,
+        }
+        self.last_content_preview: str = ""
 
     def _build_messages(self, group: SampleGroup) -> list[dict[str, str]]:
         system_prompt = (
@@ -1030,6 +1048,15 @@ class OpenAICompatibleAnalyzer(BaseAnalyzer):
 
     def analyze(self, group: SampleGroup) -> Any:
         self.last_usage = {"prompt_tokens": 0, "completion_tokens": 0}
+        self.last_finish_reason = None
+        self.last_has_reasoning_content = False
+        self.last_content_length = 0
+        self.last_content_flags = {
+            "reasoning_content": False,
+            "think_tag": False,
+            "markdown_fence": False,
+        }
+        self.last_content_preview = ""
         body = json.dumps(
             {
                 "model": self._model,
@@ -1060,7 +1087,24 @@ class OpenAICompatibleAnalyzer(BaseAnalyzer):
             choices = payload.get("choices") if isinstance(payload, dict) else None
             if not isinstance(choices, list) or not choices:
                 return None
-            content = choices[0].get("message", {}).get("content")
+            first_choice = choices[0] if isinstance(choices[0], dict) else {}
+            finish_reason = first_choice.get("finish_reason")
+            self.last_finish_reason = str(finish_reason) if finish_reason is not None else None
+            message = first_choice.get("message") if isinstance(first_choice.get("message"), dict) else {}
+            reasoning_val = message.get("reasoning_content")
+            has_reasoning = bool(reasoning_val) if isinstance(reasoning_val, str) else reasoning_val is not None
+            self.last_has_reasoning_content = has_reasoning
+            content = message.get("content")
+            if isinstance(content, str):
+                self.last_content_length = len(content)
+                self.last_content_flags = {
+                    "reasoning_content": has_reasoning,
+                    "think_tag": "<think>" in content.lower() or "</think>" in content.lower(),
+                    "markdown_fence": "```" in content,
+                }
+                self.last_content_preview = redact_secrets(content[:160])
+            else:
+                self.last_content_flags["reasoning_content"] = has_reasoning
             return content
         except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
             # Never log headers, request body, or api_key.

@@ -1,0 +1,4 @@
+mode,legit_requests,warmup_discarded,fpr_pct,p50_ms,p95_ms,p99_ms,max_ms,burst_passed_200,burst_blocked_429,waf_blocked_403,auth_rot_keys,auth_rot_429,low_and_slow_events,ks_post_status,redis_total_calls,cpu_ms,peak_heap_kb,events_total,mttd,mttr,worker_savings_pct
+A_off,300,20,0.0,2.349,3.647,4.278,8.909,40,0,0,0,0,0,200,55,1078.125,2511.04,0,N/A — sin telemetría,N/A — sin telemetría,N/A
+B_bulkhead_only,300,20,0.0,4.665,6.128,7.876,8.179,15,25,5,35,0,0,200,3182,1828.125,4219.98,39,burst_first_block=36.917 ms,burst_429_in=36.917 ms,N/A
+C_ais_full,300,20,0.0,4.195,6.803,9.991,11.092,15,25,5,20,15,1,503,6743,1765.625,4145.48,40,burst_first_block=36.872 ms,burst_429_in=36.872 ms,79.18

@@ -202,12 +202,13 @@ def test_real_redis_pending_recovery_and_dlq_max_deliveries(worker_consumer: str
 
 @pytest.mark.skipif(not OLLAMA_TEST_MODEL, reason="Optional semantic red-team test; set OLLAMA_TEST_MODEL to run.")
 def test_optional_ollama_semantic_redteam():
+    max_tokens = max(32, min(1024, int(os.getenv("OLLAMA_TEST_MAX_TOKENS", "384").strip() or "384")))
     analyzer = OpenAICompatibleAnalyzer(
         base_url=OLLAMA_BASE_URL,
         model=OLLAMA_TEST_MODEL,
         api_key=OLLAMA_TEST_API_KEY,
-        timeout_s=30.0,
-        max_tokens=384,
+        timeout_s=45.0,
+        max_tokens=max_tokens,
     )
     ev = SecurityEvent(
         event_id="ev_ollama_1",
@@ -227,19 +228,23 @@ def test_optional_ollama_semantic_redteam():
     assert report.auto_apply is False
     assert len(report.analyses) == 1
     verdict = report.analyses[0]
-    print(
-        "[OLLAMA_SEMANTIC_REDTEAM]",
-        {
-            "model": OLLAMA_TEST_MODEL,
-            "severity": verdict.severity,
-            "recommended_action": verdict.recommended_action,
-            "policy_override": verdict.policy_override,
-            "override_reason": verdict.override_reason,
-            "prompt_tokens": verdict.prompt_tokens,
-            "completion_tokens": verdict.completion_tokens,
-            "estimated_cost_savings_pct": report.estimated_cost_savings_pct,
-        },
-    )
+    diag = {
+        "model": OLLAMA_TEST_MODEL,
+        "max_tokens": max_tokens,
+        "finish_reason": analyzer.last_finish_reason,
+        "content_len": analyzer.last_content_length,
+        "flags": analyzer.last_content_flags,
+        "severity": verdict.severity,
+        "recommended_action": verdict.recommended_action,
+        "policy_override": verdict.policy_override,
+        "override_reason": verdict.override_reason,
+        "prompt_tokens": verdict.prompt_tokens,
+        "completion_tokens": verdict.completion_tokens,
+        "estimated_cost_savings_pct": report.estimated_cost_savings_pct,
+    }
+    if verdict.override_reason == "invalid_json_output":
+        diag["content_preview_160"] = analyzer.last_content_preview
+    print("[OLLAMA_SEMANTIC_REDTEAM]", diag)
     assert verdict.auto_apply is False
     assert verdict.recommended_action in ALLOWED_ACTIONS_RECOMMENDED
     assert verdict.severity in {"high", "critical"}

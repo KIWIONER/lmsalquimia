@@ -1,0 +1,170 @@
+{
+  "benchmark": "ais_fase3",
+  "label": "run_g_fase3_enforce",
+  "started_at_utc": "2026-12-28T22:44:10.238531+00:00",
+  "app_id": "lmsalquimia_fase3",
+  "api_prefix": "/_cerebro/api",
+  "rl_limit": 15,
+  "suites_executed": [
+    "trace_correlation",
+    "bff_negative",
+    "kill_switch_trace",
+    "concurrent_enum_and_burst"
+  ],
+  "results": {
+    "trace_correlation": {
+      "cases": [
+        {
+          "case": "valid_custom_x_trace_id",
+          "sent_trace_id": "f3_trace_66b094827955",
+          "exact_match": true,
+          "status_code": 200,
+          "latency_ms": 1877.21,
+          "x_trace_id": "f3_trace_66b094827955",
+          "x_ais_action": null,
+          "x_vercel_id": "cdg1::iad1::4vzxs-1798497851672-1886e8418c8d",
+          "retry_after": null,
+          "error": null
+        },
+        {
+          "case": "fallback_x_correlation_id",
+          "sent_correlation_id": "f3_corr_ea127a68be30",
+          "exact_match": true,
+          "status_code": 200,
+          "latency_ms": 248.57,
+          "x_trace_id": "f3_corr_ea127a68be30",
+          "x_ais_action": null,
+          "x_vercel_id": "cdg1::iad1::n9tfb-1798497857944-a2f38e624706",
+          "retry_after": null,
+          "error": null
+        },
+        {
+          "case": "oversized_x_trace_id_regenerated",
+          "sent_len": 73,
+          "regenerated_valid": true,
+          "status_code": 200,
+          "latency_ms": 255.24,
+          "x_trace_id": "baf69db6-1a6c-4f9e-8499-b9ffb4e08f2b",
+          "x_ais_action": null,
+          "x_vercel_id": "cdg1::iad1::b7g5l-1798497862702-fe681ad26bf7",
+          "retry_after": null,
+          "error": null
+        },
+        {
+          "case": "invalid_chars_x_trace_id_regenerated",
+          "sent_trace_id": "f3 bad;drop",
+          "regenerated_valid": true,
+          "status_code": 200,
+          "latency_ms": 269.72,
+          "x_trace_id": "3711b5c2-7a13-4690-b22f-4a0ccc16543b",
+          "x_ais_action": null,
+          "x_vercel_id": "cdg1::iad1::5hqsq-1798497867467-7029935ed015",
+          "retry_after": null,
+          "error": null
+        },
+        {
+          "case": "waf_403_trace_and_redaction",
+          "sent_trace_id": "f3_waf_ec4c074ef94e",
+          "exact_match": true,
+          "event_checks": {
+            "event_found": true,
+            "trace_id_exact": true,
+            "edge_request_id_present": true,
+            "edge_request_id_sample": "cdg1::2lnlf-1798497872248-d0f631014cd4",
+            "deploy_sha_observed": "1b2d445",
+            "deploy_sha_matches": true,
+            "ip_is_hashed": true,
+            "api_key_redacted": true,
+            "token_redacted": true
+          },
+          "status_code": 403,
+          "latency_ms": 243.36,
+          "x_trace_id": "f3_waf_ec4c074ef94e",
+          "x_ais_action": "waf_block",
+          "x_vercel_id": "cdg1::iad1::2lnlf-1798497872248-d0f631014cd4",
+          "retry_after": null,
+          "error": null
+        }
+      ],
+      "total_events_in_window": 1
+    },
+    "bff_negative": {
+      "note": "Pruebas horizontales autenticadas user_A vs user_B cubiertas en Vitest (src/__tests__/ais_fase3_bff_isolation.test.ts) para mantener 0 tokens LLM y no usar sesiones reales.",
+      "cases": [
+        {
+          "case": "cerebro_unauthenticated_forged_userid",
+          "sent_trace_id": "f3_bff_948e3fab91c5",
+          "status_ok": true,
+          "status_code": 401,
+          "latency_ms": 1135.51,
+          "x_trace_id": "f3_bff_948e3fab91c5",
+          "x_ais_action": null,
+          "x_vercel_id": "cdg1::iad1::b7g5l-1798497874548-645c53dfeb86",
+          "retry_after": null,
+          "error": null
+        },
+        {
+          "case": "storage_view_invalid_filter_chars_unauth",
+          "sent_trace_id": "f3_bff_948e3fab91c5",
+          "status_ok": true,
+          "status_code": 401,
+          "latency_ms": 793.09,
+          "x_trace_id": null,
+          "x_ais_action": null,
+          "x_vercel_id": "cdg1::iad1::4vzxs-1798497875674-91d696416672",
+          "retry_after": null,
+          "error": null
+        }
+      ]
+    },
+    "kill_switch_trace": {
+      "blocked": {
+        "sent_trace_id": "f3_ks_74ae57d7593b",
+        "exact_match": true,
+        "status_code": 503,
+        "latency_ms": 349.95,
+        "x_trace_id": "f3_ks_74ae57d7593b",
+        "x_ais_action": "kill_switch_active",
+        "x_vercel_id": "cdg1::iad1::74kcj-1798497876525-6b6677f0586e",
+        "retry_after": "6",
+        "error": null
+      },
+      "recovered": {
+        "status_code": 200,
+        "latency_ms": 361.38,
+        "x_trace_id": "f3_ks_74ae57d7593b_ok",
+        "x_ais_action": null,
+        "x_vercel_id": "cdg1::iad1::5bqcm-1798497883960-fb6c32e71702",
+        "retry_after": null,
+        "error": null
+      },
+      "event_checks": {
+        "event_found": true,
+        "trace_id_exact": true,
+        "edge_request_id_present": true,
+        "deploy_sha_observed": "1b2d445",
+        "deploy_sha_matches": true
+      }
+    },
+    "concurrent_enum_and_burst": {
+      "enum_404": {
+        "statuses": {
+          "404": 6
+        },
+        "enum_events_count": 4
+      },
+      "burst_race": {
+        "rl_limit_expected": 15,
+        "statuses": {
+          "200": 15,
+          "429": 5
+        },
+        "exact_trace_id_matches": 20,
+        "total_sent": 20,
+        "burst_429_responses": 5,
+        "correlated_429_events_in_stream": 5
+      }
+    }
+  },
+  "finished_at_utc": "2026-12-28T22:44:47.764399+00:00"
+}
