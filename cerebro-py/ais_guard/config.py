@@ -156,6 +156,7 @@ class AISGuardConfig:
     worker_proposals_jsonl: str = ""
     worker_dlq_stream: str = ""
     worker_dlq_maxlen: int = 1000
+    worker_strict_schema: bool = False
     worker_protected_routes: tuple[str, ...] = DEFAULT_WORKER_PROTECTED_ROUTES
 
     def __post_init__(self) -> None:
@@ -334,6 +335,7 @@ class AISGuardConfig:
             worker_dlq_maxlen=_parse_int(
                 os.getenv("AIS_WORKER_DLQ_MAXLEN"), 1000, min_value=1
             ),
+            worker_strict_schema=_parse_bool(os.getenv("AIS_WORKER_STRICT_SCHEMA"), False),
             worker_protected_routes=_parse_csv(
                 os.getenv("AIS_WORKER_PROTECTED_ROUTES"),
                 DEFAULT_WORKER_PROTECTED_ROUTES,

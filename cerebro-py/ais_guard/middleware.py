@@ -31,6 +31,17 @@ logger = logging.getLogger("ais_guard")
 
 T = TypeVar("T")
 
+EMITTED_VECTORS: tuple[str, ...] = (
+    "prompt_injection_suspected",
+    "path_traversal",
+    "low_and_slow_suspected",
+    "volumetric_burst",
+    "kill_switch_active",
+    "ip_volumetric_burst",
+    "daily_quota",
+    "enumeration_404",
+)
+
 
 def is_excluded_path(path: str, excluded_paths: tuple[str, ...]) -> bool:
     """Return True if request path matches any configured exclusion rule."""

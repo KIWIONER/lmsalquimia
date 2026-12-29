@@ -65,7 +65,9 @@ ALLOWED_VECTORS: frozenset[str] = frozenset(
         "low_and_slow_suspected",
         "kill_switch_active",
         "ip_rate_limit_ttl",
+        "ip_volumetric_burst",
         "daily_quota_exceeded",
+        "daily_quota",
         "unknown",
     }
 )
@@ -106,7 +108,9 @@ DEFAULT_ACTION_BY_VECTOR: dict[str, RecommendedAction] = {
     "volumetric_flood": "suggest_ttl_bulkhead_review",
     "low_and_slow_suspected": "suggest_rate_limit_review",
     "ip_rate_limit_ttl": "suggest_rate_limit_review",
+    "ip_volumetric_burst": "suggest_rate_limit_review",
     "daily_quota_exceeded": "observe_only",
+    "daily_quota": "observe_only",
     "kill_switch_active": "require_human_review",
     "prompt_injection_suspected": "require_human_review",
     "unknown": "observe_only",
@@ -358,7 +362,13 @@ class SecurityEvent(BaseModel):
         return redact_secrets(text)
 
     @classmethod
-    def from_stream_entry(cls, stream_id: str, fields: dict[Any, Any]) -> "SecurityEvent":
+    def from_stream_entry(
+        cls,
+        stream_id: str,
+        fields: dict[Any, Any],
+        *,
+        strict_schema: bool = False,
+    ) -> "SecurityEvent":
         if not isinstance(fields, dict) or not fields:
             raise ValueError("empty_or_non_dict_stream_entry")
         normalized: dict[str, Any] = {}
@@ -369,6 +379,33 @@ class SecurityEvent(BaseModel):
         # Require at least minimal identifying metadata to distinguish corrupt junk from real events.
         if not any(normalized.get(req) for req in ("app_id", "vector", "trace_id", "event_id")):
             raise ValueError("missing_required_event_fields")
+        if strict_schema:
+            raw_ts = str(normalized.get("timestamp") or "").strip()
+            if not raw_ts:
+                raise ValueError("missing_timestamp")
+            ts_norm = f"{raw_ts[:-1]}+00:00" if raw_ts.endswith(("Z", "z")) else raw_ts
+            try:
+                parsed_ts = datetime.fromisoformat(ts_norm)
+            except ValueError as exc:
+                raise ValueError(f"invalid_timestamp:{raw_ts!r}") from exc
+            if parsed_ts.tzinfo is None:
+                raise ValueError(f"naive_timestamp:{raw_ts!r}")
+
+            raw_status = normalized.get("status_code")
+            if raw_status is not None and not isinstance(raw_status, bool):
+                status_text = str(raw_status).strip()
+                if status_text:
+                    try:
+                        status_int = int(status_text)
+                    except ValueError as exc:
+                        raise ValueError(f"invalid_status_code:{status_text!r}") from exc
+                    if not (0 <= status_int <= 599):
+                        raise ValueError(f"status_code_out_of_range:{status_int}")
+
+            raw_vector = str(normalized.get("vector") or "").strip().lower()
+            if raw_vector not in ALLOWED_VECTORS:
+                raise ValueError(f"invalid_vector:{raw_vector!r}")
+
         normalized["stream_id"] = stream_id
         return cls.model_validate(normalized)
 
@@ -1288,6 +1325,7 @@ def read_batch(
     claim_idle_ms: int = 60000,
     dlq_stream: str | None = None,
     dlq_maxlen: int = 1000,
+    strict_schema: bool = False,
 ) -> tuple[list[str], list[SecurityEvent], int]:
     """Reclaim idle orphaned entries (XAUTOCLAIM), then read pending ('0') and new ('>')."""
     ack_ids: list[str] = []
@@ -1358,7 +1396,7 @@ def read_batch(
             continue
 
         try:
-            event = SecurityEvent.from_stream_entry(eid, fields)
+            event = SecurityEvent.from_stream_entry(eid, fields, strict_schema=strict_schema)
         except Exception as exc:
             if dlq_stream:
                 _send_to_dlq(
@@ -1513,6 +1551,7 @@ class AISGuardWorker:
             claim_idle_ms=cfg.worker_claim_idle_ms,
             dlq_stream=cfg.worker_dlq_stream,
             dlq_maxlen=cfg.worker_dlq_maxlen,
+            strict_schema=cfg.worker_strict_schema,
         )
 
         report = analyze_events(
