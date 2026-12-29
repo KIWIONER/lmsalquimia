@@ -152,6 +152,7 @@ def health_ais():
     is_healthy = redis_ok and (dlq_len or 0) == 0
     return JSONResponse(
         status_code=200 if is_healthy else 503,
+        headers={"Cache-Control": "no-store"},
         content={
             "status": "ok" if is_healthy else "degraded",
             "mode": cfg.mode,

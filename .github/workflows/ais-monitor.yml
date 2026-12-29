@@ -1,0 +1,22 @@
+name: AIS Monitor
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check /_cerebro/health/ais
+        env:
+          API_KEY: ${{ secrets.ALQUIMIA_BACKEND_API_KEY }}
+        run: |
+          body="$(mktemp)"
+          code="$(curl -sS -o "$body" -w "%{http_code}" -H "X-API-Key: $API_KEY" https://lmsalquimia.vercel.app/_cerebro/health/ais)"
+          echo "HTTP status: $code"
+          cat "$body"
+          echo ""
+          rm -f "$body"
+          test "$code" -eq 200

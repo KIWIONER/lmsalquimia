@@ -1,0 +1,32 @@
+name: AIS Contract
+
+on:
+  pull_request:
+    paths:
+      - "cerebro-py/**"
+  push:
+    branches:
+      - main
+    paths:
+      - "cerebro-py/**"
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r cerebro-py/requirements.txt pytest
+
+      - name: Run AIS contract and health tests
+        run: |
+          pytest cerebro-py/tests/test_ais_schema_contract.py cerebro-py/tests/test_health_ais.py cerebro-py/tests/test_cerebro.py -v

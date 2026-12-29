@@ -90,6 +90,7 @@ def test_health_ais_ok_when_redis_healthy_and_dlq_empty(
 
     res = client.get("/health/ais", headers={"X-API-Key": "test-m2m-key"})
     assert res.status_code == 200
+    assert res.headers.get("cache-control") == "no-store"
     data = res.json()
     assert data == {
         "status": "ok",
@@ -194,6 +195,7 @@ def test_health_ais_degraded_when_redis_not_configured(
 
     res = client.get("/health/ais", headers={"X-API-Key": "test-m2m-key"})
     assert res.status_code == 503
+    assert res.headers.get("cache-control") == "no-store"
     data = res.json()
     assert data["status"] == "degraded"
     assert data["redis_configured"] is False
