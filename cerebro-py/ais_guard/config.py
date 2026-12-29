@@ -7,11 +7,16 @@ import socket
 from dataclasses import dataclass, field
 
 VALID_MODES: tuple[str, ...] = ("off", "shadow", "enforce")
+VALID_WORKER_PROVIDERS: tuple[str, ...] = ("deterministic", "openai_compat")
 DEFAULT_EXCLUDED_PATHS: tuple[str, ...] = (
     "/health",
     "/docs",
     "/openapi.json",
     "/redoc",
+)
+DEFAULT_WORKER_PROTECTED_ROUTES: tuple[str, ...] = (
+    "/api/chat",
+    "/api/chat/stream",
 )
 
 
@@ -33,13 +38,34 @@ def _parse_mode(raw: str | None, default: str = "shadow") -> str:
     return default
 
 
-def _parse_int(raw: str | None, default: int, *, min_value: int | None = None) -> int:
+def _parse_worker_provider(raw: str | None, default: str = "deterministic") -> str:
+    value = (raw or default).strip().lower()
+    if value in VALID_WORKER_PROVIDERS:
+        return value
+    return default
+
+
+def _parse_int(raw: str | None, default: int, *, min_value: int | None = None, max_value: int | None = None) -> int:
     try:
         value = int((raw or "").strip()) if raw is not None and raw.strip() else default
     except ValueError:
         value = default
     if min_value is not None and value < min_value:
-        return min_value
+        value = min_value
+    if max_value is not None and value > max_value:
+        value = max_value
+    return value
+
+
+def _parse_float(raw: str | None, default: float, *, min_value: float | None = None, max_value: float | None = None) -> float:
+    try:
+        value = float((raw or "").strip()) if raw is not None and raw.strip() else default
+    except ValueError:
+        value = default
+    if min_value is not None and value < min_value:
+        value = min_value
+    if max_value is not None and value > max_value:
+        value = max_value
     return value
 
 
@@ -105,14 +131,36 @@ class AISGuardConfig:
     events_stream_key: str = "ais:events"
     events_maxlen: int = 1000
 
-    # Multi-app worker settings
+    # Multi-app worker settings (legacy AIS_* retained for compatibility)
     sample_per_group: int = 2
     consumer_group: str = "ais_guard_workers"
     consumer_name: str = field(default_factory=lambda: f"ais-guard-{socket.gethostname()}")
     batch_max: int = 500
 
+    # Phase 4 cold-path worker settings (AIS_WORKER_*)
+    worker_provider: str = "deterministic"
+    worker_llm_base_url: str = ""
+    worker_llm_model: str = ""
+    worker_llm_api_key: str = ""
+    worker_llm_timeout_s: float = 15.0
+    worker_llm_max_tokens: int = 384
+    worker_sample_size: int = 2
+    worker_batch_max: int = 50
+    worker_min_evidence_for_action: int = 5
+    worker_min_subjects_for_global_action: int = 5
+    worker_max_deliveries: int = 3
+    worker_claim_idle_ms: int = 60000
+    worker_consumer_group: str = ""
+    worker_proposals_stream: str = ""
+    worker_proposals_maxlen: int = 1000
+    worker_proposals_jsonl: str = ""
+    worker_dlq_stream: str = ""
+    worker_dlq_maxlen: int = 1000
+    worker_protected_routes: tuple[str, ...] = DEFAULT_WORKER_PROTECTED_ROUTES
+
     def __post_init__(self) -> None:
-        object.__setattr__(self, "app_id", (self.app_id or "default_app").strip() or "default_app")
+        resolved_app_id = (self.app_id or "default_app").strip() or "default_app"
+        object.__setattr__(self, "app_id", resolved_app_id)
         object.__setattr__(self, "mode", _parse_mode(self.mode, "shadow"))
         object.__setattr__(self, "redis_timeout_ms", max(1, int(self.redis_timeout_ms)))
         object.__setattr__(
@@ -142,6 +190,51 @@ class AISGuardConfig:
         object.__setattr__(self, "events_maxlen", max(1, int(self.events_maxlen)))
         object.__setattr__(self, "sample_per_group", validate_sample_per_group(int(self.sample_per_group)))
         object.__setattr__(self, "batch_max", max(1, int(self.batch_max)))
+
+        # Phase 4 worker normalization
+        object.__setattr__(self, "worker_provider", _parse_worker_provider(self.worker_provider))
+        object.__setattr__(self, "worker_llm_base_url", (self.worker_llm_base_url or "").strip())
+        object.__setattr__(self, "worker_llm_model", (self.worker_llm_model or "").strip())
+        object.__setattr__(self, "worker_llm_api_key", (self.worker_llm_api_key or "").strip())
+        object.__setattr__(self, "worker_llm_timeout_s", max(1.0, min(120.0, float(self.worker_llm_timeout_s))))
+        object.__setattr__(self, "worker_llm_max_tokens", max(32, min(1024, int(self.worker_llm_max_tokens))))
+        object.__setattr__(self, "worker_sample_size", validate_sample_per_group(int(self.worker_sample_size)))
+        object.__setattr__(self, "worker_batch_max", max(10, min(200, int(self.worker_batch_max))))
+        object.__setattr__(
+            self,
+            "worker_min_evidence_for_action",
+            max(1, int(self.worker_min_evidence_for_action)),
+        )
+        object.__setattr__(
+            self,
+            "worker_min_subjects_for_global_action",
+            max(1, int(self.worker_min_subjects_for_global_action)),
+        )
+        object.__setattr__(self, "worker_max_deliveries", max(1, int(self.worker_max_deliveries)))
+        object.__setattr__(self, "worker_claim_idle_ms", max(0, int(self.worker_claim_idle_ms)))
+        object.__setattr__(
+            self,
+            "worker_consumer_group",
+            (self.worker_consumer_group or "").strip() or f"ais_worker:{resolved_app_id}",
+        )
+        object.__setattr__(
+            self,
+            "worker_proposals_stream",
+            (self.worker_proposals_stream or "").strip() or f"ais:proposals:{resolved_app_id}",
+        )
+        object.__setattr__(self, "worker_proposals_maxlen", max(1, int(self.worker_proposals_maxlen)))
+        object.__setattr__(self, "worker_proposals_jsonl", (self.worker_proposals_jsonl or "").strip())
+        object.__setattr__(
+            self,
+            "worker_dlq_stream",
+            (self.worker_dlq_stream or "").strip() or f"ais:events:dlq:{resolved_app_id}",
+        )
+        object.__setattr__(self, "worker_dlq_maxlen", max(1, int(self.worker_dlq_maxlen)))
+        object.__setattr__(
+            self,
+            "worker_protected_routes",
+            tuple(r.strip() for r in self.worker_protected_routes if r.strip()),
+        )
 
     @property
     def redis_timeout_s(self) -> float:
@@ -203,6 +296,48 @@ class AISGuardConfig:
             consumer_group=os.getenv("AIS_CONSUMER_GROUP", "ais_guard_workers"),
             consumer_name=os.getenv("AIS_CONSUMER_NAME", f"ais-guard-{socket.gethostname()}"),
             batch_max=_parse_int(os.getenv("AIS_BATCH_MAX"), 500, min_value=1),
+            worker_provider=_parse_worker_provider(os.getenv("AIS_WORKER_PROVIDER"), "deterministic"),
+            worker_llm_base_url=os.getenv("AIS_WORKER_LLM_BASE_URL", ""),
+            worker_llm_model=os.getenv("AIS_WORKER_LLM_MODEL", ""),
+            worker_llm_api_key=os.getenv("AIS_WORKER_LLM_API_KEY", ""),
+            worker_llm_timeout_s=_parse_float(
+                os.getenv("AIS_WORKER_LLM_TIMEOUT_S"), 15.0, min_value=1.0, max_value=120.0
+            ),
+            worker_llm_max_tokens=_parse_int(
+                os.getenv("AIS_WORKER_LLM_MAX_TOKENS"), 384, min_value=32, max_value=1024
+            ),
+            worker_sample_size=validate_sample_per_group(
+                _parse_int(os.getenv("AIS_WORKER_SAMPLE_SIZE"), 2, min_value=1, max_value=3)
+            ),
+            worker_batch_max=_parse_int(
+                os.getenv("AIS_WORKER_BATCH_MAX"), 50, min_value=10, max_value=200
+            ),
+            worker_min_evidence_for_action=_parse_int(
+                os.getenv("AIS_WORKER_MIN_EVIDENCE_FOR_ACTION"), 5, min_value=1
+            ),
+            worker_min_subjects_for_global_action=_parse_int(
+                os.getenv("AIS_WORKER_MIN_SUBJECTS_FOR_GLOBAL_ACTION"), 5, min_value=1
+            ),
+            worker_max_deliveries=_parse_int(
+                os.getenv("AIS_WORKER_MAX_DELIVERIES"), 3, min_value=1
+            ),
+            worker_claim_idle_ms=_parse_int(
+                os.getenv("AIS_WORKER_CLAIM_IDLE_MS"), 60000, min_value=0
+            ),
+            worker_consumer_group=os.getenv("AIS_WORKER_CONSUMER_GROUP", ""),
+            worker_proposals_stream=os.getenv("AIS_WORKER_PROPOSALS_STREAM", ""),
+            worker_proposals_maxlen=_parse_int(
+                os.getenv("AIS_WORKER_PROPOSALS_MAXLEN"), 1000, min_value=1
+            ),
+            worker_proposals_jsonl=os.getenv("AIS_WORKER_PROPOSALS_JSONL", ""),
+            worker_dlq_stream=os.getenv("AIS_WORKER_DLQ_STREAM", ""),
+            worker_dlq_maxlen=_parse_int(
+                os.getenv("AIS_WORKER_DLQ_MAXLEN"), 1000, min_value=1
+            ),
+            worker_protected_routes=_parse_csv(
+                os.getenv("AIS_WORKER_PROTECTED_ROUTES"),
+                DEFAULT_WORKER_PROTECTED_ROUTES,
+            ),
         )
 
 
