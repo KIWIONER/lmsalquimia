@@ -1,6 +1,8 @@
 import base64
+import hashlib
 import logging
 import os
+import re
 import time
 import uuid
 from typing import Any, Dict, List, Optional
@@ -8,6 +10,26 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 logger = logging.getLogger("alquimia_observability")
+
+_HEX32_RE = re.compile(r"^[0-9a-f]{32}$")
+_UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+)
+
+
+def hash_telemetry_id(value: Optional[str], default: str = "anonymous") -> str:
+    raw = (value or default).strip() or default
+    return hashlib.sha256(raw.encode("utf-8", errors="ignore")).hexdigest()[:16]
+
+
+def normalize_langfuse_trace_id(raw_trace_id: Optional[str]) -> tuple[str, str]:
+    """Return (langfuse_trace_id, ais_trace_id) keeping 1:1 correlation without exposing invalid IDs."""
+    ais_trace_id = (raw_trace_id or "").strip() or str(uuid.uuid4())
+    lowered = ais_trace_id.lower()
+    if _HEX32_RE.match(lowered) or _UUID_RE.match(lowered):
+        return lowered, ais_trace_id
+    derived = hashlib.sha256(ais_trace_id.encode("utf-8", errors="ignore")).hexdigest()[:32]
+    return derived, ais_trace_id
 
 # Tarifas aproximadas USD por 1M tokens para estimación FinOps
 MODEL_RATES_PER_1M: Dict[str, tuple[float, float]] = {
@@ -45,11 +67,19 @@ class LangfuseObserver:
         return bool(self.public_key and self.secret_key)
 
     def record_trace(self, trace: Dict[str, Any]) -> str:
-        trace_id = trace.get("trace_id") or str(uuid.uuid4())
+        langfuse_trace_id, ais_trace_id = normalize_langfuse_trace_id(trace.get("trace_id"))
+        raw_user_id = trace.get("user_id", "anonymous")
+        raw_session_id = trace.get("session_id", "default")
+        user_hash = hash_telemetry_id(raw_user_id, default="anonymous")
+        # Salt session hash with user_id so two users sharing session_id="default" never collide.
+        session_hash = hash_telemetry_id(f"{raw_user_id}:{raw_session_id}", default="default")
         enriched = {
-            "trace_id": trace_id,
-            "timestamp": time.time(),
             **trace,
+            "trace_id": langfuse_trace_id,
+            "ais_trace_id": ais_trace_id,
+            "user_id": user_hash,
+            "session_id": session_hash,
+            "timestamp": time.time(),
         }
         self.traces.append(enriched)
         if len(self.traces) > 500:
@@ -57,7 +87,7 @@ class LangfuseObserver:
 
         if self.is_remote_enabled():
             self._send_to_langfuse(enriched)
-        return trace_id
+        return langfuse_trace_id
 
     def _send_to_langfuse(self, trace: Dict[str, Any]) -> None:
         token = base64.b64encode(f"{self.public_key}:{self.secret_key}".encode()).decode()
@@ -73,6 +103,7 @@ class LangfuseObserver:
                         "userId": trace.get("user_id", "anonymous"),
                         "sessionId": trace.get("session_id", "default"),
                         "metadata": {
+                            "ais_trace_id": trace.get("ais_trace_id"),
                             "prompt_version": trace.get("prompt_version"),
                             "provider": trace.get("provider"),
                             "model": trace.get("model"),

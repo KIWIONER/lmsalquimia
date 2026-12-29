@@ -26,17 +26,12 @@ function getServiceSupabase() {
   return createSupabaseAdminClient(url, serviceKey);
 }
 
-async function resolveJobUserId(
-  serviceDb: ReturnType<typeof getServiceSupabase>,
-  supabaseUserId?: string
-): Promise<string> {
-  if (supabaseUserId) return supabaseUserId;
-  if (process.env.ADMIN_AUTH_USER_ID) return process.env.ADMIN_AUTH_USER_ID;
-  const { data, error } = await serviceDb.auth.admin.listUsers({ page: 1, perPage: 1 });
-  if (error || !data?.users?.length) {
-    throw new Error("No se encontró un usuario válido en auth.users para asociar el job.");
+function resolveJobUserId(supabaseUserId?: string): string {
+  const cleanUserId = (supabaseUserId || "").trim();
+  if (!cleanUserId) {
+    throw new Error("Se requiere una identidad de usuario autenticada para crear el job.");
   }
-  return data.users[0].id;
+  return cleanUserId;
 }
 
 interface StructuredCardPayload {
@@ -170,7 +165,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const jobUserId = await resolveJobUserId(serviceDb, session.userId);
+    const jobUserId = resolveJobUserId(session.userId);
 
     const { error: dbError } = await serviceDb.from("async_jobs").insert([
       {

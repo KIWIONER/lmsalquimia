@@ -1,5 +1,20 @@
+import { randomUUID } from "node:crypto";
 import { getErrorMessage } from "@/lib/shared/errors";
 import { createRequestLogger } from "@/lib/shared/logger";
+
+const TRACE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * Valida un trace/correlation ID entrante (`^[A-Za-z0-9_-]{1,64}$`).
+ * Si está ausente o contiene caracteres inválidos, genera un UUIDv4 limpio.
+ */
+export function sanitizeTraceId(rawValue?: string | null): string {
+  const candidate = (rawValue ?? "").trim();
+  if (candidate && TRACE_ID_RE.test(candidate)) {
+    return candidate;
+  }
+  return randomUUID();
+}
 
 /**
  * URL base del microservicio cerebro-py (puerto local por defecto 8155 solo en desarrollo).
@@ -31,15 +46,21 @@ export function getCerebroIndexTimeoutMs(): number {
 }
 
 /**
- * Construye las cabeceras M2M para invocar el microservicio cerebro-py.
+ * Construye las cabeceras M2M para invocar el microservicio cerebro-py,
+ * propagando opcionalmente `X-Trace-Id` y `X-Correlation-Id` sanitizados.
  */
-export function getCerebroHeaders(): Record<string, string> {
+export function getCerebroHeaders(traceId?: string | null): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
   const apiKey = process.env.ALQUIMIA_BACKEND_API_KEY?.trim();
   if (apiKey) {
     headers["X-API-Key"] = apiKey;
+  }
+  if (traceId !== undefined) {
+    const cleanTraceId = sanitizeTraceId(traceId);
+    headers["X-Trace-Id"] = cleanTraceId;
+    headers["X-Correlation-Id"] = cleanTraceId;
   }
   return headers;
 }
@@ -57,16 +78,18 @@ export async function callCerebroVector(
   path: string,
   body: Record<string, unknown>,
   logContext: string,
-  actionLabel: string
+  actionLabel: string,
+  traceId?: string | null
 ): Promise<CerebroVectorCallResult> {
   const cerebroPyUrl = getCerebroPyUrl();
   const timeoutMs = getCerebroIndexTimeoutMs();
-  const logger = createRequestLogger(logContext);
+  const cleanTraceId = sanitizeTraceId(traceId);
+  const logger = createRequestLogger(logContext, cleanTraceId);
 
   try {
     const res = await fetch(`${cerebroPyUrl}${path}`, {
       method: "POST",
-      headers: getCerebroHeaders(),
+      headers: getCerebroHeaders(cleanTraceId),
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     });

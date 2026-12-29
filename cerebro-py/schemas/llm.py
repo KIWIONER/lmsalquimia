@@ -26,6 +26,7 @@ class LLMRouterRequest(BaseModel):
     feature: FeatureType = "tutor_chat"
     user_id: str = Field(default="anonymous")
     session_id: str = Field(default="default")
+    trace_id: Optional[str] = Field(default=None)
     prompt_version: str = Field(default="v2.0")
     temperature: float = Field(default=0.2, ge=0.0, le=1.0)
     max_tokens: int = Field(default=1024, ge=64, le=8192)

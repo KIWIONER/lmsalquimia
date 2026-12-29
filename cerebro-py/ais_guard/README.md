@@ -38,6 +38,9 @@ Configura el comportamiento mediante variables de entorno (por defecto arranca e
 | `AIS_SLOW_WINDOW_S` | `600` | Ventana larga para detección *low-and-slow* en segundos. |
 | `AIS_SLOW_THRESHOLD` | `100` | Umbral de peticiones en `AIS_SLOW_WINDOW_S` para emitir alerta. |
 | `AIS_SLOW_COOLDOWN_S` | `300` | Cooldown de deduplicación (`SET ... EX ... NX`) para evitar tormenta de alertas. |
+| `AIS_DEPLOY_SHA` | `""` | Identificador opcional de despliegue/commit incluido en `ais:events` (`deploy_sha`). |
+| `AIS_EDGE_REQUEST_ID_HEADER` | `""` | Nombre opcional de cabecera de proxy/CDN (ej. `x-vercel-id`) sanitizada y registrada como `edge_request_id` en `ais:events`. |
+| `AIS_HASH_IP_IN_EVENTS` | `false` | Si es `true`, almacena `ip:<sha256[:16]>` en `ais:events` manteniendo la IP real en memoria para rate limiting. |
 
 ## Worker multi-app
 
