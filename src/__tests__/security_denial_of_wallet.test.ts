@@ -11,6 +11,20 @@ vi.mock("@/lib/supabase/server", () => ({
   })),
 }));
 
+vi.mock("@/lib/supabase/admin", () => ({
+  getSupabaseAdminClient: vi.fn(() => ({
+    schema: () => ({
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({ data: { tenant_id: "default" } }),
+          }),
+        }),
+      }),
+    }),
+  })),
+}));
+
 vi.mock("@aws-sdk/s3-request-presigner", () => ({
   getSignedUrl: vi.fn(async () => "https://test-bucket.s3.eu-west-1.amazonaws.com/signed.pdf"),
 }));

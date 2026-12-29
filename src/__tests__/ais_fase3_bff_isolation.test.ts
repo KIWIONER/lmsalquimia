@@ -19,6 +19,20 @@ vi.mock("@/lib/redis/rateLimiter", () => ({
   setCachedJson: (...args: unknown[]) => mockSetCachedJson(...args),
 }));
 
+vi.mock("@/lib/supabase/admin", () => ({
+  getSupabaseAdminClient: vi.fn(() => ({
+    schema: () => ({
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({ data: { tenant_id: "default" } }),
+          }),
+        }),
+      }),
+    }),
+  })),
+}));
+
 vi.mock("@/lib/aws/clients", () => ({
   getS3BucketName: () => "test-bucket",
   getS3Client: () => ({}),
@@ -127,7 +141,7 @@ describe("AIS Phase 3 — BFF isolation, BOLA fixes & trace_id propagation", () 
 
     const result = await callCerebroVector(
       "/api/vector/set-estado",
-      { documento_id: "doc-1", estado: "borrador" },
+      { documento_id: "doc-1", estado: "borrador", tenant_id: "default" },
       "/test",
       "actualizar",
       "vec_trace-007"

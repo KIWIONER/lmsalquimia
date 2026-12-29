@@ -5,6 +5,11 @@ const mockInsert = vi.fn();
 
 vi.mock("@/lib/supabase/admin", () => ({
   getSupabaseAdminClient: vi.fn(() => ({
+    schema: () => ({
+      from: () => ({
+        insert: mockInsert,
+      }),
+    }),
     from: () => ({
       insert: mockInsert,
     }),

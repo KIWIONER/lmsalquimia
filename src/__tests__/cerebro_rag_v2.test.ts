@@ -11,6 +11,20 @@ vi.mock("@/lib/supabase/server", () => ({
   })),
 }));
 
+vi.mock("@/lib/supabase/admin", () => ({
+  getSupabaseAdminClient: vi.fn(() => ({
+    schema: () => ({
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({ data: { tenant_id: "default" } }),
+          }),
+        }),
+      }),
+    }),
+  })),
+}));
+
 import { POST as cerebroPost } from "../app/api/cerebro/route";
 
 describe("Fase 3: /api/cerebro filtro publicado y fail-closed", () => {

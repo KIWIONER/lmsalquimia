@@ -16,7 +16,109 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: vi.fn(() => ({
     schema: () => ({
-      from: mockFrom,
+      from: (table: string) => {
+        const inner = mockFrom(table) || {};
+        if (table === "profiles" && !inner.select) {
+          const c = {
+            select: () => c,
+            eq: () => c,
+            maybeSingle: async () => ({ data: { tenant_id: "default" }, error: null }),
+          };
+          return c;
+        }
+        if (table === "asignatura_collaborators" && !inner.select) {
+          const c = {
+            select: () => c,
+            eq: () => c,
+            maybeSingle: async () => ({ data: null, error: null }),
+          };
+          return c;
+        }
+        if (table === "tarjetas" && !inner.update) {
+          inner.update = () => ({
+            in: async () => ({ error: null }),
+            eq: () => ({
+              select: () => ({
+                single: async () => ({ data: null, error: null }),
+              }),
+            }),
+          });
+        }
+        if (table === "tarjetas" && !inner.select) {
+          const makeSelectChain = () => {
+            const chain: Record<string, unknown> = {
+              eq: () => chain,
+              in: () => chain,
+              maybeSingle: async () => ({
+                data: { id: "c1", documento_id: "doc-pub" },
+                error: null,
+              }),
+              then: (resolve: (v: unknown) => unknown) =>
+                resolve({
+                  data: [{ id: "c2", documento_id: "doc-pub" }],
+                  error: null,
+                }),
+            };
+            return chain;
+          };
+          inner.select = makeSelectChain;
+        }
+        if (table === "documentos" && !inner.select) {
+          const makeDocChain = () => {
+            const chain: Record<string, unknown> = {
+              eq: () => chain,
+              maybeSingle: async () => ({
+                data: {
+                  id: "doc-pub",
+                  nombre: "Tema 1",
+                  carpeta: "nutricion",
+                  estado: "publicado",
+                  s3_key: null,
+                  tenant_id: "default",
+                  owner_id: "other-owner",
+                  asignatura_id: "asig-1",
+                },
+                error: null,
+              }),
+            };
+            return chain;
+          };
+          inner.select = makeDocChain;
+        }
+        const wrapChain = (obj: Record<string, unknown>): Record<string, unknown> => {
+          const proxy: Record<string, unknown> = { ...obj };
+          for (const method of ["select", "eq", "in", "delete", "update", "insert"]) {
+            const orig = obj[method];
+            if (typeof orig === "function") {
+              proxy[method] = (...args: unknown[]) => {
+                const res = (orig as (...a: unknown[]) => unknown)(...args);
+                if (res && typeof res === "object" && !("then" in res)) {
+                  const rObj = res as Record<string, unknown>;
+                  if (!rObj.eq) {
+                    rObj.eq = () => wrapChain(rObj);
+                  }
+                  if (!rObj.in) {
+                    rObj.in = () => wrapChain(rObj);
+                  }
+                  return wrapChain(rObj);
+                }
+                if (res && typeof res === "object" && "then" in res) {
+                  const rObj = res as Record<string, unknown>;
+                  return {
+                    ...rObj,
+                    eq: () => res,
+                    in: () => res,
+                    select: rObj.select || (() => res),
+                  };
+                }
+                return res;
+              };
+            }
+          }
+          return proxy;
+        };
+        return wrapChain(inner);
+      },
       rpc: mockRpc,
     }),
   })),
@@ -134,6 +236,8 @@ describe("/api/admin/tarjetas RBAC, whitelist y propagación Qdrant", () => {
       "documento_id",
       "needs_review",
       "orden",
+      "owner_id",
+      "tenant_id",
       "titulo",
       "updated_at",
     ]);
@@ -239,6 +343,9 @@ describe("/api/admin/tarjetas RBAC, whitelist y propagación Qdrant", () => {
                   carpeta: "nutricion",
                   estado: "publicado",
                   s3_key: null,
+                  tenant_id: "default",
+                  owner_id: "admin-1",
+                  asignatura_id: "asig-1",
                 },
                 error: null,
               }),
@@ -381,7 +488,16 @@ describe("/api/admin/tarjetas RBAC, whitelist y propagación Qdrant", () => {
           select: () => ({
             eq: () => ({
               maybeSingle: async () => ({
-                data: { id: "doc-pub", nombre: "Tema 1", carpeta: "nutricion", estado: "publicado", s3_key: null },
+                data: {
+                  id: "doc-pub",
+                  nombre: "Tema 1",
+                  carpeta: "nutricion",
+                  estado: "publicado",
+                  s3_key: null,
+                  tenant_id: "default",
+                  owner_id: "admin-1",
+                  asignatura_id: "asig-1",
+                },
                 error: null,
               }),
             }),
@@ -450,6 +566,9 @@ describe("/api/admin/tarjetas RBAC, whitelist y propagación Qdrant", () => {
                   carpeta: "nutricion",
                   estado: "publicado",
                   s3_key: "docs/tema1.pdf",
+                  tenant_id: "default",
+                  owner_id: "admin-1",
+                  asignatura_id: "asig-1",
                 },
                 error: null,
               }),
@@ -530,7 +649,16 @@ describe("/api/admin/tarjetas RBAC, whitelist y propagación Qdrant", () => {
           select: () => ({
             eq: () => ({
               maybeSingle: async () => ({
-                data: { id: "doc-draft", nombre: "Borrador", carpeta: "general", estado: "borrador", s3_key: null },
+                data: {
+                  id: "doc-draft",
+                  nombre: "Borrador",
+                  carpeta: "general",
+                  estado: "borrador",
+                  s3_key: null,
+                  tenant_id: "default",
+                  owner_id: "admin-1",
+                  asignatura_id: "asig-1",
+                },
                 error: null,
               }),
             }),
@@ -592,7 +720,16 @@ describe("/api/admin/tarjetas RBAC, whitelist y propagación Qdrant", () => {
           select: () => ({
             eq: () => ({
               maybeSingle: async () => ({
-                data: { id: "doc-pub", nombre: "Tema 1", carpeta: "nutricion", estado: "publicado", s3_key: null },
+                data: {
+                  id: "doc-pub",
+                  nombre: "Tema 1",
+                  carpeta: "nutricion",
+                  estado: "publicado",
+                  s3_key: null,
+                  tenant_id: "default",
+                  owner_id: "admin-1",
+                  asignatura_id: "asig-1",
+                },
                 error: null,
               }),
             }),
@@ -656,7 +793,16 @@ describe("/api/admin/tarjetas RBAC, whitelist y propagación Qdrant", () => {
           select: () => ({
             eq: () => ({
               maybeSingle: async () => ({
-                data: { id: "doc-pub", nombre: "Tema 1", carpeta: "nutricion", estado: "publicado", s3_key: null },
+                data: {
+                  id: "doc-pub",
+                  nombre: "Tema 1",
+                  carpeta: "nutricion",
+                  estado: "publicado",
+                  s3_key: null,
+                  tenant_id: "default",
+                  owner_id: "admin-1",
+                  asignatura_id: "asig-1",
+                },
                 error: null,
               }),
             }),

@@ -25,13 +25,51 @@ vi.mock("@supabase/ssr", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: vi.fn(() => ({
     schema: () => ({
-      from: () => ({
-        select: () => ({
-          eq: () => ({
-            maybeSingle: async () => ({ data: { carpeta: "alimentacion-equilibrada" } }),
-          }),
-        }),
-      }),
+      from: (table: string) => {
+        const makeChain = () => {
+          const chain = {
+            select: () => chain,
+            eq: () => chain,
+            in: () => chain,
+            maybeSingle: async () => {
+              if (table === "profiles") return { data: { tenant_id: "default" } };
+              if (table === "asignatura_collaborators") return { data: null };
+              if (table === "asignaturas") {
+                return {
+                  data: {
+                    id: "asig-1",
+                    tenant_id: "default",
+                    slug: "nutricion",
+                    owner_id: "another-owner",
+                  },
+                };
+              }
+              if (table === "tarjetas") {
+                return { data: { id: "card-1", documento_id: "doc-123" } };
+              }
+              return {
+                data: {
+                  id: "doc-123",
+                  carpeta: "alimentacion-equilibrada",
+                  tenant_id: "default",
+                  owner_id: "another-owner",
+                  asignatura_id: "asig-1",
+                },
+              };
+            },
+            then: (resolve: (val: unknown) => unknown) =>
+              resolve({
+                data:
+                  table === "tarjetas"
+                    ? [{ id: "card-1", documento_id: "doc-123" }]
+                    : [],
+                error: null,
+              }),
+          };
+          return chain;
+        };
+        return makeChain();
+      },
     }),
   })),
 }));

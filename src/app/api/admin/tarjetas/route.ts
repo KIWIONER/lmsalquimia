@@ -414,10 +414,6 @@ export async function POST(request: NextRequest) {
       }
 
       const docId = documento_id.trim();
-      const access = await assertDocumentAccess(supabaseAdmin, session, tenantId, docId, 'delete');
-      if (!access.ok) return access.response;
-      const docMeta = access.document;
-
       const sanitizedCards: Array<{
         titulo: string;
         contenido: string;
@@ -434,6 +430,36 @@ export async function POST(request: NextRequest) {
           );
         }
         const c = raw as Record<string, unknown>;
+        if (c.titulo !== undefined && typeof c.titulo !== 'string') {
+          return NextResponse.json(
+            { error: `El campo titulo en la tarjeta ${i} debe ser texto.` },
+            { status: 400 }
+          );
+        }
+        if (c.contenido !== undefined && typeof c.contenido !== 'string') {
+          return NextResponse.json(
+            { error: `El campo contenido en la tarjeta ${i} debe ser texto.` },
+            { status: 400 }
+          );
+        }
+        if (
+          c.orden !== undefined &&
+          (typeof c.orden !== 'number' ||
+            !Number.isFinite(c.orden) ||
+            !Number.isInteger(c.orden) ||
+            c.orden < 0)
+        ) {
+          return NextResponse.json(
+            { error: `El campo orden en la tarjeta ${i} debe ser un entero no negativo.` },
+            { status: 400 }
+          );
+        }
+        if (c.needs_review !== undefined && typeof c.needs_review !== 'boolean') {
+          return NextResponse.json(
+            { error: `El campo needs_review en la tarjeta ${i} debe ser booleano.` },
+            { status: 400 }
+          );
+        }
         const sanitized: {
           titulo: string;
           contenido: string;
@@ -444,11 +470,15 @@ export async function POST(request: NextRequest) {
           contenido: typeof c.contenido === 'string' ? c.contenido : '',
           orden: typeof c.orden === 'number' ? c.orden : i,
         };
-        if (typeof c.needs_review === 'boolean') {
+        if (c.needs_review !== undefined) {
           sanitized.needs_review = c.needs_review;
         }
         sanitizedCards.push(sanitized);
       }
+
+      const access = await assertDocumentAccess(supabaseAdmin, session, tenantId, docId, 'delete');
+      if (!access.ok) return access.response;
+      const docMeta = access.document;
 
       const { data: rpcData, error: rpcError } = await supabaseAdmin
         .schema('nutricionista')

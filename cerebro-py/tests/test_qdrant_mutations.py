@@ -25,6 +25,9 @@ def _make_record(
 ) -> HybridVectorRecord:
     return HybridVectorRecord(
         id=point_id,
+        tenant_id="default",
+        owner_id="owner-1",
+        asignatura_id="asig-1",
         documento_id=documento_id,
         tarjeta_id=tarjeta_id,
         asignatura=asignatura,
@@ -42,26 +45,26 @@ def test_in_memory_mutations_and_validation():
     repo.upsert_chunk(_make_record("p3", "doc-2", "t3", "quimica", "publicado"))
 
     # set_estado_by_documento_id: publicado -> borrador oculta doc-1 del RAG público
-    assert repo.set_estado_by_documento_id("doc-1", "borrador") == 2
-    hits = repo.hybrid_search("glucemia", top_k=10)
+    assert repo.set_estado_by_documento_id("doc-1", "borrador", tenant_id="default") == 2
+    hits = repo.hybrid_search("glucemia", top_k=10, tenant_id="default")
     assert [h["id"] for h in hits] == ["p3"]
 
     with pytest.raises(ValueError, match="estado"):
-        repo.set_estado_by_documento_id("doc-1", "archivado")
+        repo.set_estado_by_documento_id("doc-1", "archivado", tenant_id="default")
     with pytest.raises(ValueError, match="documento_id"):
-        repo.set_estado_by_documento_id("", "borrador")
+        repo.set_estado_by_documento_id("", "borrador", tenant_id="default")
 
     # delete_by_tarjeta_ids
-    assert repo.delete_by_tarjeta_ids(["t1", " "]) == 1
+    assert repo.delete_by_tarjeta_ids(["t1", " "], tenant_id="default") == 1
     assert "p1" not in repo._store
-    assert repo.delete_by_tarjeta_ids([]) == 0
+    assert repo.delete_by_tarjeta_ids([], tenant_id="default") == 0
 
     # delete_by_documento_id
-    assert repo.delete_by_documento_id("doc-1") == 1
+    assert repo.delete_by_documento_id("doc-1", tenant_id="default") == 1
     assert "p2" not in repo._store
 
     # delete_by_asignatura
-    assert repo.delete_by_asignatura("quimica") == 1
+    assert repo.delete_by_asignatura("quimica", tenant_id="default") == 1
     assert repo._store == {}
 
 
@@ -87,11 +90,11 @@ def test_qdrant_repo_mutation_http_payloads():
             vector_size=1024,
             http_client=http_client,
         )
-        assert repo.set_estado_by_documento_id("doc-1", "borrador") is True
-        assert repo.delete_by_documento_id("doc-1") is True
-        assert repo.delete_by_tarjeta_ids(["t1", "t2", "t1"]) is True
-        assert repo.delete_by_asignatura("nutricion") is True
-        assert repo.delete_by_tarjeta_ids([]) is False
+        assert repo.set_estado_by_documento_id("doc-1", "borrador", tenant_id="default") is True
+        assert repo.delete_by_documento_id("doc-1", tenant_id="default") is True
+        assert repo.delete_by_tarjeta_ids(["t1", "t2", "t1"], tenant_id="default") is True
+        assert repo.delete_by_asignatura("nutricion", tenant_id="default") is True
+        assert repo.delete_by_tarjeta_ids([], tenant_id="default") is False
 
     assert calls == [
         (
@@ -100,26 +103,52 @@ def test_qdrant_repo_mutation_http_payloads():
             "true",
             {
                 "payload": {"estado": "borrador"},
-                "filter": {"must": [{"key": "documento_id", "match": {"value": "doc-1"}}]},
+                "filter": {
+                    "must": [
+                        {"key": "tenant_id", "match": {"value": "default"}},
+                        {"key": "documento_id", "match": {"value": "doc-1"}},
+                    ]
+                },
             },
         ),
         (
             "POST",
             "/collections/alquimia_ciencia_v2/points/delete",
             "true",
-            {"filter": {"must": [{"key": "documento_id", "match": {"value": "doc-1"}}]}},
+            {
+                "filter": {
+                    "must": [
+                        {"key": "tenant_id", "match": {"value": "default"}},
+                        {"key": "documento_id", "match": {"value": "doc-1"}},
+                    ]
+                }
+            },
         ),
         (
             "POST",
             "/collections/alquimia_ciencia_v2/points/delete",
             "true",
-            {"filter": {"must": [{"key": "tarjeta_id", "match": {"any": ["t1", "t2"]}}]}},
+            {
+                "filter": {
+                    "must": [
+                        {"key": "tenant_id", "match": {"value": "default"}},
+                        {"key": "tarjeta_id", "match": {"any": ["t1", "t2"]}},
+                    ]
+                }
+            },
         ),
         (
             "POST",
             "/collections/alquimia_ciencia_v2/points/delete",
             "true",
-            {"filter": {"must": [{"key": "asignatura", "match": {"value": "nutricion"}}]}},
+            {
+                "filter": {
+                    "must": [
+                        {"key": "tenant_id", "match": {"value": "default"}},
+                        {"key": "asignatura", "match": {"value": "nutricion"}},
+                    ]
+                }
+            },
         ),
     ]
 
@@ -250,38 +279,53 @@ def test_vector_mutation_endpoints_validation_and_success(monkeypatch):
         def __init__(self, *args, **kwargs):
             self.collection = "alquimia_ciencia_v2"
 
-        def set_estado_by_documento_id(self, documento_id: str, estado: str):
+        def set_estado_by_documento_id(
+            self, documento_id: str, estado: str, *, tenant_id: str, owner_id: str | None = None
+        ):
             events.append(("set_estado", (documento_id, estado)))
             return True
 
-        def delete_by_documento_id(self, documento_id: str):
+        def delete_by_documento_id(
+            self, documento_id: str, *, tenant_id: str, owner_id: str | None = None
+        ):
             events.append(("delete_document", documento_id))
             return True
 
-        def delete_by_tarjeta_ids(self, tarjeta_ids: list[str]):
+        def delete_by_tarjeta_ids(
+            self, tarjeta_ids: list[str], *, tenant_id: str, owner_id: str | None = None
+        ):
             events.append(("delete_cards", tarjeta_ids))
             return True
 
-        def delete_by_asignatura(self, asignatura: str):
-            events.append(("delete_asignatura", asignatura))
+        def delete_by_asignatura(
+            self,
+            asignatura: str = "",
+            *,
+            tenant_id: str,
+            asignatura_id: str | None = None,
+            owner_id: str | None = None,
+        ):
+            events.append(("delete_asignatura", asignatura or asignatura_id))
             return True
 
     monkeypatch.setattr(vr, "QdrantVectorRepository", _FakeQdrant)
+    monkeypatch.setenv("ALQUIMIA_BACKEND_API_KEY", "test-m2m-key")
+    headers = {"X-API-Key": "test-m2m-key"}
     client = TestClient(app)
 
     # Validación 400
-    assert client.post("/api/vector/set-estado", json={"documento_id": "", "estado": "borrador"}).status_code == 400
-    assert client.post("/api/vector/set-estado", json={"documento_id": "doc-1", "estado": "invalid"}).status_code == 400
-    assert client.post("/api/vector/delete-document", json={}).status_code == 400
-    assert client.post("/api/vector/delete-cards", json={}).status_code == 400
-    assert client.post("/api/vector/delete-asignatura", json={}).status_code == 400
+    assert client.post("/api/vector/set-estado", headers=headers, json={"tenant_id": "default", "documento_id": "", "estado": "borrador"}).status_code == 400
+    assert client.post("/api/vector/set-estado", headers=headers, json={"tenant_id": "default", "documento_id": "doc-1", "estado": "invalid"}).status_code == 400
+    assert client.post("/api/vector/delete-document", headers=headers, json={"tenant_id": "default"}).status_code == 400
+    assert client.post("/api/vector/delete-cards", headers=headers, json={"tenant_id": "default"}).status_code == 400
+    assert client.post("/api/vector/delete-asignatura", headers=headers, json={"tenant_id": "default"}).status_code == 400
 
     # Mutaciones válidas
-    assert client.post("/api/vector/set-estado", json={"documento_id": "doc-1", "estado": "borrador"}).status_code == 200
-    assert client.post("/api/vector/delete-document", json={"documento_id": "doc-1"}).status_code == 200
-    assert client.post("/api/vector/delete-cards", json={"tarjeta_ids": ["t1", "t2"]}).status_code == 200
-    assert client.post("/api/vector/delete-cards", json={"documento_id": "doc-2"}).status_code == 200
-    assert client.post("/api/vector/delete-asignatura", json={"asignatura": "bioquimica"}).status_code == 200
+    assert client.post("/api/vector/set-estado", headers=headers, json={"tenant_id": "default", "documento_id": "doc-1", "estado": "borrador"}).status_code == 200
+    assert client.post("/api/vector/delete-document", headers=headers, json={"tenant_id": "default", "documento_id": "doc-1"}).status_code == 200
+    assert client.post("/api/vector/delete-cards", headers=headers, json={"tenant_id": "default", "tarjeta_ids": ["t1", "t2"]}).status_code == 200
+    assert client.post("/api/vector/delete-cards", headers=headers, json={"tenant_id": "default", "documento_id": "doc-2"}).status_code == 200
+    assert client.post("/api/vector/delete-asignatura", headers=headers, json={"tenant_id": "default", "asignatura_id": "asig-1", "asignatura": "bioquimica"}).status_code == 200
 
     assert events == [
         ("set_estado", ("doc-1", "borrador")),
@@ -299,16 +343,19 @@ def test_vector_mutation_endpoints_sanitized_500_and_m2m_auth(monkeypatch):
         def __init__(self, *args, **kwargs):
             self.collection = "alquimia_ciencia_v2"
 
-        def delete_by_documento_id(self, documento_id: str):
+        def delete_by_documento_id(
+            self, documento_id: str, *, tenant_id: str, owner_id: str | None = None
+        ):
             raise RuntimeError("secret internal qdrant trace")
 
     monkeypatch.setattr(vr, "QdrantVectorRepository", _ExplodingQdrant)
+    monkeypatch.setenv("ALQUIMIA_BACKEND_API_KEY", "super-secret-m2m-key")
     client = TestClient(app)
 
     res = client.post(
         "/api/vector/delete-document",
-        json={"documento_id": "doc-1"},
-        headers={"X-Correlation-Id": "corr-del-500"},
+        json={"tenant_id": "default", "documento_id": "doc-1"},
+        headers={"X-API-Key": "super-secret-m2m-key", "X-Correlation-Id": "corr-del-500"},
     )
     assert res.status_code == 500
     body = res.json()
@@ -316,5 +363,4 @@ def test_vector_mutation_endpoints_sanitized_500_and_m2m_auth(monkeypatch):
     assert "secret internal qdrant trace" not in json.dumps(body)
 
     # M2M auth enforcement
-    monkeypatch.setenv("ALQUIMIA_BACKEND_API_KEY", "super-secret-m2m-key")
-    assert client.post("/api/vector/delete-document", json={"documento_id": "doc-1"}).status_code == 401
+    assert client.post("/api/vector/delete-document", json={"tenant_id": "default", "documento_id": "doc-1"}).status_code == 401

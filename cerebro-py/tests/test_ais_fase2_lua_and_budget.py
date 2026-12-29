@@ -802,7 +802,7 @@ def test_main_chat_stream_header_and_exhausted_keeps_quiz_alive(monkeypatch):
     res_sse = client.post(
         "/api/chat/stream",
         headers={"X-API-Key": "test-key"},
-        json={"query": "hola", "userId": "u1"},
+        json={"query": "hola", "userId": "u1", "tenant_id": "default"},
     )
     assert res_sse.status_code == 200
     assert res_sse.headers.get("X-LLM-Budget-State") == "degraded_soft"
@@ -813,7 +813,7 @@ def test_main_chat_stream_header_and_exhausted_keeps_quiz_alive(monkeypatch):
     res_chat_ex = client.post(
         "/api/chat",
         headers={"X-API-Key": "test-key"},
-        json={"query": "hola", "userId": "u1"},
+        json={"query": "hola", "userId": "u1", "tenant_id": "default"},
     )
     assert res_chat_ex.status_code == 429
     assert res_chat_ex.headers.get("X-LLM-Budget-State") == "exhausted"
@@ -822,7 +822,7 @@ def test_main_chat_stream_header_and_exhausted_keeps_quiz_alive(monkeypatch):
     res_sse_ex = client.post(
         "/api/chat/stream",
         headers={"X-API-Key": "test-key"},
-        json={"query": "hola", "userId": "u1"},
+        json={"query": "hola", "userId": "u1", "tenant_id": "default"},
     )
     assert res_sse_ex.status_code == 429
     assert res_sse_ex.headers.get("X-LLM-Budget-State") == "exhausted"

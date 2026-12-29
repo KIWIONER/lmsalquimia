@@ -328,6 +328,9 @@ def execute_migration(
         record = HybridVectorRecord(
             id=c.point_id,
             parent_id=c.documento_id,
+            tenant_id=getattr(c, "tenant_id", None) or "default",
+            owner_id=getattr(c, "owner_id", None) or "migration",
+            asignatura_id=getattr(c, "asignatura_id", None) or c.asignatura or "general",
             rama_cientifica=c.rama_cientifica,
             asignatura=c.asignatura,
             documento_origen=c.documento_origen,

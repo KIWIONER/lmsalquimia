@@ -20,12 +20,21 @@ async def test_stream_rag_tutor_injects_active_unit_in_system_prompt_and_scopes_
     captured_req: Dict[str, Any] = {}
 
     class _FakeRepo:
-        def hybrid_search(self, query_text, top_k=3, filters=None, include_drafts=False):
+        def hybrid_search(
+            self,
+            query_text,
+            top_k=3,
+            filters=None,
+            include_drafts=False,
+            tenant_id=None,
+            asignatura_id=None,
+        ):
             calls.append({"filters": dict(filters or {}), "include_drafts": include_drafts})
             if filters and filters.get("asignatura") == "alimentacion-equilibrada":
                 return [
                     {
                         "id": "ud1-1",
+                        "tenant_id": tenant_id or "default",
                         "estado": "publicado",
                         "contenido_markdown": "UD1 Conceptos básicos de alimentación equilibrada.",
                     }
@@ -33,6 +42,7 @@ async def test_stream_rag_tutor_injects_active_unit_in_system_prompt_and_scopes_
             return [
                 {
                     "id": "ud2-decoy",
+                    "tenant_id": tenant_id or "default",
                     "estado": "publicado",
                     "contenido_markdown": "Unidad 2: contenido distinto.",
                 }
@@ -65,6 +75,7 @@ async def test_stream_rag_tutor_injects_active_unit_in_system_prompt_and_scopes_
             vector_repo=_FakeRepo(),
             router=router,
             include_drafts=False,
+            tenant_id="default",
         )
     ]
     full_text = "".join(
@@ -75,6 +86,7 @@ async def test_stream_rag_tutor_injects_active_unit_in_system_prompt_and_scopes_
 
     assert len(calls) == 1
     assert calls[0]["filters"] == {
+        "tenant_id": "default",
         "estado": "publicado",
         "asignatura": "alimentacion-equilibrada",
     }
@@ -92,13 +104,22 @@ async def test_stream_rag_tutor_soft_falls_back_to_global_search_when_scoped_ret
     calls: List[Dict[str, Any]] = []
 
     class _EmptyScopedRepo:
-        def hybrid_search(self, query_text, top_k=3, filters=None, include_drafts=False):
+        def hybrid_search(
+            self,
+            query_text,
+            top_k=3,
+            filters=None,
+            include_drafts=False,
+            tenant_id=None,
+            asignatura_id=None,
+        ):
             calls.append(dict(filters or {}))
             if filters and filters.get("asignatura"):
                 return []
             return [
                 {
                     "id": "global-1",
+                    "tenant_id": tenant_id or "default",
                     "estado": "publicado",
                     "contenido_markdown": "Contenido global de respaldo.",
                 }
@@ -120,12 +141,17 @@ async def test_stream_rag_tutor_soft_falls_back_to_global_search_when_scoped_ret
             vector_repo=_EmptyScopedRepo(),
             router=router,
             include_drafts=False,
+            tenant_id="default",
         )
     ]
 
     assert len(calls) == 2
-    assert calls[0] == {"estado": "publicado", "asignatura": "alimentacion-equilibrada"}
-    assert calls[1] == {"estado": "publicado"}
+    assert calls[0] == {
+        "tenant_id": "default",
+        "estado": "publicado",
+        "asignatura": "alimentacion-equilibrada",
+    }
+    assert calls[1] == {"tenant_id": "default", "estado": "publicado"}
 
 
 def test_chat_endpoint_forwards_topics_to_stream_rag_tutor(monkeypatch):
@@ -145,6 +171,7 @@ def test_chat_endpoint_forwards_topics_to_stream_rag_tutor(monkeypatch):
             headers={"X-API-Key": "test-m2m-key"},
             json={
                 "query": "¿en qué asignatura estamos?",
+                "tenant_id": "default",
                 "topics": ["alimentacion-equilibrada/ud1-conceptos-basicos"],
             },
         )

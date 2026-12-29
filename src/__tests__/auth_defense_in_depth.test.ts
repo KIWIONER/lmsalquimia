@@ -20,6 +20,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => ({
     auth: { getUser: mockServerGetUser },
+    schema: () => ({ from: mockServerFrom }),
     from: mockServerFrom,
   })),
 }));

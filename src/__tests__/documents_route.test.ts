@@ -50,50 +50,62 @@ describe("/api/admin/documents puerto default 8155 y avisos Qdrant", () => {
     });
 
     mockFrom.mockImplementation((table: string) => {
-      if (table === "documentos") {
-        return {
-          select: () => ({
-            eq: () => ({
-              single: async () => ({
-                data: { id: "doc-1", nombre: "Tema 1", carpeta: "nutricion", s3_key: null },
-                error: null,
-              }),
-            }),
-          }),
-          update: () => ({
-            eq: async () => ({ error: null }),
-          }),
+      if (table === "profiles") {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          maybeSingle: async () => ({ data: { tenant_id: "default" }, error: null }),
         };
+        return chain;
+      }
+      if (table === "documentos") {
+        const docRow = {
+          id: "doc-1",
+          nombre: "Tema 1",
+          carpeta: "nutricion",
+          s3_key: null,
+          tenant_id: "default",
+          owner_id: "admin-test",
+          asignatura_id: "asig-1",
+        };
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          maybeSingle: async () => ({ data: docRow, error: null }),
+          single: async () => ({ data: docRow, error: null }),
+          update: () => chain,
+          delete: () => chain,
+          then: (resolve: (v: unknown) => unknown) => resolve({ data: [docRow], error: null }),
+        };
+        return chain;
       }
       if (table === "tarjetas") {
-        return {
-          select: () => ({
-            eq: () => ({
-              order: async () => ({
-                data: [
-                  {
-                    id: "card-1",
-                    titulo: "Intro",
-                    contenido: "Contenido válido",
-                    orden: 0,
-                    needs_review: false,
-                    content_hash: null,
-                  },
-                ],
-                error: null,
-              }),
-            }),
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          order: async () => ({
+            data: [
+              {
+                id: "card-1",
+                titulo: "Intro",
+                contenido: "Contenido válido",
+                orden: 0,
+                needs_review: false,
+                content_hash: null,
+              },
+            ],
+            error: null,
           }),
-          delete: () => ({
-            eq: async () => ({ error: null }),
-          }),
+          delete: () => chain,
           insert: () => ({
             select: async () => ({
               data: [{ id: "card-1", titulo: "Intro", contenido: "Contenido válido", orden: 0 }],
               error: null,
             }),
           }),
+          then: (resolve: (v: unknown) => unknown) => resolve({ error: null }),
         };
+        return chain;
       }
       return {};
     });
@@ -214,7 +226,14 @@ describe("/api/admin/documents puerto default 8155 y avisos Qdrant", () => {
     expect(fetchCalls).toEqual([
       {
         url: "http://127.0.0.1:8155/api/vector/set-estado",
-        body: { documento_id: "doc-1", estado: "borrador" },
+        body: {
+          documento_id: "doc-1",
+          estado: "borrador",
+          tenant_id: "default",
+          owner_id: "admin-test",
+          asignatura_id: "asig-1",
+          actor_user_id: "admin-test",
+        },
       },
     ]);
   });
@@ -235,17 +254,29 @@ describe("/api/admin/documents puerto default 8155 y avisos Qdrant", () => {
 
     // Caso 1: sin s3_key
     mockFrom.mockImplementation((table: string) => {
-      if (table === "documentos") {
-        return {
-          select: () => ({
-            eq: () => ({
-              maybeSingle: async () => ({ data: { id: "doc-no-s3", s3_key: null }, error: null }),
-            }),
-          }),
-          delete: () => ({ eq: async () => ({ error: null }) }),
-        };
+      if (table === "profiles") {
+        const c = { select: () => c, eq: () => c, maybeSingle: async () => ({ data: { tenant_id: "default" }, error: null }) };
+        return c;
       }
-      return { delete: () => ({ eq: async () => ({ error: null }) }) };
+      if (table === "documentos") {
+        const doc = {
+          id: "doc-no-s3",
+          s3_key: null,
+          tenant_id: "default",
+          owner_id: "admin-test",
+          asignatura_id: "asig-1",
+        };
+        const c = {
+          select: () => c,
+          eq: () => c,
+          maybeSingle: async () => ({ data: doc, error: null }),
+          delete: () => c,
+          then: (resolve: (v: unknown) => unknown) => resolve({ error: null }),
+        };
+        return c;
+      }
+      const c = { delete: () => c, eq: () => c, then: (resolve: (v: unknown) => unknown) => resolve({ error: null }) };
+      return c;
     });
 
     const req1 = new NextRequest("http://localhost:3100/api/admin/documents", {
@@ -258,25 +289,40 @@ describe("/api/admin/documents puerto default 8155 y avisos Qdrant", () => {
     expect(mockS3Send).not.toHaveBeenCalled();
     expect(fetchCalls[0]).toEqual({
       url: "http://127.0.0.1:8155/api/vector/delete-document",
-      body: { documento_id: "doc-no-s3" },
+      body: {
+        documento_id: "doc-no-s3",
+        tenant_id: "default",
+        owner_id: "admin-test",
+        asignatura_id: "asig-1",
+        actor_user_id: "admin-test",
+      },
     });
 
     // Caso 2: con s3_key
     mockFrom.mockImplementation((table: string) => {
-      if (table === "documentos") {
-        return {
-          select: () => ({
-            eq: () => ({
-              maybeSingle: async () => ({
-                data: { id: "doc-with-s3", s3_key: "uploads/pdfs/doc.pdf" },
-                error: null,
-              }),
-            }),
-          }),
-          delete: () => ({ eq: async () => ({ error: null }) }),
-        };
+      if (table === "profiles") {
+        const c = { select: () => c, eq: () => c, maybeSingle: async () => ({ data: { tenant_id: "default" }, error: null }) };
+        return c;
       }
-      return { delete: () => ({ eq: async () => ({ error: null }) }) };
+      if (table === "documentos") {
+        const doc = {
+          id: "doc-with-s3",
+          s3_key: "uploads/pdfs/doc.pdf",
+          tenant_id: "default",
+          owner_id: "admin-test",
+          asignatura_id: "asig-1",
+        };
+        const c = {
+          select: () => c,
+          eq: () => c,
+          maybeSingle: async () => ({ data: doc, error: null }),
+          delete: () => c,
+          then: (resolve: (v: unknown) => unknown) => resolve({ error: null }),
+        };
+        return c;
+      }
+      const c = { delete: () => c, eq: () => c, then: (resolve: (v: unknown) => unknown) => resolve({ error: null }) };
+      return c;
     });
 
     const req2 = new NextRequest("http://localhost:3100/api/admin/documents", {
@@ -310,21 +356,41 @@ describe("/api/admin/documents puerto default 8155 y avisos Qdrant", () => {
     );
 
     mockFrom.mockImplementation((table: string) => {
+      if (table === "profiles") {
+        const c = { select: () => c, eq: () => c, maybeSingle: async () => ({ data: { tenant_id: "default" }, error: null }) };
+        return c;
+      }
+      if (table === "asignaturas") {
+        const c = {
+          select: () => c,
+          eq: () => c,
+          maybeSingle: async () => ({
+            data: { id: "asig-1", tenant_id: "default", slug: "nutricion", owner_id: "admin-test" },
+            error: null,
+          }),
+          delete: () => c,
+          then: (resolve: (v: unknown) => unknown) => resolve({ error: null }),
+        };
+        return c;
+      }
       if (table === "documentos") {
-        return {
-          select: () => ({
-            eq: async () => ({
+        const c = {
+          select: () => c,
+          eq: () => c,
+          delete: () => c,
+          then: (resolve: (v: unknown) => unknown) =>
+            resolve({
               data: [
                 { id: "d1", s3_key: "uploads/pdfs/a.pdf" },
                 { id: "d2", s3_key: null },
               ],
               error: null,
             }),
-          }),
-          delete: () => ({ eq: async () => ({ error: null }) }),
         };
+        return c;
       }
-      return { delete: () => ({ eq: async () => ({ error: null }) }) };
+      const c = { delete: () => c, eq: () => c, then: (resolve: (v: unknown) => unknown) => resolve({ error: null }) };
+      return c;
     });
 
     const req = new NextRequest("http://localhost:3100/api/admin/documents", {
@@ -342,7 +408,13 @@ describe("/api/admin/documents puerto default 8155 y avisos Qdrant", () => {
     expect(fetchCalls).toEqual([
       {
         url: "http://127.0.0.1:8155/api/vector/delete-asignatura",
-        body: { asignatura: "nutricion" },
+        body: {
+          tenant_id: "default",
+          asignatura_id: "asig-1",
+          asignatura: "nutricion",
+          owner_id: "admin-test",
+          actor_user_id: "admin-test",
+        },
       },
     ]);
   });

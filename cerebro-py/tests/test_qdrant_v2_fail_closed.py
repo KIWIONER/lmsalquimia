@@ -174,6 +174,7 @@ def test_qdrant_hybrid_search_enforces_published_filter_and_discards_incomplete_
             top_k=5,
             filters={"estado": "borrador", "asignatura": "bioquimica"},
             include_drafts=False,
+            tenant_id="default",
         )
 
     must_clauses = captured_body["filter"]["must"]
@@ -187,6 +188,9 @@ def test_in_memory_repo_cannot_leak_drafts_to_public_rag():
     repo.upsert_chunk(
         HybridVectorRecord(
             id="doc-draft",
+            tenant_id="default",
+            owner_id="owner-1",
+            asignatura_id="asig-1",
             asignatura="fisica",
             estado="borrador",
             contenido_markdown="Presión atmosférica secreta 101325 Pa",
@@ -197,6 +201,9 @@ def test_in_memory_repo_cannot_leak_drafts_to_public_rag():
     repo.upsert_chunk(
         HybridVectorRecord(
             id="doc-pub",
+            tenant_id="default",
+            owner_id="owner-1",
+            asignatura_id="asig-1",
             asignatura="fisica",
             estado="publicado",
             contenido_markdown="Presión atmosférica estándar 101325 Pa",
@@ -205,11 +212,14 @@ def test_in_memory_repo_cannot_leak_drafts_to_public_rag():
         )
     )
 
-    hits = repo.hybrid_search("presión 101325 Pa", filters={"estado": "borrador"})
+    hits = repo.hybrid_search(
+        "presión 101325 Pa", filters={"estado": "borrador"}, tenant_id="default"
+    )
     assert [h["id"] for h in hits] == ["doc-pub"]
 
 
-def test_chat_endpoint_returns_503_and_502_fail_closed_with_correlation_id():
+def test_chat_endpoint_returns_503_and_502_fail_closed_with_correlation_id(monkeypatch):
+    monkeypatch.setenv("ALQUIMIA_BACKEND_API_KEY", "test-m2m-key")
     client = TestClient(app)
 
     async def fake_unavailable(*args, **kwargs):
@@ -223,8 +233,13 @@ def test_chat_endpoint_returns_503_and_502_fail_closed_with_correlation_id():
     with patch("main.stream_rag_tutor", side_effect=fake_unavailable):
         res_503 = client.post(
             "/api/chat",
-            json={"query": "¿Qué es el ATP?", "includeDrafts": True, "estado": "borrador"},
-            headers={"X-Correlation-Id": "corr-503"},
+            json={
+                "query": "¿Qué es el ATP?",
+                "tenant_id": "default",
+                "includeDrafts": True,
+                "estado": "borrador",
+            },
+            headers={"X-API-Key": "test-m2m-key", "X-Correlation-Id": "corr-503"},
         )
     assert res_503.status_code == 503
     assert res_503.json()["detail"]["correlation_id"] == "corr-503"
@@ -233,8 +248,8 @@ def test_chat_endpoint_returns_503_and_502_fail_closed_with_correlation_id():
     with patch("main.stream_rag_tutor", side_effect=fake_dim_error):
         res_502 = client.post(
             "/api/chat",
-            json={"query": "¿Qué es el ATP?"},
-            headers={"X-Correlation-Id": "corr-502"},
+            json={"query": "¿Qué es el ATP?", "tenant_id": "default"},
+            headers={"X-API-Key": "test-m2m-key", "X-Correlation-Id": "corr-502"},
         )
     assert res_502.status_code == 502
     assert res_502.json()["detail"]["correlation_id"] == "corr-502"
@@ -418,18 +433,28 @@ async def test_stream_rag_tutor_uses_default_qdrant_repo_with_published_filter(m
     captured: dict[str, Any] = {}
 
     class _FakeQdrantRepo:
-        def hybrid_search(self, query_text, top_k=5, filters=None, include_drafts=False):
+        def hybrid_search(
+            self,
+            query_text,
+            top_k=5,
+            filters=None,
+            include_drafts=False,
+            tenant_id=None,
+            asignatura_id=None,
+        ):
             captured["query_text"] = query_text
             captured["filters"] = filters
             captured["include_drafts"] = include_drafts
             return [
                 {
                     "id": "pub-1",
+                    "tenant_id": tenant_id or "default",
                     "estado": "publicado",
                     "contenido_markdown": "Las alteraciones intrínsecas incluyen pH y actividad de agua.",
                 },
                 {
                     "id": "draft-1",
+                    "tenant_id": tenant_id or "default",
                     "estado": "borrador",
                     "contenido_markdown": "CONTENIDO DE BORRADOR PROHIBIDO",
                 },
@@ -462,6 +487,7 @@ async def test_stream_rag_tutor_uses_default_qdrant_repo_with_published_filter(m
             rama_cientifica="nutricion",
             router=fake_router,
             include_drafts=False,
+            tenant_id="default",
         )
     ]
     full_text = "".join(
@@ -470,7 +496,11 @@ async def test_stream_rag_tutor_uses_default_qdrant_repo_with_published_filter(m
         if c.startswith("data: ") and not c.startswith("data: [DONE]")
     )
     assert captured["include_drafts"] is False
-    assert captured["filters"] == {"rama_cientifica": "nutricion", "estado": "publicado"}
+    assert captured["filters"] == {
+        "tenant_id": "default",
+        "rama_cientifica": "nutricion",
+        "estado": "publicado",
+    }
     assert "CONTENIDO DE BORRADOR PROHIBIDO" not in captured["source_context"]
     assert "alteraciones intrínsecas" in captured["source_context"]
     assert "CONTENIDO DE BORRADOR PROHIBIDO" not in full_text
@@ -511,11 +541,16 @@ def test_index_document_matches_migrate_qdrant_v2_point_id_and_embed_hash(monkey
     candidates, _, _, _ = build_candidates_from_records(rows, model_id="bge-m3")
     assert len(candidates) == 1
 
+    monkeypatch.setenv("ALQUIMIA_BACKEND_API_KEY", "test-m2m-key")
     client = TestClient(app)
     res = client.post(
         "/api/vector/index-document",
+        headers={"X-API-Key": "test-m2m-key"},
         json={
             "documento_id": "doc-10",
+            "tenant_id": "default",
+            "owner_id": "owner-1",
+            "asignatura_id": "asig-1",
             "asignatura": "nutricion",
             "estado": "publicado",
             "cards": [
@@ -606,11 +641,16 @@ def test_embedding_hash_model_id_decoupled_from_http_model_slug(monkeypatch):
     monkeypatch.setattr(migrate_module, "EMBEDDING_MODEL", "@cf/baai/bge-m3")
     monkeypatch.setattr(migrate_module, "EMBEDDING_HASH_MODEL_ID", None)
 
+    monkeypatch.setenv("ALQUIMIA_BACKEND_API_KEY", "test-m2m-key")
     client = TestClient(app)
     res_a = client.post(
         "/api/vector/index-document",
+        headers={"X-API-Key": "test-m2m-key"},
         json={
             "documento_id": "doc-hash-1",
+            "tenant_id": "default",
+            "owner_id": "owner-1",
+            "asignatura_id": "asig-1",
             "asignatura": "nutricion",
             "estado": "publicado",
             "cards": [{"id": "card-hash-1", "titulo": "Tema 1", "contenido": "Glucemia en ayunas."}],
@@ -653,8 +693,12 @@ def test_embedding_hash_model_id_decoupled_from_http_model_slug(monkeypatch):
 
     res_b = client.post(
         "/api/vector/index-document",
+        headers={"X-API-Key": "test-m2m-key"},
         json={
             "documento_id": "doc-hash-1",
+            "tenant_id": "default",
+            "owner_id": "owner-1",
+            "asignatura_id": "asig-1",
             "asignatura": "nutricion",
             "estado": "publicado",
             "cards": [{"id": "card-hash-1", "titulo": "Tema 1", "contenido": "Glucemia en ayunas."}],

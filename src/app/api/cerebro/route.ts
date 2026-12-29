@@ -42,7 +42,6 @@ export async function POST(request: NextRequest) {
       );
     }
     const actorId = session.userId;
-    const tenantId = await resolveUserTenantId(getSupabaseAdminClient(), actorId);
 
     const contentType = request.headers.get("content-type") || "";
     if (!contentType.toLowerCase().includes("application/json")) {
@@ -61,12 +60,19 @@ export async function POST(request: NextRequest) {
           error: "Payload inválido para /api/cerebro.",
           details: parsed.error.flatten().fieldErrors,
         },
-        { status: 400 }
+        { status: 400, headers: { "X-Trace-Id": traceId, "X-Correlation-Id": traceId } }
       );
     }
 
     const body = parsed.data;
     const rateKey = actorId;
+    const tenantId = await resolveUserTenantId(getSupabaseAdminClient(), actorId);
+    if (!tenantId) {
+      return NextResponse.json(
+        { error: "No se pudo resolver el tenant de la sesión." },
+        { status: 503, headers: { "Cache-Control": "no-store", "X-Trace-Id": traceId, "X-Correlation-Id": traceId } }
+      );
+    }
 
     const feature = body.action === "generate_quiz" ? "quiz" : "chat";
     const rl = await checkRateLimit(rateKey, feature);

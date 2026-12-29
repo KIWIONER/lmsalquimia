@@ -261,7 +261,7 @@ async def test_chat_service_hashes_user_and_session_in_exception_logs(caplog):
 
     fake_repo = MagicMock()
     fake_repo.hybrid_search.return_value = [
-        {"estado": "publicado", "contenido_markdown": "Contenido de prueba"}
+        {"tenant_id": "default", "estado": "publicado", "contenido_markdown": "Contenido de prueba"}
     ]
 
     with (
@@ -278,6 +278,7 @@ async def test_chat_service_hashes_user_and_session_in_exception_logs(caplog):
                 vector_repo=fake_repo,
                 router=_BoomRouter(),
                 trace_id="trace_log_privacy_1",
+                tenant_id="default",
             )
         ]
 
@@ -317,7 +318,7 @@ async def test_chat_stream_returns_real_429_when_atomic_reserve_fails(monkeypatc
         client = TestClient(main_mod.app)
         res = client.post(
             "/api/chat/stream",
-            json={"query": "hola", "userId": "user_A"},
+            json={"query": "hola", "userId": "user_A", "tenant_id": "default"},
             headers={"X-API-Key": "k-stream-test", "X-Trace-Id": "stream_429_trace"},
         )
 
@@ -358,6 +359,7 @@ async def test_stream_rag_tutor_releases_pre_reservation_if_retrieval_fails():
                     user_id="user_pre_res",
                     vector_repo=failing_repo,
                     pre_reservation=pre_res,
+                    tenant_id="default",
                 )
             ]
 
