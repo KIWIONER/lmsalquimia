@@ -46,7 +46,7 @@ class JobRepository(Protocol):
 
 
 class SupabaseJobRepository:
-    """Repositorio PostgREST ligero para actualizar public.async_jobs desde AWS Lambda."""
+    """Repositorio PostgREST ligero para actualizar lmsalquimia.async_jobs desde AWS Lambda."""
 
     def __init__(
         self,
@@ -65,6 +65,8 @@ class SupabaseJobRepository:
             "apikey": self.service_role_key,
             "Authorization": f"Bearer {self.service_role_key}",
             "Content-Type": "application/json",
+            "Accept-Profile": "lmsalquimia",
+            "Content-Profile": "lmsalquimia",
             "Prefer": "return=minimal",
         }
 

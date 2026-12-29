@@ -34,6 +34,9 @@ from services.embedding_client import (
 COLLECTION_SCHEMA_V2_INDEXES: Tuple[str, ...] = (
     "estado",
     "asignatura",
+    "asignatura_id",
+    "tenant_id",
+    "owner_id",
     "rama_cientifica",
     "documento_id",
     "tarjeta_id",
@@ -125,29 +128,50 @@ def _extract_collection_vector_size(collection_info: Dict[str, Any]) -> Optional
     return None
 
 
+def _require_non_empty(value: Optional[str], field_name: str) -> str:
+    cleaned = (value or "").strip()
+    if not cleaned:
+        raise ValueError(f"{field_name} es requerido (fail-closed).")
+    return cleaned
+
+
 def _enforce_published_filter(
     filters: Optional[Dict[str, str]],
     include_drafts: bool,
+    *,
+    tenant_id: Optional[str] = None,
+    asignatura_id: Optional[str] = None,
 ) -> Dict[str, str]:
     """
-    Fuerza estado='publicado' salvo que include_drafts=True sea pasado internamente.
+    Fuerza tenant_id obligatorio y estado='publicado' salvo include_drafts=True interno.
     Ignora cualquier intento del llamante de relajar u omitir 'estado' cuando include_drafts=False.
     """
+    raw_filters = filters or {}
+    resolved_tenant = _require_non_empty(
+        tenant_id if tenant_id is not None else raw_filters.get("tenant_id"),
+        "tenant_id",
+    )
     effective = {
         k: v
-        for k, v in (filters or {}).items()
-        if k != "estado" and v
+        for k, v in raw_filters.items()
+        if k not in ("estado", "tenant_id") and v
     }
+    effective["tenant_id"] = resolved_tenant
+    if asignatura_id and asignatura_id.strip():
+        effective["asignatura_id"] = asignatura_id.strip()
     if not include_drafts:
         effective["estado"] = "publicado"
-    elif filters and filters.get("estado"):
-        effective["estado"] = filters["estado"]
+    elif raw_filters.get("estado"):
+        effective["estado"] = raw_filters["estado"]
     return effective
 
 
 class HybridVectorRecord(BaseModel):
     id: str
     parent_id: Optional[str] = None
+    tenant_id: Optional[str] = None
+    owner_id: Optional[str] = None
+    asignatura_id: Optional[str] = None
     rama_cientifica: str = "general"
     asignatura: str = "general"
     documento_origen: str = ""
@@ -184,19 +208,47 @@ class VectorRepository(Protocol):
         top_k: int = 5,
         filters: Optional[Dict[str, str]] = None,
         include_drafts: bool = False,
+        tenant_id: Optional[str] = None,
+        asignatura_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         ...
 
-    def delete_by_documento_id(self, documento_id: str) -> Any:
+    def delete_by_documento_id(
+        self,
+        documento_id: str,
+        *,
+        tenant_id: str,
+        owner_id: Optional[str] = None,
+    ) -> Any:
         ...
 
-    def delete_by_tarjeta_ids(self, tarjeta_ids: List[str]) -> Any:
+    def delete_by_tarjeta_ids(
+        self,
+        tarjeta_ids: List[str],
+        *,
+        tenant_id: str,
+        owner_id: Optional[str] = None,
+    ) -> Any:
         ...
 
-    def delete_by_asignatura(self, asignatura: str) -> Any:
+    def delete_by_asignatura(
+        self,
+        asignatura: str = "",
+        *,
+        tenant_id: str,
+        asignatura_id: Optional[str] = None,
+        owner_id: Optional[str] = None,
+    ) -> Any:
         ...
 
-    def set_estado_by_documento_id(self, documento_id: str, estado: str) -> Any:
+    def set_estado_by_documento_id(
+        self,
+        documento_id: str,
+        estado: str,
+        *,
+        tenant_id: str,
+        owner_id: Optional[str] = None,
+    ) -> Any:
         ...
 
 
@@ -214,6 +266,9 @@ class InMemoryVectorRepository:
         }
 
     def upsert_chunk(self, record: HybridVectorRecord) -> bool:
+        _require_non_empty(record.tenant_id, "tenant_id")
+        _require_non_empty(record.owner_id, "owner_id")
+        _require_non_empty(record.asignatura_id, "asignatura_id")
         if record.embedding is None:
             record.embedding = compute_deterministic_dense_vector(record.contenido_markdown)
         if record.sparse_terms is None:
@@ -231,43 +286,97 @@ class InMemoryVectorRepository:
         rec.embedding = embedding
         return True
 
-    def delete_by_documento_id(self, documento_id: str) -> int:
-        doc_id = documento_id.strip()
-        if not doc_id:
-            raise ValueError("documento_id es requerido")
-        to_delete = [cid for cid, rec in self._store.items() if rec.documento_id == doc_id]
+    def delete_by_documento_id(
+        self,
+        documento_id: str,
+        *,
+        tenant_id: str,
+        owner_id: Optional[str] = None,
+    ) -> int:
+        doc_id = _require_non_empty(documento_id, "documento_id")
+        tid = _require_non_empty(tenant_id, "tenant_id")
+        oid = (owner_id or "").strip() or None
+        to_delete = [
+            cid
+            for cid, rec in self._store.items()
+            if rec.documento_id == doc_id
+            and rec.tenant_id == tid
+            and (oid is None or rec.owner_id == oid)
+        ]
         for cid in to_delete:
             del self._store[cid]
         return len(to_delete)
 
-    def delete_by_tarjeta_ids(self, tarjeta_ids: List[str]) -> int:
-        clean_ids = {str(tid).strip() for tid in tarjeta_ids if str(tid).strip()}
+    def delete_by_tarjeta_ids(
+        self,
+        tarjeta_ids: List[str],
+        *,
+        tenant_id: str,
+        owner_id: Optional[str] = None,
+    ) -> int:
+        tid = _require_non_empty(tenant_id, "tenant_id")
+        oid = (owner_id or "").strip() or None
+        clean_ids = {str(cid).strip() for cid in tarjeta_ids if str(cid).strip()}
         if not clean_ids:
             return 0
-        to_delete = [cid for cid, rec in self._store.items() if rec.tarjeta_id in clean_ids]
+        to_delete = [
+            cid
+            for cid, rec in self._store.items()
+            if rec.tarjeta_id in clean_ids
+            and rec.tenant_id == tid
+            and (oid is None or rec.owner_id == oid)
+        ]
         for cid in to_delete:
             del self._store[cid]
         return len(to_delete)
 
-    def delete_by_asignatura(self, asignatura: str) -> int:
-        subject = asignatura.strip()
-        if not subject:
-            raise ValueError("asignatura es requerida")
-        to_delete = [cid for cid, rec in self._store.items() if rec.asignatura == subject]
+    def delete_by_asignatura(
+        self,
+        asignatura: str = "",
+        *,
+        tenant_id: str,
+        asignatura_id: Optional[str] = None,
+        owner_id: Optional[str] = None,
+    ) -> int:
+        tid = _require_non_empty(tenant_id, "tenant_id")
+        aid = (asignatura_id or "").strip() or None
+        subject = (asignatura or "").strip() or None
+        if not aid and not subject:
+            raise ValueError("asignatura_id o asignatura es requerida")
+        oid = (owner_id or "").strip() or None
+        to_delete = [
+            cid
+            for cid, rec in self._store.items()
+            if rec.tenant_id == tid
+            and (aid is None or rec.asignatura_id == aid)
+            and (aid is not None or rec.asignatura == subject)
+            and (oid is None or rec.owner_id == oid)
+        ]
         for cid in to_delete:
             del self._store[cid]
         return len(to_delete)
 
-    def set_estado_by_documento_id(self, documento_id: str, estado: str) -> int:
-        doc_id = documento_id.strip()
+    def set_estado_by_documento_id(
+        self,
+        documento_id: str,
+        estado: str,
+        *,
+        tenant_id: str,
+        owner_id: Optional[str] = None,
+    ) -> int:
+        doc_id = _require_non_empty(documento_id, "documento_id")
+        tid = _require_non_empty(tenant_id, "tenant_id")
+        oid = (owner_id or "").strip() or None
         normalized_estado = estado.strip().lower()
-        if not doc_id:
-            raise ValueError("documento_id es requerido")
         if normalized_estado not in ("borrador", "publicado"):
             raise ValueError("estado debe ser 'borrador' o 'publicado'")
         updated = 0
         for rec in self._store.values():
-            if rec.documento_id == doc_id:
+            if (
+                rec.documento_id == doc_id
+                and rec.tenant_id == tid
+                and (oid is None or rec.owner_id == oid)
+            ):
                 rec.estado = normalized_estado
                 updated += 1
         return updated
@@ -278,10 +387,17 @@ class InMemoryVectorRepository:
         top_k: int = 5,
         filters: Optional[Dict[str, str]] = None,
         include_drafts: bool = False,
+        tenant_id: Optional[str] = None,
+        asignatura_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         q_dense = compute_deterministic_dense_vector(query_text)
         q_sparse = compute_sparse_terms(query_text)
-        effective_filters = _enforce_published_filter(filters, include_drafts=include_drafts)
+        effective_filters = _enforce_published_filter(
+            filters,
+            include_drafts=include_drafts,
+            tenant_id=tenant_id,
+            asignatura_id=asignatura_id,
+        )
 
         scored: List[Tuple[float, HybridVectorRecord]] = []
         for rec in self._store.values():
@@ -307,6 +423,9 @@ class InMemoryVectorRepository:
                 "id": rec.id,
                 "score": round(score, 4),
                 "estado": rec.estado,
+                "tenant_id": rec.tenant_id,
+                "owner_id": rec.owner_id,
+                "asignatura_id": rec.asignatura_id,
                 "rama_cientifica": rec.rama_cientifica,
                 "asignatura": rec.asignatura,
                 "documento_origen": rec.documento_origen,
@@ -464,6 +583,9 @@ class QdrantVectorRepository:
         return out
 
     def upsert_chunk(self, record: HybridVectorRecord) -> bool:
+        _require_non_empty(record.tenant_id, "tenant_id")
+        _require_non_empty(record.owner_id, "owner_id")
+        _require_non_empty(record.asignatura_id, "asignatura_id")
         raw_vec = (
             record.embedding
             if record.embedding is not None
@@ -482,6 +604,9 @@ class QdrantVectorRepository:
                         "vector": dense_vec,
                         "payload": {
                             "parent_id": record.parent_id,
+                            "tenant_id": record.tenant_id,
+                            "owner_id": record.owner_id,
+                            "asignatura_id": record.asignatura_id,
                             "rama_cientifica": record.rama_cientifica,
                             "asignatura": record.asignatura,
                             "documento_origen": record.documento_origen,
@@ -584,71 +709,111 @@ class QdrantVectorRepository:
         res.raise_for_status()
         return len(updates)
 
-    def delete_by_documento_id(self, documento_id: str) -> bool:
-        """Elimina todos los puntos asociados a un documento_id en Qdrant."""
-        doc_id = documento_id.strip()
-        if not doc_id:
-            raise ValueError("documento_id es requerido")
+    def delete_by_documento_id(
+        self,
+        documento_id: str,
+        *,
+        tenant_id: str,
+        owner_id: Optional[str] = None,
+    ) -> bool:
+        """Elimina puntos asociados a un documento_id acotado a tenant_id (y owner_id opcional)."""
+        doc_id = _require_non_empty(documento_id, "documento_id")
+        tid = _require_non_empty(tenant_id, "tenant_id")
+        must: List[Dict[str, Any]] = [
+            {"key": "tenant_id", "match": {"value": tid}},
+            {"key": "documento_id", "match": {"value": doc_id}},
+        ]
+        if owner_id and owner_id.strip():
+            must.append({"key": "owner_id", "match": {"value": owner_id.strip()}})
         res = self._request(
             "POST",
             f"/collections/{self.collection}/points/delete",
             idempotent=True,
             params={"wait": "true"},
-            json={
-                "filter": {
-                    "must": [{"key": "documento_id", "match": {"value": doc_id}}]
-                }
-            },
+            json={"filter": {"must": must}},
         )
         res.raise_for_status()
         return True
 
-    def delete_by_tarjeta_ids(self, tarjeta_ids: List[str]) -> bool:
-        """Elimina todos los puntos asociados a una lista de tarjeta_id en Qdrant."""
-        clean_ids = list(dict.fromkeys(str(tid).strip() for tid in tarjeta_ids if str(tid).strip()))
+    def delete_by_tarjeta_ids(
+        self,
+        tarjeta_ids: List[str],
+        *,
+        tenant_id: str,
+        owner_id: Optional[str] = None,
+    ) -> bool:
+        """Elimina puntos asociados a tarjeta_ids acotado a tenant_id (y owner_id opcional)."""
+        tid = _require_non_empty(tenant_id, "tenant_id")
+        clean_ids = list(dict.fromkeys(str(cid).strip() for cid in tarjeta_ids if str(cid).strip()))
         if not clean_ids:
             return False
+        must: List[Dict[str, Any]] = [
+            {"key": "tenant_id", "match": {"value": tid}},
+            {"key": "tarjeta_id", "match": {"any": clean_ids}},
+        ]
+        if owner_id and owner_id.strip():
+            must.append({"key": "owner_id", "match": {"value": owner_id.strip()}})
         res = self._request(
             "POST",
             f"/collections/{self.collection}/points/delete",
             idempotent=True,
             params={"wait": "true"},
-            json={
-                "filter": {
-                    "must": [{"key": "tarjeta_id", "match": {"any": clean_ids}}]
-                }
-            },
+            json={"filter": {"must": must}},
         )
         res.raise_for_status()
         return True
 
-    def delete_by_asignatura(self, asignatura: str) -> bool:
-        """Elimina todos los puntos asociados a una asignatura en Qdrant."""
-        subject = asignatura.strip()
-        if not subject:
-            raise ValueError("asignatura es requerida")
+    def delete_by_asignatura(
+        self,
+        asignatura: str = "",
+        *,
+        tenant_id: str,
+        asignatura_id: Optional[str] = None,
+        owner_id: Optional[str] = None,
+    ) -> bool:
+        """Elimina puntos asociados a una asignatura acotado a tenant_id (+ asignatura_id / owner_id)."""
+        tid = _require_non_empty(tenant_id, "tenant_id")
+        aid = (asignatura_id or "").strip() or None
+        subject = (asignatura or "").strip() or None
+        if not aid and not subject:
+            raise ValueError("asignatura_id o asignatura es requerida")
+        must: List[Dict[str, Any]] = [{"key": "tenant_id", "match": {"value": tid}}]
+        if aid:
+            must.append({"key": "asignatura_id", "match": {"value": aid}})
+        elif subject:
+            must.append({"key": "asignatura", "match": {"value": subject}})
+        if owner_id and owner_id.strip():
+            must.append({"key": "owner_id", "match": {"value": owner_id.strip()}})
         res = self._request(
             "POST",
             f"/collections/{self.collection}/points/delete",
             idempotent=True,
             params={"wait": "true"},
-            json={
-                "filter": {
-                    "must": [{"key": "asignatura", "match": {"value": subject}}]
-                }
-            },
+            json={"filter": {"must": must}},
         )
         res.raise_for_status()
         return True
 
-    def set_estado_by_documento_id(self, documento_id: str, estado: str) -> bool:
-        """Actualiza el campo payload 'estado' ('borrador' | 'publicado') por documento_id."""
-        doc_id = documento_id.strip()
+    def set_estado_by_documento_id(
+        self,
+        documento_id: str,
+        estado: str,
+        *,
+        tenant_id: str,
+        owner_id: Optional[str] = None,
+    ) -> bool:
+        """Actualiza 'estado' ('borrador' | 'publicado') por documento_id acotado a tenant_id."""
+        doc_id = _require_non_empty(documento_id, "documento_id")
+        tid = _require_non_empty(tenant_id, "tenant_id")
         normalized_estado = estado.strip().lower()
-        if not doc_id:
-            raise ValueError("documento_id es requerido")
         if normalized_estado not in ("borrador", "publicado"):
             raise ValueError("estado debe ser 'borrador' o 'publicado'")
+        must: List[Dict[str, Any]] = [
+            {"key": "tenant_id", "match": {"value": tid}},
+            {"key": "documento_id", "match": {"value": doc_id}},
+        ]
+        if owner_id and owner_id.strip():
+            must.append({"key": "owner_id", "match": {"value": owner_id.strip()}})
         res = self._request(
             "POST",
             f"/collections/{self.collection}/points/payload",
@@ -656,9 +821,7 @@ class QdrantVectorRepository:
             params={"wait": "true"},
             json={
                 "payload": {"estado": normalized_estado},
-                "filter": {
-                    "must": [{"key": "documento_id", "match": {"value": doc_id}}]
-                },
+                "filter": {"must": must},
             },
         )
         res.raise_for_status()
@@ -670,13 +833,20 @@ class QdrantVectorRepository:
         top_k: int = 5,
         filters: Optional[Dict[str, str]] = None,
         include_drafts: bool = False,
+        tenant_id: Optional[str] = None,
+        asignatura_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         q_dense = validate_embedding_vector(
             self.embedding_client.embed_query(query_text),
             expected_dim=self.vector_size,
         )
         q_sparse = compute_sparse_terms(query_text)
-        effective_filters = _enforce_published_filter(filters, include_drafts=include_drafts)
+        effective_filters = _enforce_published_filter(
+            filters,
+            include_drafts=include_drafts,
+            tenant_id=tenant_id,
+            asignatura_id=asignatura_id,
+        )
 
         qdrant_filter = {
             "must": [
@@ -718,6 +888,9 @@ class QdrantVectorRepository:
                         "id": str(item.get("id")),
                         "score": round(hybrid_score, 4),
                         "estado": payload.get("estado"),
+                        "tenant_id": payload.get("tenant_id"),
+                        "owner_id": payload.get("owner_id"),
+                        "asignatura_id": payload.get("asignatura_id"),
                         "rama_cientifica": payload.get("rama_cientifica"),
                         "asignatura": payload.get("asignatura"),
                         "documento_origen": payload.get("documento_origen"),

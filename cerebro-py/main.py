@@ -254,6 +254,10 @@ async def index_document_vectors(
 
     correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
     documento_id = str(payload.get("documento_id") or "").strip()
+    tenant_id = str(payload.get("tenant_id") or "").strip()
+    owner_id = str(payload.get("owner_id") or "").strip()
+    asignatura_id = str(payload.get("asignatura_id") or "").strip()
+    actor_user_id = str(payload.get("actor_user_id") or "").strip() or None
     asignatura = str(payload.get("asignatura") or "general").strip()
     rama_cientifica = str(payload.get("rama_cientifica") or "general").strip()
     documento_origen = str(payload.get("documento_origen") or documento_id).strip()
@@ -268,8 +272,22 @@ async def index_document_vectors(
             raise HTTPException(status_code=400, detail=str(exc))
     cards = payload.get("cards") or []
 
+    if not tenant_id or not owner_id or not asignatura_id:
+        raise HTTPException(
+            status_code=400,
+            detail="tenant_id, owner_id y asignatura_id son requeridos (fail-closed).",
+        )
     if not documento_id or not isinstance(cards, list):
         raise HTTPException(status_code=400, detail="documento_id y cards son requeridos")
+    if actor_user_id:
+        logger.info(
+            "index-document audit [correlation_id=%s tenant_id=%s owner_id=%s actor_user_id=%s documento_id=%s]",
+            correlation_id,
+            tenant_id,
+            owner_id,
+            actor_user_id,
+            documento_id,
+        )
 
     repo = _get_vector_repo()
     try:
@@ -294,6 +312,9 @@ async def index_document_vectors(
             record = HybridVectorRecord(
                 id=point_id,
                 parent_id=documento_id,
+                tenant_id=tenant_id,
+                owner_id=owner_id,
+                asignatura_id=asignatura_id,
                 rama_cientifica=rama_cientifica,
                 asignatura=asignatura,
                 documento_origen=documento_origen,
@@ -354,8 +375,12 @@ async def set_document_estado_vectors(
     """Actualiza el estado ('borrador' | 'publicado') de los puntos de un documento en Qdrant."""
     correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
     documento_id = str(payload.get("documento_id") or "").strip()
+    tenant_id = str(payload.get("tenant_id") or "").strip()
+    owner_id = str(payload.get("owner_id") or "").strip() or None
     estado = str(payload.get("estado") or "").strip().lower()
 
+    if not tenant_id:
+        raise HTTPException(status_code=400, detail="tenant_id es requerido (fail-closed).")
     if not documento_id:
         raise HTTPException(status_code=400, detail="documento_id es requerido")
     if estado not in ("borrador", "publicado"):
@@ -363,7 +388,12 @@ async def set_document_estado_vectors(
 
     repo = _get_vector_repo()
     try:
-        repo.set_estado_by_documento_id(documento_id, estado)
+        repo.set_estado_by_documento_id(
+            documento_id,
+            estado,
+            tenant_id=tenant_id,
+            owner_id=owner_id,
+        )
         return {
             "success": True,
             "documento_id": documento_id,
@@ -391,13 +421,21 @@ async def delete_document_vectors(
     """Elimina de Qdrant todos los vectores asociados a un documento_id."""
     correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
     documento_id = str(payload.get("documento_id") or "").strip()
+    tenant_id = str(payload.get("tenant_id") or "").strip()
+    owner_id = str(payload.get("owner_id") or "").strip() or None
 
+    if not tenant_id:
+        raise HTTPException(status_code=400, detail="tenant_id es requerido (fail-closed).")
     if not documento_id:
         raise HTTPException(status_code=400, detail="documento_id es requerido")
 
     repo = _get_vector_repo()
     try:
-        repo.delete_by_documento_id(documento_id)
+        repo.delete_by_documento_id(
+            documento_id,
+            tenant_id=tenant_id,
+            owner_id=owner_id,
+        )
         return {
             "success": True,
             "documento_id": documento_id,
@@ -424,11 +462,15 @@ async def delete_cards_vectors(
     """Elimina de Qdrant los vectores asociados a tarjeta_ids o documento_id."""
     correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
     documento_id = str(payload.get("documento_id") or "").strip()
+    tenant_id = str(payload.get("tenant_id") or "").strip()
+    owner_id = str(payload.get("owner_id") or "").strip() or None
     raw_ids = payload.get("tarjeta_ids")
     tarjeta_ids: list[str] = []
     if isinstance(raw_ids, list):
         tarjeta_ids = [str(tid).strip() for tid in raw_ids if str(tid).strip()]
 
+    if not tenant_id:
+        raise HTTPException(status_code=400, detail="tenant_id es requerido (fail-closed).")
     if not tarjeta_ids and not documento_id:
         raise HTTPException(
             status_code=400,
@@ -438,9 +480,17 @@ async def delete_cards_vectors(
     repo = _get_vector_repo()
     try:
         if tarjeta_ids:
-            repo.delete_by_tarjeta_ids(tarjeta_ids)
+            repo.delete_by_tarjeta_ids(
+                tarjeta_ids,
+                tenant_id=tenant_id,
+                owner_id=owner_id,
+            )
         else:
-            repo.delete_by_documento_id(documento_id)
+            repo.delete_by_documento_id(
+                documento_id,
+                tenant_id=tenant_id,
+                owner_id=owner_id,
+            )
         return {
             "success": True,
             "deleted_tarjeta_ids": len(tarjeta_ids),
@@ -467,17 +517,29 @@ async def delete_asignatura_vectors(
 ):
     """Elimina de Qdrant todos los vectores asociados a una asignatura."""
     correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
+    tenant_id = str(payload.get("tenant_id") or "").strip()
+    asignatura_id = str(payload.get("asignatura_id") or "").strip()
     asignatura = str(payload.get("asignatura") or "").strip()
+    owner_id = str(payload.get("owner_id") or "").strip() or None
 
-    if not asignatura:
-        raise HTTPException(status_code=400, detail="asignatura es requerida")
+    if not tenant_id or not asignatura_id:
+        raise HTTPException(
+            status_code=400,
+            detail="tenant_id y asignatura_id son requeridos (fail-closed).",
+        )
 
     repo = _get_vector_repo()
     try:
-        repo.delete_by_asignatura(asignatura)
+        repo.delete_by_asignatura(
+            asignatura,
+            tenant_id=tenant_id,
+            asignatura_id=asignatura_id,
+            owner_id=owner_id,
+        )
         return {
             "success": True,
-            "asignatura": asignatura,
+            "asignatura_id": asignatura_id,
+            "asignatura": asignatura or None,
             "collection": repo.collection,
         }
     except Exception:
@@ -504,6 +566,8 @@ async def chat_stream_endpoint(
     query = payload.get("query") or payload.get("chatInput") or ""
     session_id = payload.get("sessionId") or "default"
     user_id = payload.get("userId") or "anonymous"
+    tenant_id = str(payload.get("tenant_id") or payload.get("tenantId") or "").strip()
+    asignatura_id = str(payload.get("asignatura_id") or payload.get("asignaturaId") or "").strip() or None
     rama = payload.get("ramaCientifica")
     raw_topics = payload.get("topics")
     topics = (
@@ -511,6 +575,8 @@ async def chat_stream_endpoint(
         if isinstance(raw_topics, list)
         else None
     )
+    if not tenant_id:
+        raise HTTPException(status_code=400, detail="tenant_id es requerido (fail-closed).")
     if not query:
         raise HTTPException(status_code=400, detail="Query no proporcionada")
 
@@ -542,6 +608,8 @@ async def chat_stream_endpoint(
             include_drafts=False,
             trace_id=trace_id,
             pre_reservation=pre_res,
+            tenant_id=tenant_id,
+            asignatura_id=asignatura_id,
         ),
         media_type="text/event-stream",
         headers={
@@ -564,6 +632,8 @@ async def chat_sync_endpoint(
     query = payload.get("query") or payload.get("chatInput") or ""
     session_id = payload.get("sessionId") or "default"
     user_id = payload.get("userId") or "anonymous"
+    tenant_id = str(payload.get("tenant_id") or payload.get("tenantId") or "").strip()
+    asignatura_id = str(payload.get("asignatura_id") or payload.get("asignaturaId") or "").strip() or None
     rama = payload.get("ramaCientifica")
     raw_topics = payload.get("topics")
     topics = (
@@ -571,6 +641,8 @@ async def chat_sync_endpoint(
         if isinstance(raw_topics, list)
         else None
     )
+    if not tenant_id:
+        raise HTTPException(status_code=400, detail="tenant_id es requerido (fail-closed).")
     if not query:
         raise HTTPException(status_code=400, detail="Query no proporcionada")
 
@@ -603,6 +675,8 @@ async def chat_sync_endpoint(
             topics=topics,
             include_drafts=False,
             trace_id=trace_id,
+            tenant_id=tenant_id,
+            asignatura_id=asignatura_id,
         ):
             if chunk.startswith("data: ") and not chunk.startswith("data: [DONE]"):
                 try:

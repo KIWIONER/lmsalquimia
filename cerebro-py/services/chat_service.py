@@ -274,20 +274,31 @@ async def _fetch_unit_outline_from_supabase(
     asignatura_slug: Optional[str],
     unidad_slug: Optional[str],
     topics: Optional[list[str]] = None,
+    *,
+    tenant_id: str,
+    asignatura_id: Optional[str] = None,
 ) -> str:
     """Obtiene los títulos y resúmenes breves ordenados (orden ASC) de todas las tarjetas publicadas de la UD."""
     if not SUPABASE_URL:
+        return ""
+    clean_tenant = (tenant_id or "").strip()
+    if not clean_tenant:
         return ""
     try:
         from urllib.parse import quote
 
         headers = _get_supabase_headers()
         params = [
-            "select=titulo,contenido,orden,documentos!inner(id,nombre,carpeta,estado)",
+            "select=titulo,contenido,orden,documentos!inner(id,nombre,carpeta,estado,tenant_id,asignatura_id)",
             "documentos.estado=eq.publicado",
+            f"documentos.tenant_id=eq.{quote(clean_tenant, safe='')}",
             "order=orden.asc",
             "limit=250",
         ]
+        if asignatura_id and asignatura_id.strip():
+            params.append(
+                f"documentos.asignatura_id=eq.{quote(asignatura_id.strip(), safe='')}"
+            )
         if asignatura_slug:
             params.append(f"documentos.carpeta=eq.{quote(asignatura_slug.strip(), safe='')}")
 
@@ -368,6 +379,8 @@ async def stream_rag_tutor(
     topics: Optional[list[str]] = None,
     trace_id: Optional[str] = None,
     pre_reservation: Optional[BudgetReservation] = None,
+    tenant_id: Optional[str] = None,
+    asignatura_id: Optional[str] = None,
 ) -> AsyncGenerator[str, None]:
     """
     Pipeline RAG del Profesor Alquimia:
@@ -403,8 +416,16 @@ async def stream_rag_tutor(
             yield "data: [DONE]\n\n"
             return
 
+        clean_tenant = (tenant_id or "").strip()
+        if not clean_tenant:
+            await _release_pending_reservation()
+            raise ValueError("tenant_id es requerido para ejecutar consultas RAG (fail-closed).")
+        clean_asignatura_id = (asignatura_id or "").strip() or None
+
         repo = vector_repo if vector_repo is not None else get_default_vector_repo()
-        filters: dict[str, str] = {}
+        filters: dict[str, str] = {"tenant_id": clean_tenant}
+        if clean_asignatura_id:
+            filters["asignatura_id"] = clean_asignatura_id
         if rama_cientifica:
             filters["rama_cientifica"] = rama_cientifica
         if not include_drafts:
@@ -416,36 +437,43 @@ async def stream_rag_tutor(
         is_outline = _is_outline_query(query)
 
         rag_context = ""
-        if is_outline and not include_drafts and (active_asignatura or active_unidad):
+        if is_outline and not include_drafts and (active_asignatura or active_unidad or clean_asignatura_id):
             rag_context = await _fetch_unit_outline_from_supabase(
                 active_asignatura,
                 active_unidad,
                 topics=topics,
+                tenant_id=clean_tenant,
+                asignatura_id=clean_asignatura_id,
             )
 
         if not rag_context:
-            # Priorizar la asignatura activa en Qdrant; si no hay resultados, fallback suave a búsqueda global
+            # Priorizar la asignatura activa dentro del MISMO tenant; nunca hacer fallback cross-tenant.
             hits = []
-            if active_asignatura:
+            if active_asignatura and not clean_asignatura_id:
                 scoped_filters = {**filters, "asignatura": active_asignatura}
                 hits = repo.hybrid_search(
                     query,
                     top_k=3,
                     filters=scoped_filters,
                     include_drafts=include_drafts,
+                    tenant_id=clean_tenant,
                 )
             if not hits:
                 hits = repo.hybrid_search(
                     query,
                     top_k=3,
-                    filters=filters or None,
+                    filters=filters,
                     include_drafts=include_drafts,
+                    tenant_id=clean_tenant,
+                    asignatura_id=clean_asignatura_id,
                 )
-            # Descarte defensivo: nunca incluir puntos sin estado='publicado' en contexto público
+            # Descarte defensivo: nunca incluir puntos de otro tenant ni sin estado='publicado'
             safe_hits = [
                 h
                 for h in hits
-                if (include_drafts or h.get("estado") == "publicado") and h.get("contenido_markdown")
+                if h.get("tenant_id") == clean_tenant
+                and (include_drafts or h.get("estado") == "publicado")
+                and h.get("contenido_markdown")
             ]
             rag_context = "\n".join(h["contenido_markdown"] for h in safe_hits)
 
