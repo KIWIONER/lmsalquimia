@@ -35,6 +35,7 @@ async def test_stream_rag_tutor_no_prompt_leak_and_marks_fallback_on_llm_failure
         user_id="user-p0-test",
         vector_repo=repo,
         router=failing_router,
+        tenant_id="default",
     ):
         if raw.startswith("data: ") and not raw.startswith("data: [DONE]"):
             chunks.append(json.loads(raw[6:].strip())["token"])

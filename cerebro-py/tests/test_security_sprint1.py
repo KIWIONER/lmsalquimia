@@ -38,17 +38,24 @@ def test_m2m_auth_accepts_valid_x_api_key_and_bearer(monkeypatch):
     )
     res = client.post(
         "/api/chat",
-        json={"query": "nutricion"},
+        json={"query": "nutricion", "tenant_id": "default"},
         headers={"X-API-Key": "super-secret-backend-key-32-chars"},
     )
     assert res.status_code == 200
 
     res_bearer = client.post(
         "/api/chat",
-        json={"query": "nutricion"},
+        json={"query": "nutricion", "tenant_id": "default"},
         headers={"Authorization": "Bearer super-secret-backend-key-32-chars"},
     )
     assert res_bearer.status_code == 200
+
+    res_missing_tenant = client.post(
+        "/api/chat",
+        json={"query": "nutricion"},
+        headers={"X-API-Key": "super-secret-backend-key-32-chars"},
+    )
+    assert res_missing_tenant.status_code == 400
 
 
 def test_ssrf_blocks_http_and_private_ips(monkeypatch):

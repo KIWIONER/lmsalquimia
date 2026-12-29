@@ -45,7 +45,15 @@ async def test_outline_query_uses_supabase_ordered_cards_and_max_tokens_900(monk
     captured_urls: List[str] = []
 
     class _FakeRepo:
-        def hybrid_search(self, query_text, top_k=3, filters=None, include_drafts=False):
+        def hybrid_search(
+            self,
+            query_text,
+            top_k=3,
+            filters=None,
+            include_drafts=False,
+            tenant_id=None,
+            asignatura_id=None,
+        ):
             repo_calls.append({"query": query_text, "top_k": top_k})
             return []
 
@@ -120,6 +128,7 @@ async def test_outline_query_uses_supabase_ordered_cards_and_max_tokens_900(monk
                 vector_repo=_FakeRepo(),
                 router=router,
                 include_drafts=False,
+                tenant_id="default",
             )
         ]
 
@@ -152,11 +161,20 @@ async def test_outline_query_falls_back_to_rag_when_supabase_empty(monkeypatch):
     captured_req: Dict[str, Any] = {}
 
     class _FallbackRepo:
-        def hybrid_search(self, query_text, top_k=3, filters=None, include_drafts=False):
+        def hybrid_search(
+            self,
+            query_text,
+            top_k=3,
+            filters=None,
+            include_drafts=False,
+            tenant_id=None,
+            asignatura_id=None,
+        ):
             repo_calls.append({"top_k": top_k, "filters": dict(filters or {})})
             return [
                 {
                     "id": "rag-1",
+                    "tenant_id": tenant_id or "default",
                     "estado": "publicado",
                     "contenido_markdown": "Fragmento RAG de respaldo.",
                 }
@@ -185,6 +203,7 @@ async def test_outline_query_falls_back_to_rag_when_supabase_empty(monkeypatch):
                 vector_repo=_FallbackRepo(),
                 router=router,
                 include_drafts=False,
+                tenant_id="default",
             )
         ]
 
@@ -201,10 +220,19 @@ async def test_normal_chat_uses_max_tokens_640_and_skips_outline_fetch(monkeypat
     captured_req: Dict[str, Any] = {}
 
     class _NormalRepo:
-        def hybrid_search(self, query_text, top_k=3, filters=None, include_drafts=False):
+        def hybrid_search(
+            self,
+            query_text,
+            top_k=3,
+            filters=None,
+            include_drafts=False,
+            tenant_id=None,
+            asignatura_id=None,
+        ):
             return [
                 {
                     "id": "rag-normal",
+                    "tenant_id": tenant_id or "default",
                     "estado": "publicado",
                     "contenido_markdown": "La fibra favorece la salud intestinal.",
                 }
@@ -232,6 +260,7 @@ async def test_normal_chat_uses_max_tokens_640_and_skips_outline_fetch(monkeypat
                 vector_repo=_NormalRepo(),
                 router=router,
                 include_drafts=False,
+                tenant_id="default",
             )
         ]
 
@@ -251,11 +280,20 @@ async def test_pasame_el_indice_del_tema_entero_matches_dotted_doc_name_and_skip
     captured_req: Dict[str, Any] = {}
 
     class _SpyRepo:
-        def hybrid_search(self, query_text, top_k=3, filters=None, include_drafts=False):
+        def hybrid_search(
+            self,
+            query_text,
+            top_k=3,
+            filters=None,
+            include_drafts=False,
+            tenant_id=None,
+            asignatura_id=None,
+        ):
             repo_calls.append({"query": query_text, "top_k": top_k})
             return [
                 {
                     "id": "decoy-indice",
+                    "tenant_id": tenant_id or "default",
                     "estado": "publicado",
                     "contenido_markdown": "Índice de saturación de transferrina",
                 }
@@ -341,6 +379,7 @@ async def test_pasame_el_indice_del_tema_entero_matches_dotted_doc_name_and_skip
                 vector_repo=_SpyRepo(),
                 router=router,
                 include_drafts=False,
+                tenant_id="default",
             )
         ]
 
@@ -362,10 +401,19 @@ async def test_stream_rag_tutor_truncates_oversized_context_without_validation_e
     captured_req: Dict[str, Any] = {}
 
     class _HugeRepo:
-        def hybrid_search(self, query_text, top_k=3, filters=None, include_drafts=False):
+        def hybrid_search(
+            self,
+            query_text,
+            top_k=3,
+            filters=None,
+            include_drafts=False,
+            tenant_id=None,
+            asignatura_id=None,
+        ):
             return [
                 {
                     "id": "huge-1",
+                    "tenant_id": tenant_id or "default",
                     "estado": "publicado",
                     "contenido_markdown": huge_context,
                 }
@@ -390,6 +438,7 @@ async def test_stream_rag_tutor_truncates_oversized_context_without_validation_e
             vector_repo=_HugeRepo(),
             router=router,
             include_drafts=False,
+            tenant_id="default",
         )
     ]
     full_text = "".join(

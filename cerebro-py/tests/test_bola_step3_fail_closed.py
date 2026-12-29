@@ -315,7 +315,18 @@ def test_qdrant_http_payloads_include_tenant_must_filter():
 
 
 @pytest.mark.asyncio
-async def test_stream_rag_tutor_fail_closed_without_tenant_and_no_cross_tenant_leak():
+async def test_stream_rag_tutor_fail_closed_without_tenant_and_no_cross_tenant_leak(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from services import chat_service
+
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role-key")
+
+    async def _empty_ctx(_query: str) -> str:
+        return ""
+
+    monkeypatch.setattr(chat_service, "_fetch_supabase_context", _empty_ctx)
+
     repo = InMemoryVectorRepository()
     repo.upsert_chunk(
         _make_record(

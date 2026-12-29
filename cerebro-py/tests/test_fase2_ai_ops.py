@@ -136,6 +136,9 @@ def test_hybrid_vector_repository_search_filters_and_double_hash_idempotency():
 
     rec1 = HybridVectorRecord(
         id="chunk-nutri-1",
+        tenant_id="default",
+        owner_id="owner-1",
+        asignatura_id="asig-1",
         rama_cientifica="nutricion",
         asignatura="bioquimica",
         documento_origen="manual.pdf",
@@ -146,6 +149,9 @@ def test_hybrid_vector_repository_search_filters_and_double_hash_idempotency():
     )
     rec2 = HybridVectorRecord(
         id="chunk-fisica-1",
+        tenant_id="default",
+        owner_id="owner-1",
+        asignatura_id="asig-2",
         rama_cientifica="fisica",
         asignatura="biofisica",
         documento_origen="fisica.pdf",
@@ -159,7 +165,12 @@ def test_hybrid_vector_repository_search_filters_and_double_hash_idempotency():
     repo.upsert_chunk(rec2)
 
     # Búsqueda híbrida con término científico exacto y filtro por rama
-    hits = repo.hybrid_search("glucemia 3.9 mmol/L", top_k=3, filters={"rama_cientifica": "nutricion"})
+    hits = repo.hybrid_search(
+        "glucemia 3.9 mmol/L",
+        top_k=3,
+        filters={"rama_cientifica": "nutricion"},
+        tenant_id="default",
+    )
     assert len(hits) == 1
     assert hits[0]["id"] == "chunk-nutri-1"
 

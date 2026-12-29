@@ -95,6 +95,9 @@ def test_vector_repository_operations():
     record = HybridVectorRecord(
         id="chunk_renal_001",
         parent_id=None,
+        tenant_id="default",
+        owner_id="owner-1",
+        asignatura_id="asig-1",
         asignatura="dietoterapia",
         documento_origen="u2.pdf",
         unidad="Balance Hídrico",

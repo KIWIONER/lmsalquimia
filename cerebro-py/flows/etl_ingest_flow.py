@@ -59,6 +59,9 @@ def task_idempotent_load(
     embedding_client: Optional[EmbeddingClient] = None,
     estado: str = "borrador",
     s3_key: Optional[str] = None,
+    tenant_id: str = "default",
+    owner_id: str = "etl",
+    asignatura_id: Optional[str] = None,
 ) -> Dict[str, int]:
     """
     Evalúa cada micro-chunk hijo contra la base de datos aplicando la máquina de estados:
@@ -101,6 +104,9 @@ def task_idempotent_load(
             vec_rec = HybridVectorRecord(
                 id=child.id,
                 parent_id=child.parent_id,
+                tenant_id=tenant_id,
+                owner_id=owner_id,
+                asignatura_id=asignatura_id or child.asignatura or "general",
                 asignatura=child.asignatura,
                 documento_origen=child.documento_origen,
                 estado=estado,
@@ -133,6 +139,9 @@ def run_etl_pipeline(
     embedding_client: Optional[EmbeddingClient] = None,
     estado: str = "borrador",
     s3_key: Optional[str] = None,
+    tenant_id: str = "default",
+    owner_id: str = "etl",
+    asignatura_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Punto de entrada orquestado que ejecuta el pipeline ETL completo con idempotencia.
@@ -165,6 +174,9 @@ def run_etl_pipeline(
         embedding_client=embedding_client,
         estado=estado,
         s3_key=s3_key,
+        tenant_id=tenant_id,
+        owner_id=owner_id,
+        asignatura_id=asignatura_id,
     )
 
     return {
