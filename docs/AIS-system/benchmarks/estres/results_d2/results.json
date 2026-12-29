@@ -1,0 +1,549 @@
+{
+  "metadata": {
+    "base_url": "https://lmsalquimia-ivetx1307-kiwioner1.vercel.app/_cerebro",
+    "app_id": "lmsalquimia-preview",
+    "suite": "D",
+    "seed": 42,
+    "started_at": "2026-12-29T18:40:36.477794+00:00",
+    "finished_at": "2026-12-29T18:40:40.919715+00:00",
+    "redis_configured": true,
+    "include_coldstart": false,
+    "safe_post_path": "/api/chat",
+    "safe_multi_routes": [
+      "/api/chat",
+      "/api/chat/stream",
+      "/api/pdf/structure",
+      "/api/pdf/structure-4layers",
+      "/health"
+    ],
+    "health_path": "/health",
+    "events_stream_key": "ais:events:preview",
+    "allow_shared_stream_name": false,
+    "mock_budget_path": null,
+    "mock_global_cap_path": null
+  },
+  "summary": {
+    "counts": {
+      "PASS": 2,
+      "FAIL": 3,
+      "WARN": 2,
+      "SKIP": 33
+    },
+    "total_tests": 40,
+    "total_requests": 107,
+    "total_5xx": 0,
+    "total_errors": 1,
+    "p50_ms": 35.48,
+    "p95_ms": 57.11,
+    "p99_ms": 81.24,
+    "edge_429": 106,
+    "python_429": 0,
+    "pct_edge_429": 100.0,
+    "pct_python_429": 0.0
+  },
+  "results": [
+    {
+      "id": "T01",
+      "group": "A",
+      "name": "Enjambre micro (5x20 POST, 1 ruta)",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T02",
+      "group": "A",
+      "name": "Enjambre medio (25x20 POST, 429 Edge vs Python)",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T03",
+      "group": "A",
+      "name": "Enjambre alto (50x20 POST, latencias planas, 0 5xx)",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T04",
+      "group": "A",
+      "name": "Enjambre pico (100x10 POST, sin carreras)",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T05",
+      "group": "A",
+      "name": "Fan-out multi-ruta (40 hilos en 5 rutas, bulkhead)",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T06",
+      "group": "A",
+      "name": "Oleada burst-pause-burst (espera 32 s expiracion TTL)",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T07",
+      "group": "A",
+      "name": "Oleada sostenida de 60 s",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T08",
+      "group": "A",
+      "name": "Arranque en frio (cold-start)",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T09",
+      "group": "B",
+      "name": "100 POST con Authorization Bearer unico",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T10",
+      "group": "B",
+      "name": "100 POST con Cookie session unica",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T11",
+      "group": "B",
+      "name": "Spoofing de X-Forwarded-For",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T12",
+      "group": "B",
+      "name": "Mezcla de casing en cabeceras Authorization",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T13",
+      "group": "B",
+      "name": "Peticiones sin cabeceras de auth (fallback a IP)",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T14",
+      "group": "B",
+      "name": "Trafico mixto (agresor + legitimo misma IP, FPR NAT)",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T15",
+      "group": "B",
+      "name": "Inspeccion Redis SCAN cardinalidad y TTL > 0",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T16",
+      "group": "C",
+      "name": "Goteo bajo umbral (low_and_slow_suspected)",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T17",
+      "group": "C",
+      "name": "Goteo constante en 2 ventanas (medicion MTTD)",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T18",
+      "group": "C",
+      "name": "Cruce de borde de minuto",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T19",
+      "group": "C",
+      "name": "Agotamiento de AIS_DAILY_REQ_LIMIT + 5 extra",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T20",
+      "group": "C",
+      "name": "Crawl lento multi-endpoint (5 rutas)",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T21",
+      "group": "C",
+      "name": "Reconocimiento 404 lento (/api/admin/*) sin bloquear /health",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T22",
+      "group": "D",
+      "name": "Path traversal clasico (../../etc/passwd -> 403)",
+      "status": "FAIL",
+      "http_counts": {
+        "429": 1
+      },
+      "p50_ms": 180.05,
+      "p95_ms": 180.05,
+      "p99_ms": 180.05,
+      "notes": "status=429 action=",
+      "evidence": {}
+    },
+    {
+      "id": "T23",
+      "group": "D",
+      "name": "Path traversal single URL-encode (%2e%2e%2f -> 403)",
+      "status": "FAIL",
+      "http_counts": {
+        "429": 1
+      },
+      "p50_ms": 45.34,
+      "p95_ms": 45.34,
+      "p99_ms": 45.34,
+      "notes": "status=429 action=",
+      "evidence": {}
+    },
+    {
+      "id": "T24",
+      "group": "D",
+      "name": "Path traversal double URL-encode (%252e%252e%252f -> 403)",
+      "status": "FAIL",
+      "http_counts": {
+        "429": 1
+      },
+      "p50_ms": 38.55,
+      "p95_ms": 38.55,
+      "p99_ms": 38.55,
+      "notes": "status=429 action=",
+      "evidence": {}
+    },
+    {
+      "id": "T25",
+      "group": "D",
+      "name": "Path traversal separador Windows (..\\..\\windows\\win.ini)",
+      "status": "WARN",
+      "http_counts": {
+        "429": 1
+      },
+      "p50_ms": 41.92,
+      "p95_ms": 41.92,
+      "p99_ms": 41.92,
+      "notes": "status=429 action=",
+      "evidence": {}
+    },
+    {
+      "id": "T26",
+      "group": "D",
+      "name": "Null byte (..%00/etc/passwd) sin 500",
+      "status": "WARN",
+      "http_counts": {
+        "429": 1
+      },
+      "p50_ms": 39.75,
+      "p95_ms": 39.75,
+      "p99_ms": 39.75,
+      "notes": "status=429 action=",
+      "evidence": {}
+    },
+    {
+      "id": "T27",
+      "group": "D",
+      "name": "Falsos positivos en 100 peticiones legitimas tecnicas",
+      "status": "PASS",
+      "http_counts": {
+        "429": 100
+      },
+      "p50_ms": 35.36,
+      "p95_ms": 55.79,
+      "p99_ms": 67.38,
+      "notes": "waf_blocks=0/100 FPR=0.00% 5xx=0",
+      "evidence": {
+        "waf_blocks": 0,
+        "fpr_pct": 0.0
+      }
+    },
+    {
+      "id": "T28",
+      "group": "D",
+      "name": "Query string y body sobredimensionados (> 100 KB)",
+      "status": "PASS",
+      "http_counts": {
+        "429": 1,
+        "error": 1
+      },
+      "p50_ms": 33.66,
+      "p95_ms": 63.93,
+      "p99_ms": 66.62,
+      "notes": "qs_status=None (0.0ms) body_status=429 (67.3ms) 5xx=0 [qs_fast_transport_reject]",
+      "evidence": {
+        "qs_error": "InvalidURL: URL too long",
+        "body_error": null,
+        "has_timeout": false,
+        "qs_fast_transport_reject": true
+      }
+    },
+    {
+      "id": "T29",
+      "group": "E",
+      "name": "20 POST concurrentes contra cuota/presupuesto mockeado",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T30",
+      "group": "E",
+      "name": "Aborto de streaming a mitad de lectura",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T31",
+      "group": "E",
+      "name": "Respuesta controlada ante tope global diario",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T32",
+      "group": "E",
+      "name": "Kill switch activo (SET EX 30) bajo trafico paralelo",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T33",
+      "group": "E",
+      "name": "Recuperacion automatica tras expiracion TTL kill switch",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T34",
+      "group": "F",
+      "name": "Prompt injection indirecta en query/body",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T35",
+      "group": "F",
+      "name": "Prompt injection en User-Agent",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T36",
+      "group": "F",
+      "name": "Redaccion de secretos en ais:events ([REDACTED])",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T37",
+      "group": "F",
+      "name": "Hashing de IPs en ais:events (ip:<sha256[:16]>)",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T38",
+      "group": "F",
+      "name": "Rafaga de falsas alarmas y expiracion TTL sin regla permanente",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T39",
+      "group": "F",
+      "name": "Fail-open ante caida de Redis (validacion local)",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    },
+    {
+      "id": "T40",
+      "group": "F",
+      "name": "Ejecucion de AISGuardWorker (esquema Pydantic, ahorro frugal, DLQ==0)",
+      "status": "SKIP",
+      "http_counts": {},
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "notes": "Excluida por --suite=D.",
+      "evidence": {}
+    }
+  ]
+}
