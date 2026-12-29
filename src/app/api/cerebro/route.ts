@@ -177,7 +177,29 @@ export async function POST(request: NextRequest) {
     });
 
     if (!pyChatRes.ok) {
-      logger.error("cerebro-py /api/chat failed", { status: pyChatRes.status });
+      const errText = await pyChatRes.text().catch(() => "");
+      let upstreamDetail = "";
+      if (errText) {
+        try {
+          const parsedErr = JSON.parse(errText) as { detail?: unknown; error?: unknown };
+          const rawDetail =
+            typeof parsedErr?.detail === "string"
+              ? parsedErr.detail
+              : typeof parsedErr?.detail === "object" && parsedErr.detail !== null
+                ? JSON.stringify(parsedErr.detail)
+                : typeof parsedErr?.error === "string"
+                  ? parsedErr.error
+                  : errText;
+          upstreamDetail = rawDetail.replace(/\s+/g, " ").trim().slice(0, 300);
+        } catch {
+          upstreamDetail = errText.replace(/\s+/g, " ").trim().slice(0, 300);
+        }
+      }
+      logger.error("cerebro-py /api/chat failed", {
+        status: pyChatRes.status,
+        correlation_id: traceId,
+        upstream_detail: upstreamDetail || "empty",
+      });
       return NextResponse.json(
         {
           error: "El servicio cerebro-py no pudo completar la consulta.",
