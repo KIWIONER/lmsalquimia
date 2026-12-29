@@ -455,7 +455,7 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
                 block_status = 429
                 detail = "Route bulkhead rate limit exceeded."
                 if would_action == "kill_switch_active":
-                    vector = "kill_switch"
+                    vector = "kill_switch_active"
                     block_status = 503
                     detail = "Service temporarily in read-only mode."
                 elif would_action == "ip_rate_limit_ttl":

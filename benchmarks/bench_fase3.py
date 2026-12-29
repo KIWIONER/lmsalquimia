@@ -375,7 +375,7 @@ async def run_kill_switch_trace(
 
     ended_ms = _now_ms()
     events = _fetch_events(rclient, app_id=app_id, since_ms=started_ms, until_ms=ended_ms)
-    ks_events = [e for e in events if e.get("trace_id") == t_ks and e.get("vector") == "kill_switch"]
+    ks_events = [e for e in events if e.get("trace_id") == t_ks and e.get("vector") == "kill_switch_active"]
     ks_ev = ks_events[-1] if ks_events else None
 
     return {
