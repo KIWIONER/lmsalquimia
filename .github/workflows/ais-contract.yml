@@ -1,14 +1,17 @@
 name: AIS Contract
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "cerebro-py/**"
+      - ".github/workflows/ais-contract.yml"
   push:
     branches:
       - main
     paths:
       - "cerebro-py/**"
+      - ".github/workflows/ais-contract.yml"
 
 jobs:
   contract:
