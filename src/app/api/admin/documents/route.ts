@@ -2,6 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { createClient } from "@supabase/supabase-js";
 import { ADMIN_PANEL_ROLES, requireRole } from "@/lib/auth/sessionAuth";
+import {
+  assertDocumentAccess,
+  getCollaboratorAsignaturaIds,
+  resolveUserTenantId,
+} from "@/lib/auth/bola";
 import { getS3BucketName, getS3Client } from "@/lib/aws/clients";
 import { toKebabCase } from "@/lib/domain/content";
 import { callCerebroVector, getCerebroHeaders, getCerebroPyUrl } from "@/lib/shared/cerebroClient";
@@ -53,13 +58,35 @@ export async function GET(request: NextRequest) {
       unauthorizedMessage: "No autorizado",
     });
     if (!auth.ok) return auth.response;
+    const { session } = auth;
 
     const supabaseAdmin = getSupabaseAdmin();
+    const tenantId = await resolveUserTenantId(supabaseAdmin, session.userId);
 
-    const { data, error } = await supabaseAdmin
+    let query = supabaseAdmin
       .schema("nutricionista")
       .from("documentos")
-      .select("id, nombre, carpeta, url, orden, contenido, estado, verification_report, tarjetas(id)")
+      .select(
+        "id, nombre, carpeta, url, orden, contenido, estado, verification_report, tenant_id, owner_id, asignatura_id, tarjetas(id)"
+      )
+      .eq("tenant_id", tenantId);
+
+    if (session.role !== "admin") {
+      const collabIds = await getCollaboratorAsignaturaIds(
+        supabaseAdmin,
+        tenantId,
+        session.userId
+      );
+      if (collabIds.length > 0) {
+        query = query.or(
+          `owner_id.eq.${session.userId},asignatura_id.in.(${collabIds.join(",")})`
+        );
+      } else {
+        query = query.eq("owner_id", session.userId);
+      }
+    }
+
+    const { data, error } = await query
       .order("carpeta", { ascending: true })
       .order("nombre", { ascending: true });
 
@@ -90,14 +117,7 @@ export async function POST(request: NextRequest) {
     const { action, name, id, newName, folder, doc_id, pdf_url } = body;
 
     const supabaseAdmin = getSupabaseAdmin();
-
-    // Los borrados globales quedan restringidos exclusivamente a admin
-    if ((action === "delete_document" || action === "delete_asignatura") && session.role !== "admin") {
-      return NextResponse.json(
-        { error: "Solo el administrador puede eliminar documentos o asignaturas." },
-        { status: 403 }
-      );
-    }
+    const tenantId = await resolveUserTenantId(supabaseAdmin, session.userId);
 
     // 1. Auto-estructurar PDF con PyMuPDF (Tablas Markdown, OCR y coordenadas de página)
     if (action === "structure") {
@@ -105,6 +125,15 @@ export async function POST(request: NextRequest) {
       if (!targetDocId || !pdf_url) {
         return NextResponse.json({ error: "doc_id y pdf_url son requeridos" }, { status: 400 });
       }
+      const access = await assertDocumentAccess(
+        supabaseAdmin,
+        session,
+        tenantId,
+        String(targetDocId),
+        "write"
+      );
+      if (!access.ok) return access.response;
+      const docOwnerId = access.document.owner_id;
 
       const cerebroPyUrl = getCerebroPyUrl();
       interface StructuredBlock {
@@ -183,6 +212,8 @@ export async function POST(request: NextRequest) {
 
       const cardsToInsert = blocks.map((b, idx) => ({
         documento_id: targetDocId,
+        tenant_id: access.document.tenant_id,
+        owner_id: docOwnerId,
         titulo: b.title || `Sección ${idx + 1}`,
         contenido: b.content,
         orden: idx,
@@ -218,6 +249,19 @@ export async function POST(request: NextRequest) {
     if (action === "create_asignatura" && name) {
       const folderName = toKebabCase(name.trim());
       const uniqueUrl = "placeholder://" + folderName + "-" + Date.now();
+      const { data: asignatura, error: asigErr } = await supabaseAdmin
+        .schema("nutricionista")
+        .from("asignaturas")
+        .insert([{
+          tenant_id: tenantId,
+          slug: folderName,
+          nombre: name.trim(),
+          owner_id: session.userId,
+        }])
+        .select("id, tenant_id, slug, nombre, owner_id")
+        .single();
+      if (asigErr || !asignatura) throw asigErr || new Error("No se pudo crear la asignatura");
+
       const { data, error } = await supabaseAdmin
         .schema("nutricionista")
         .from("documentos")
@@ -225,22 +269,35 @@ export async function POST(request: NextRequest) {
           nombre: ".emptyFolderPlaceholder",
           carpeta: folderName,
           url: uniqueUrl,
-          orden: 0
+          orden: 0,
+          tenant_id: tenantId,
+          owner_id: session.userId,
+          asignatura_id: asignatura.id,
         }])
         .select()
         .single();
 
       if (error) throw error;
-      return NextResponse.json({ success: true, document: data });
+      return NextResponse.json({ success: true, document: data, asignatura });
     }
 
     // 3. Renombrar Documento
     if (action === "rename_document" && id && newName) {
+      const access = await assertDocumentAccess(
+        supabaseAdmin,
+        session,
+        tenantId,
+        String(id),
+        "write"
+      );
+      if (!access.ok) return access.response;
+
       const { error } = await supabaseAdmin
         .schema("nutricionista")
         .from("documentos")
         .update({ nombre: newName })
-        .eq("id", id);
+        .eq("id", id)
+        .eq("tenant_id", tenantId);
 
       if (error) throw error;
       return NextResponse.json({ success: true });
@@ -248,20 +305,39 @@ export async function POST(request: NextRequest) {
 
     // 4. Borrar Documento (Supabase + Qdrant + S3 si existe s3_key)
     if (action === "delete_document" && id) {
-      const { data: docMeta } = await supabaseAdmin
+      const access = await assertDocumentAccess(
+        supabaseAdmin,
+        session,
+        tenantId,
+        String(id),
+        "delete"
+      );
+      if (!access.ok) return access.response;
+      const docMeta = access.document;
+
+      await supabaseAdmin
+        .schema("nutricionista")
+        .from("tarjetas")
+        .delete()
+        .eq("documento_id", id)
+        .eq("tenant_id", tenantId);
+      const { error } = await supabaseAdmin
         .schema("nutricionista")
         .from("documentos")
-        .select("id, s3_key")
+        .delete()
         .eq("id", id)
-        .maybeSingle();
-
-      await supabaseAdmin.schema("nutricionista").from("tarjetas").delete().eq("documento_id", id);
-      const { error } = await supabaseAdmin.schema("nutricionista").from("documentos").delete().eq("id", id);
+        .eq("tenant_id", tenantId);
       if (error) throw error;
 
       const vecRes = await callCerebroVector(
         "/api/vector/delete-document",
-        { documento_id: id },
+        {
+          documento_id: id,
+          tenant_id: docMeta.tenant_id,
+          owner_id: docMeta.owner_id,
+          asignatura_id: docMeta.asignatura_id,
+          actor_user_id: session.userId,
+        },
         "/api/admin/documents [POST:delete_document]",
         "eliminar el documento"
       );
@@ -280,10 +356,29 @@ export async function POST(request: NextRequest) {
 
     // 5. Borrar Asignatura (Supabase + Qdrant + S3 si existen s3_key)
     if (action === "delete_asignatura" && folder) {
+      const { data: asigRow } = await supabaseAdmin
+        .schema("nutricionista")
+        .from("asignaturas")
+        .select("id, tenant_id, slug, owner_id")
+        .eq("tenant_id", tenantId)
+        .eq("slug", folder)
+        .maybeSingle();
+
+      if (!asigRow) {
+        return NextResponse.json({ error: "Asignatura no encontrada." }, { status: 404 });
+      }
+      if (session.role !== "admin" && asigRow.owner_id !== session.userId) {
+        return NextResponse.json(
+          { error: "Solo el owner o administrador puede eliminar la asignatura." },
+          { status: 403 }
+        );
+      }
+
       const { data: docs } = await supabaseAdmin
         .schema("nutricionista")
         .from("documentos")
         .select("id, s3_key")
+        .eq("tenant_id", tenantId)
         .eq("carpeta", folder);
       const s3Keys: string[] = [];
       if (docs && docs.length > 0) {
@@ -291,15 +386,38 @@ export async function POST(request: NextRequest) {
           if (doc && typeof doc.s3_key === "string" && doc.s3_key.trim()) {
             s3Keys.push(doc.s3_key);
           }
-          await supabaseAdmin.schema("nutricionista").from("tarjetas").delete().eq("documento_id", doc.id);
+          await supabaseAdmin
+            .schema("nutricionista")
+            .from("tarjetas")
+            .delete()
+            .eq("documento_id", doc.id)
+            .eq("tenant_id", tenantId);
         }
       }
-      const { error } = await supabaseAdmin.schema("nutricionista").from("documentos").delete().eq("carpeta", folder);
+      const { error } = await supabaseAdmin
+        .schema("nutricionista")
+        .from("documentos")
+        .delete()
+        .eq("tenant_id", tenantId)
+        .eq("carpeta", folder);
       if (error) throw error;
+
+      await supabaseAdmin
+        .schema("nutricionista")
+        .from("asignaturas")
+        .delete()
+        .eq("id", asigRow.id)
+        .eq("tenant_id", tenantId);
 
       const vecRes = await callCerebroVector(
         "/api/vector/delete-asignatura",
-        { asignatura: folder },
+        {
+          tenant_id: asigRow.tenant_id,
+          asignatura_id: asigRow.id,
+          asignatura: folder,
+          owner_id: asigRow.owner_id,
+          actor_user_id: session.userId,
+        },
         "/api/admin/documents [POST:delete_asignatura]",
         "eliminar la asignatura"
       );
@@ -318,16 +436,34 @@ export async function POST(request: NextRequest) {
 
     // 5b. Despublicar Documento (publicado -> borrador + actualización estado en Qdrant)
     if (action === "unpublish_document" && id) {
+      const access = await assertDocumentAccess(
+        supabaseAdmin,
+        session,
+        tenantId,
+        String(id),
+        "write"
+      );
+      if (!access.ok) return access.response;
+      const docMeta = access.document;
+
       const { error: unpubErr } = await supabaseAdmin
         .schema("nutricionista")
         .from("documentos")
         .update({ estado: "borrador" })
-        .eq("id", id);
+        .eq("id", id)
+        .eq("tenant_id", tenantId);
       if (unpubErr) throw unpubErr;
 
       const vecRes = await callCerebroVector(
         "/api/vector/set-estado",
-        { documento_id: id, estado: "borrador" },
+        {
+          documento_id: id,
+          estado: "borrador",
+          tenant_id: docMeta.tenant_id,
+          owner_id: docMeta.owner_id,
+          asignatura_id: docMeta.asignatura_id,
+          actor_user_id: session.userId,
+        },
         "/api/admin/documents [POST:unpublish_document]",
         "despublicar"
       );
@@ -342,19 +478,22 @@ export async function POST(request: NextRequest) {
 
     // 6. Publicar Documento (Flujo Docente Fase B: borrador -> publicado + indexación Qdrant)
     if (action === "publish_document" && id) {
-      const { data: doc, error: docErr } = await supabaseAdmin
-        .schema("nutricionista")
-        .from("documentos")
-        .select("id, nombre, carpeta, s3_key")
-        .eq("id", id)
-        .single();
-      if (docErr || !doc) throw docErr || new Error("Documento no encontrado");
+      const access = await assertDocumentAccess(
+        supabaseAdmin,
+        session,
+        tenantId,
+        String(id),
+        "write"
+      );
+      if (!access.ok) return access.response;
+      const doc = access.document;
 
       const { data: cards, error: cardsErr } = await supabaseAdmin
         .schema("nutricionista")
         .from("tarjetas")
         .select("id, titulo, contenido, orden, needs_review, content_hash")
         .eq("documento_id", id)
+        .eq("tenant_id", tenantId)
         .order("orden", { ascending: true });
       if (cardsErr) throw cardsErr;
 
@@ -382,6 +521,10 @@ export async function POST(request: NextRequest) {
         "/api/vector/index-document",
         {
           documento_id: doc.id,
+          tenant_id: doc.tenant_id,
+          owner_id: doc.owner_id,
+          asignatura_id: doc.asignatura_id,
+          actor_user_id: session.userId,
           asignatura: doc.carpeta || "general",
           documento_origen: doc.nombre,
           estado: "publicado",
@@ -399,7 +542,8 @@ export async function POST(request: NextRequest) {
         .schema("nutricionista")
         .from("documentos")
         .update({ estado: "publicado" })
-        .eq("id", id);
+        .eq("id", id)
+        .eq("tenant_id", tenantId);
       if (pubErr) throw pubErr;
 
       return NextResponse.json({

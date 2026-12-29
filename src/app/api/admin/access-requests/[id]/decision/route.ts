@@ -41,6 +41,7 @@ export async function POST(
   try {
     const supabaseAdmin = getSupabaseAdminClient();
     const { data: reqRow, error: fetchError } = await supabaseAdmin
+      .schema('lmsalquimia')
       .from('access_requests')
       .select('id, email, full_name, requested_role, status')
       .eq('id', parsedId.data)
@@ -93,18 +94,21 @@ export async function POST(
       );
       if (metaError) throw metaError;
 
-      // Sincronizar public.profiles con el rol aprobado (permitido para service_role)
+      // Sincronizar lmsalquimia.profiles con el rol aprobado (permitido para service_role)
       await supabaseAdmin
+        .schema('lmsalquimia')
         .from('profiles')
-        .update({
+        .upsert({
+          id: inviteData.user.id,
+          email: reqRow.email,
           role: targetRole,
           display_name: reqRow.full_name,
-        })
-        .eq('id', inviteData.user.id);
+        });
     }
 
     const newStatus = decision === 'approve' ? 'approved' : 'rejected';
     const { data: updatedRow, error: updateError } = await supabaseAdmin
+      .schema('lmsalquimia')
       .from('access_requests')
       .update({
         status: newStatus,

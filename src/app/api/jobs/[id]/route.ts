@@ -27,6 +27,7 @@ export async function GET(
       const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "";
       const serviceDb = createSupabaseAdminClient(url, serviceKey);
       const { data, error } = await serviceDb
+        .schema("lmsalquimia")
         .from("async_jobs")
         .select(
           "id, type, status, input_key, result_url, result_payload, error_message, attempts, correlation_id, created_at, updated_at"
@@ -45,6 +46,7 @@ export async function GET(
 
     const supabase = await createClient();
     const { data, error } = await supabase
+      .schema("lmsalquimia")
       .from("async_jobs")
       .select(
         "id, type, status, input_key, result_url, result_payload, error_message, attempts, correlation_id, created_at, updated_at"

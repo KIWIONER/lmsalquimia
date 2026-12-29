@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const supabaseAdmin = getSupabaseAdminClient();
-    const { error } = await supabaseAdmin.from('access_requests').insert([
+    const { error } = await supabaseAdmin.schema('lmsalquimia').from('access_requests').insert([
       {
         email,
         full_name: fullName,

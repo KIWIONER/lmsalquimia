@@ -25,6 +25,7 @@ export async function GET(request: NextRequest) {
   try {
     const supabaseAdmin = getSupabaseAdminClient();
     let query = supabaseAdmin
+      .schema('lmsalquimia')
       .from('access_requests')
       .select('id, email, full_name, requested_role, institution, notes, status, reviewed_by, reviewed_at, created_at')
       .order('created_at', { ascending: false })

@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getAuthenticatedSession } from "@/lib/auth/sessionAuth";
+import { resolveUserTenantId } from "@/lib/auth/bola";
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { parseCerebroRequest } from "@/lib/schemas/cerebro";
 import { getCerebroHeaders, getCerebroPyUrl, sanitizeTraceId } from "@/lib/shared/cerebroClient";
 import { createRequestLogger } from "@/lib/shared/logger";
@@ -40,6 +42,7 @@ export async function POST(request: NextRequest) {
       );
     }
     const actorId = session.userId;
+    const tenantId = await resolveUserTenantId(getSupabaseAdminClient(), actorId);
 
     const contentType = request.headers.get("content-type") || "";
     if (!contentType.toLowerCase().includes("application/json")) {
@@ -160,6 +163,7 @@ export async function POST(request: NextRequest) {
         query: queryText,
         sessionId: body.sessionId || "default",
         userId: session.userId,
+        tenant_id: tenantId,
         topics: body.topics || [],
         ramaCientifica: body.ramaCientifica || null,
       }),

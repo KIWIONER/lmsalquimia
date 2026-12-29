@@ -77,7 +77,7 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
             .channel('lms-triggers')
             .on(
                 'postgres_changes',
-                { event: 'INSERT', schema: 'public', table: 'lms_notifications', filter: 'type=eq.fail_trigger' },
+                { event: 'INSERT', schema: 'lmsalquimia', table: 'lms_notifications', filter: 'type=eq.fail_trigger' },
                 (payload: { new?: { unit_id?: string } }) => {
                     if (payload.new?.unit_id) {
                         handleProactiveSupport(payload.new.unit_id);

@@ -33,6 +33,7 @@ async function canStudentAccessKey(userId: string, key: string): Promise<boolean
 
   // 2. Resultado de un async_job propio del usuario (protegido por RLS user_id = auth.uid())
   const { data: ownJob } = await supabase
+    .schema("lmsalquimia")
     .from("async_jobs")
     .select("id")
     .eq("user_id", userId)

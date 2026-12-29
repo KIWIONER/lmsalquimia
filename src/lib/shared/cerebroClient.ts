@@ -71,8 +71,16 @@ export interface CerebroVectorCallResult {
   warning: string | null;
 }
 
+export interface VectorIdentityContext {
+  tenant_id: string;
+  owner_id?: string;
+  asignatura_id?: string;
+  actor_user_id?: string;
+}
+
 /**
  * Invoca un endpoint `/api/vector/*` en cerebro-py y traduce fallos en un warning explícito.
+ * Fail-closed: rechaza llamadas sin `tenant_id` no vacío antes de enviar tráfico.
  */
 export async function callCerebroVector(
   path: string,
@@ -81,6 +89,15 @@ export async function callCerebroVector(
   actionLabel: string,
   traceId?: string | null
 ): Promise<CerebroVectorCallResult> {
+  const tenantId = typeof body.tenant_id === "string" ? body.tenant_id.trim() : "";
+  if (!tenantId) {
+    return {
+      ok: false,
+      data: null,
+      warning: `Operación vectorial '${actionLabel}' bloqueada (fail-closed): falta tenant_id.`,
+    };
+  }
+
   const cerebroPyUrl = getCerebroPyUrl();
   const timeoutMs = getCerebroIndexTimeoutMs();
   const cleanTraceId = sanitizeTraceId(traceId);

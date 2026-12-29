@@ -50,6 +50,7 @@ async function runLocalPdfJob(params: {
   const { serviceDb, jobId, s3Key, documentoId, mode } = params;
   try {
     await serviceDb
+      .schema("lmsalquimia")
       .from("async_jobs")
       .update({ status: "processing", attempts: 1 })
       .eq("id", jobId);
@@ -107,6 +108,7 @@ async function runLocalPdfJob(params: {
     }
 
     await serviceDb
+      .schema("lmsalquimia")
       .from("async_jobs")
       .update({
         status: "completed",
@@ -121,6 +123,7 @@ async function runLocalPdfJob(params: {
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Error procesando PDF en local";
     await serviceDb
+      .schema("lmsalquimia")
       .from("async_jobs")
       .update({ status: "failed", error_message: msg })
       .eq("id", jobId);
@@ -167,7 +170,10 @@ export async function POST(request: NextRequest) {
 
     const jobUserId = resolveJobUserId(session.userId);
 
-    const { error: dbError } = await serviceDb.from("async_jobs").insert([
+    const { error: dbError } = await serviceDb
+      .schema("lmsalquimia")
+      .from("async_jobs")
+      .insert([
       {
         id: jobId,
         user_id: jobUserId,
@@ -240,6 +246,7 @@ export async function POST(request: NextRequest) {
     } catch (sqsError: unknown) {
       const details = sqsError instanceof Error ? sqsError.message : "Error SQS";
       await serviceDb
+        .schema("lmsalquimia")
         .from("async_jobs")
         .update({ status: "failed", error_message: `Error encolando en SQS: ${details}` })
         .eq("id", jobId);
