@@ -285,7 +285,7 @@ class AISGuardConfig:
             enum_window_s=_parse_int(os.getenv("AIS_ENUM_WINDOW_S"), 60, min_value=1),
             enum_404_threshold=_parse_int(os.getenv("AIS_ENUM_404_THRESHOLD"), 3, min_value=1),
             trust_proxy_headers=_parse_bool(os.getenv("AIS_TRUST_PROXY_HEADERS"), False),
-            deploy_sha=os.getenv("AIS_DEPLOY_SHA", ""),
+            deploy_sha=os.getenv("AIS_DEPLOY_SHA", "").strip() or os.getenv("VERCEL_GIT_COMMIT_SHA", "").strip(),
             edge_request_id_header=os.getenv("AIS_EDGE_REQUEST_ID_HEADER", ""),
             hash_ip_in_events=_parse_bool(os.getenv("AIS_HASH_IP_IN_EVENTS"), False),
             events_stream_key=os.getenv("AIS_EVENTS_STREAM_KEY", "ais:events"),

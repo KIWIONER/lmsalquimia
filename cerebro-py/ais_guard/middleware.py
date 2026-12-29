@@ -116,10 +116,11 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
             return result, False
         except Exception as exc:
             logger.warning(
-                "ais_guard Redis failure (app_id=%s op=%s fail_open=%s): %s",
+                "ais_guard Redis failure (app_id=%s op=%s fail_open=%s): %r",
                 self.config.app_id,
                 op_name,
                 self.config.fail_open,
+                type(exc).__name__,
                 exc,
             )
             request.state.ais_fail_open_triggered = True
