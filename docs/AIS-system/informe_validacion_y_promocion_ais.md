@@ -1,7 +1,8 @@
 # Informe Técnico Maestro — Prototipo AIS (`ais_guard`) en `lmsalquimia` (Propuesta → Fases 0–5 → AIS-45 → Producción)
 
-> **Fecha de consolidación:** `2026-12-29`
-> **Commit / PR de cierre en `main`:** `cdb298c` — **PR #39** (`feat/ais-guard-strict-schema-and-stress-45` → `main`)
+> **Fecha de consolidación:** `2026-12-30`
+> **Commit / PR de cierre en `main`:** `cdb298c` (**PR #39**) → **`e246775`** (`main`, con *required status check* `bola-regression` activo)
+> **Rama adicional pendiente de PR:** `feat/race-3-4-idempotency-cas` (`f0c6411` — `RACE-3/4` + migración RLS `2026123002` + `smoke-rls-preview.sql`)
 > **Entorno de producción:** `https://lmsalquimia.vercel.app/_cerebro` (`Vercel fra1` + `Upstash Redis eu-central-1` TLS `rediss://`)
 > **Configuración activa en Producción:** `AIS_MODE=enforce` · `AIS_APP_ID=lmsalquimia` · `AIS_EVENTS_STREAM_KEY=ais:events` · `AIS_WORKER_STRICT_SCHEMA=true` · `AIS_SLOW_ENABLED=true` · `AIS_FAIL_OPEN=true`
 > **Cobertura documental integrada:** [`propuesta_ais_lmsalquimia.md`](./propuesta_ais_lmsalquimia.md) · [`informe_prototipo_ais_completo.md`](./informe_prototipo_ais_completo.md) · [ADRs `001`–`003`](./adr/) · [Fases `0`–`5`](./fases/) · [`stress_ais_40_spec.md`](./benchmarks/estres/stress_ais_40_spec.md) · [`summary_consolidado.md`](./benchmarks/estres/results/summary_consolidado.md)
@@ -56,6 +57,9 @@ Tras completar el **Paso 0**, las **Fases 1–5** (PRs #34–#38), la **batería
 | **Fase 5** | `fa64efa` · **PR #37** · `bench_fase5.py` | Banco reproducible **A vs B vs C** en Docker `redis:7-alpine` (`n=300` legítimos): `FPR=0.0%`, `p99` delta `+5.713 ms`, ahorro forense **`79.18%`** (`7444 → 1550` tokens), `RT-18` (escalado `observe_only → require_human_review` en `high+override/injection`). Publicados **ADRs `001`–`003`**. Diagnóstico Gemma 4 a `max_tokens=1024` (cerrado en Ollama `gemma4:12b` y Cloudflare `@cf/google/gemma-4-26b-a4b-it`). |
 | **Fix KS + Logs** | `942024c` (**PR #38**), `60ec6c2`, `733ba7f` | Alineación `kill_switch` → `kill_switch_active`; fallback `AIS_DEPLOY_SHA` → `VERCEL_GIT_COMMIT_SHA`; corrección de placeholder `%s: %r` en log de fallos Redis. Región de función Vercel movida de `iad1` → **`fra1`** para alinear con Upstash `eu-central-1`. |
 | **AIS-45 & Hardening** | `cdb298c` · **PR #39** · `stress_ais_40.py` | Suite E2E de **45 pruebas (`T01`–`T45`, grupos A–G)** en Preview real con `AIS_MODE=enforce` (`PASS=37 | FAIL=0 | WARN=3 | SKIP=5`). Alineación `EMITTED_VECTORS` ↔ `ALLOWED_VECTORS` (`ip_volumetric_burst`, `daily_quota`), nuevo **`AIS_WORKER_STRICT_SCHEMA`** (default `false`), **`14/14` pytest** de contrato AST y verificación en vivo en Producción (`stream_len=1054`, `dlq_len=0`, `ok_strict=4`, `bad_strict=0`). `VERCEL_AUTOMATION_BYPASS_SECRET` rotado. |
+| **Observabilidad & CI** | `2301ea5` · `e9a021c` · `c8cc18b` | Endpoint autenticado **`GET /health/ais`** (`X-API-Key`, `Cache-Control: no-store`, usa `cfg.worker_strict_schema`, `200`/`503` según ping Redis y `dlq_len == 0`). Workflows GitHub Actions **`ais-contract.yml`** (`24/24` en verde) y **`ais-monitor.yml`** (cron cada 15 min, `200` en verde con secreto `ALQUIMIA_BACKEND_API_KEY`). |
+| **BOLA-1/2 & Esquema `lmsalquimia`** | `71f572a` · `c9d31bc` · `9b7f2fd` · `4eac9c6` · `4bffe22` · `2e70375` · `e246775` | Migraciones `2026122900` (`lmsalquimia` expuesto en Data API) y `2026122901` (`asignaturas`, `asignatura_collaborators`, `content_change_requests`). Backfill Qdrant `--apply`: **`1.843/1.843` puntos**, 3 índices keyword, **`orphans: 0`**. Aislamiento *fail-closed* en `cerebro-py`, helper `src/lib/auth/bola.ts`, cola PR `/api/admin/change-requests` y gate hermético **`bola-regression`** (8/8 PASS) como *required status check* en `main`. |
+| **RACE-3/4 & RLS alineada** | `ed5a036` · `f0c6411` *(rama `feat/race-3-4-idempotency-cas`)* | Idempotencia de ingesta PDF (`2026123001_race3_pdf_idempotency.sql` aplicada en Supabase + `409` en `23505` + CAS en `runLocalPdfJob`). Versionado optimista en Qdrant (`version`/`expected_version` CAS + `409`, `16/16` pytest). Migración RLS `2026123002_rls_align_bola_and_grants.sql` + `scripts/smoke-rls-preview.sql` (transaccional `BEGIN ... ROLLBACK`). Pendiente merge de PR a `main`. |
 
 ---
 
@@ -116,22 +120,23 @@ Tras completar el **Paso 0**, las **Fases 1–5** (PRs #34–#38), la **batería
 | AIS-45 | `ip_volumetric_burst` / `daily_quota` fuera de allowlist | Desajuste entre `middleware.py` y `worker.py`. | Alineados en PR #39 (`cdb298c`) + test AST en CI. |
 | AIS-45 | `T42` no enviaba *poison-pill* a DLQ | `SecurityEvent` normalizaba errores en silencio. | Añadido `AIS_WORKER_STRICT_SCHEMA` (default `false`, `true` en prod). |
 | Prod | `stream_len=0` tras el primer smoke test | Errata en Vercel Prod: `ais:event:prod` (singular) en vez de `ais:events`. | Corregido a `ais:events`, revalidado (`ok_strict=4`, `dlq_len=0`). |
+| Preview/Prod | `400` en `POST /api/cerebro` | Un despliegue Preview antiguo (`dpl_7p2tdNJjMP32BtFMhKUjeq7JvZFM`, SHA `fe35357`) llamaba a `CEREBRO_PY_URL` de Prod sin `tenant_id`. | Verificado 0 errores en Prod (`2e70375`); añadido log sanitizado `upstream_detail` en `4bffe22`. |
 
 ---
 
 ## 6. Deuda Técnica Consolidada
 
-### 6.1 Seguridad y lógica de negocio (heredada de Fase 3, pendiente de decisión de producto)
-- **`BOLA-1` (Qdrant multi-tenant):** filtros de búsqueda/mutación sin `user_id`/`tenant_id` (dependen hoy de frontera M2M y RBAC del BFF).
-- **`BOLA-2` (aislamiento horizontal entre `teacher`):** `/api/admin/documents` y `/api/admin/tarjetas` validan rol sin `owner_id`.
-- **`RACE-3` (ingesta PDF):** `action=structure` y `runLocalPdfJob` siguen usando `DELETE` + `INSERT` en vez de `nutricionista.replace_document_cards`.
-- **`RACE-4` (concurrencia Qdrant):** sin versionado optimista entre `set-estado` e `index-document`/`delete-document`.
+### 6.1 Seguridad y lógica de negocio (heredada de Fase 3 — **CERRADO `2026-12-30`**)
+- **`BOLA-1` (Qdrant multi-tenant) — CERRADO:** backfill `1.843/1.843` puntos con `tenant_id`, `owner_id`, `asignatura_id` (3 índices keyword, `orphans: 0`) y filtros *fail-closed* sin fallback cross-tenant en `cerebro-py` (`71f572a`, `4eac9c6`).
+- **`BOLA-2` (aislamiento horizontal entre `teacher`) — CERRADO:** modelo *owner* único + colaborador por propuesta (`/api/admin/change-requests`), `src/lib/auth/bola.ts`, migraciones `2026122900`/`2026122901` y RLS alineada (`2026123002`, pendiente PR merge de `f0c6411`). Gate `bola-regression` activo en `main`.
+- **`RACE-3` (ingesta PDF) — CERRADO (en rama `feat/race-3-4-idempotency-cas`):** idempotencia por hash y transición atómica CAS (`2026123001_race3_pdf_idempotency.sql` ya aplicada en Supabase + `409` en `23505`, `ed5a036`).
+- **`RACE-4` (concurrencia Qdrant) — CERRADO (en rama `feat/race-3-4-idempotency-cas`):** control de versión optimista (`version` / `expected_version` CAS + `409`) en `cerebro-py` y `vector_repository.py` (`ed5a036`, `16/16` pytest).
 
 ### 6.2 Infraestructura, arquitectura y mantenimiento
 - **`worker.py` monolítico (`~1.600` líneas):** concentra esquemas, sanitización, analizadores, consumer groups, DLQ y CLI.
 - **Stream compartido `ais:events` por defecto:** bajo múltiples `app_id` en el mismo Redis (`maxlen ≈ 1000`), una app ruidosa puede desalojar eventos de otra.
 - **Sin `schema_version` en eventos:** cambios futuros de formato requerirán migración coordinada antes de activar `AIS_WORKER_STRICT_SCHEMA=true`.
-- **Sin diagnóstico de arranque ni `/health/ais` autenticado:** no hay forma inmediata de auditar `mode`, `redis_configured`, `app_id`, `stream_key` y `strict_schema` sin pruebas de humo.
+- **~~Sin diagnóstico de arranque ni `/health/ais` autenticado~~ — RESUELTO (`2026-12-30`):** endpoint `GET /health/ais` activo con `X-API-Key`, `Cache-Control: no-store`, `cfg.worker_strict_schema` y monitoreo cada 15 min (`ais-monitor.yml`).
 - **Rewrite de Vercel `source: "/_cerebro/:path*"`:** sobrescribe el query param `path` entrante antes de llegar a FastAPI (documentado en Fase 2; `/api/cerebro_py.py` solo lee `scope["path"]`, así que se resuelve renombrando a `:cerebro_subpath*` en `vercel.json`).
 - **Latencia transatlántica con Qdrant (`us-east-1` vs `fra1`/`eu-central-1`)** y **alto consumo de `completion_tokens` en Gemma 4 Cloud** (`885/1024` tokens para `429` chars JSON).
 - **Cobertura `AIS_WORKER_PROTECTED_ROUTES`:** `_is_protected_route()` valida por prefijo exacto, por lo que requiere declarar explícitamente `/_cerebro/api/chat,/_cerebro/api/chat/stream` en despliegues Vercel.
@@ -158,12 +163,12 @@ Tras completar el **Paso 0**, las **Fases 1–5** (PRs #34–#38), la **batería
 
 ## 8. Roadmap Recomendado (Pasos Pendientes)
 
-### Prioridad Alta (1–2 semanas)
-1. **Alertas reales de producción:** `DLQ > 0`, ratio `429` Edge vs Lua, caída de `[REDACTED]` y `unhashed_ips > 0`.
-2. **Diagnóstico seguro `/health/ais` + smoke check post-deploy en CI.**
-3. **Hacer obligatorio `test_ais_schema_contract.py` en GitHub Actions / CI.**
-4. **Commit documental separado** con `docs/AIS-system/fases/`, `docs/AIS-system/benchmarks/estres/` y este informe.
-5. **Decidir `BOLA-1`, `BOLA-2`, `RACE-3` y `RACE-4`** (catálogo docente compartido vs. privado, `tenant_id` en Qdrant y RPC `replace_document_cards`).
+### Prioridad Alta (1–2 semanas) — **Completada (`2026-12-30`)**
+1. **[x] Alertas base de producción:** `ais-monitor.yml` (cron 15 min contra `/health/ais`, falla si HTTP ≠ `200`, incluye `dlq_len == 0`). *Pendiente en Prioridad Media: enriquecer con ratio `429` Edge vs Lua, caída de `[REDACTED]` y `unhashed_ips > 0`.*
+2. **[x] Diagnóstico seguro `/health/ais` + smoke check post-deploy en CI (`2301ea5`, `c8cc18b`).**
+3. **[x] `test_ais_schema_contract.py` obligatorio en GitHub Actions (`ais-contract.yml`, `24/24` en verde).**
+4. **[x] Cierre documental consolidado** en `docs/AIS-system/informe_validacion_y_promocion_ais.md`.
+5. **[x] Cierre de `BOLA-1`, `BOLA-2`, `RACE-3` y `RACE-4`** (`main` `e246775` con `bola-regression` como *required check*; merge de PR pendiente para `feat/race-3-4-idempotency-cas` `f0c6411`).
 
 ### Prioridad Media (Evolución a v1.0 multi-app)
 6. **Modularizar `worker.py`** en `schemas.py`, `sanitization.py`, `analyzer.py`, `consumer.py`, `worker.py`.
