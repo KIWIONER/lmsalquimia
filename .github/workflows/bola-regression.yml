@@ -2,12 +2,6 @@ name: BOLA Regression Gate
 
 on:
   pull_request:
-    paths:
-      - "src/lib/auth/**"
-      - "src/app/api/admin/**"
-      - "src/__tests__/bola_regression_matrix.test.ts"
-      - "supabase/**"
-      - "package*.json"
   push:
     branches:
       - main
