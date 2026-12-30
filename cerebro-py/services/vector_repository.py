@@ -49,6 +49,10 @@ class QdrantSchemaMismatchError(RuntimeError):
     """La colección existente en Qdrant no coincide con la dimensión esperada."""
 
 
+class VectorVersionConflictError(RuntimeError):
+    """Conflicto de versión optimista (CAS) al indexar un chunk obsoleto en Qdrant."""
+
+
 _NTILDE_SENTINEL = "\u0001"
 _SCIENTIFIC_TOKEN_RE = re.compile(
     r"°\s*[cf]\b|[a-zñ0-9µμ]+(?:[.,][0-9]+)?(?:[/_-][a-zñ0-9µμ]+(?:[.,][0-9]+)?)*%?"
@@ -185,6 +189,7 @@ class HybridVectorRecord(BaseModel):
     contenido_markdown: str
     content_hash: str
     embed_hash: str
+    version: int = 1
     metadata: Dict[str, Any] = Field(default_factory=dict)
     embedding: Optional[List[float]] = None
     sparse_terms: Optional[Dict[str, float]] = None
@@ -265,10 +270,29 @@ class InMemoryVectorRepository:
             if cid in self._store
         }
 
-    def upsert_chunk(self, record: HybridVectorRecord) -> bool:
+    def upsert_chunk(
+        self,
+        record: HybridVectorRecord,
+        *,
+        expected_version: Optional[int] = None,
+    ) -> bool:
         _require_non_empty(record.tenant_id, "tenant_id")
         _require_non_empty(record.owner_id, "owner_id")
         _require_non_empty(record.asignatura_id, "asignatura_id")
+        existing = self._store.get(record.id)
+        if existing is not None:
+            if expected_version is not None and existing.version != expected_version:
+                raise VectorVersionConflictError(
+                    f"Conflicto CAS en {record.id}: esperada v{expected_version}, actual v{existing.version}."
+                )
+            if existing.version > record.version:
+                raise VectorVersionConflictError(
+                    f"Escritura obsoleta descartada en {record.id}: entrante v{record.version} < actual v{existing.version}."
+                )
+        elif expected_version is not None and expected_version != 0:
+            raise VectorVersionConflictError(
+                f"Conflicto CAS en {record.id}: esperada v{expected_version}, el punto no existe."
+            )
         if record.embedding is None:
             record.embedding = compute_deterministic_dense_vector(record.contenido_markdown)
         if record.sparse_terms is None:
@@ -433,6 +457,7 @@ class InMemoryVectorRepository:
                 "tarjeta_id": rec.tarjeta_id,
                 "s3_key": rec.s3_key,
                 "content_hash": rec.content_hash,
+                "version": rec.version,
                 "pagina_inicio": rec.pagina_inicio,
                 "contenido_markdown": rec.contenido_markdown,
             }
@@ -582,10 +607,49 @@ class QdrantVectorRepository:
                 out[str(pt["id"])] = (payload["content_hash"], payload["embed_hash"])
         return out
 
-    def upsert_chunk(self, record: HybridVectorRecord) -> bool:
+    def get_existing_versions(self, chunk_ids: List[str]) -> Dict[str, int]:
+        if not chunk_ids:
+            return {}
+        res = self._request(
+            "POST",
+            f"/collections/{self.collection}/points",
+            idempotent=True,
+            json={"ids": chunk_ids, "with_payload": ["version"]},
+        )
+        if res.status_code != 200:
+            return {}
+        out: Dict[str, int] = {}
+        for pt in res.json().get("result", []):
+            payload = pt.get("payload") or {}
+            if "version" in payload and isinstance(payload["version"], int):
+                out[str(pt["id"])] = payload["version"]
+        return out
+
+    def upsert_chunk(
+        self,
+        record: HybridVectorRecord,
+        *,
+        expected_version: Optional[int] = None,
+    ) -> bool:
         _require_non_empty(record.tenant_id, "tenant_id")
         _require_non_empty(record.owner_id, "owner_id")
         _require_non_empty(record.asignatura_id, "asignatura_id")
+        if expected_version is not None or record.version > 1:
+            existing_versions = self.get_existing_versions([record.id])
+            current_ver = existing_versions.get(record.id)
+            if expected_version is not None:
+                if current_ver is None and expected_version != 0:
+                    raise VectorVersionConflictError(
+                        f"Conflicto CAS en {record.id}: esperada v{expected_version}, el punto no existe."
+                    )
+                if current_ver is not None and current_ver != expected_version:
+                    raise VectorVersionConflictError(
+                        f"Conflicto CAS en {record.id}: esperada v{expected_version}, actual v{current_ver}."
+                    )
+            if current_ver is not None and current_ver > record.version:
+                raise VectorVersionConflictError(
+                    f"Escritura obsoleta descartada en {record.id}: entrante v{record.version} < actual v{current_ver}."
+                )
         raw_vec = (
             record.embedding
             if record.embedding is not None
@@ -620,6 +684,7 @@ class QdrantVectorRepository:
                             "contenido_markdown": record.contenido_markdown,
                             "content_hash": record.content_hash,
                             "embed_hash": record.embed_hash,
+                            "version": record.version,
                             "sparse_terms": sparse,
                         },
                     }

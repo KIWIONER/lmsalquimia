@@ -49,11 +49,19 @@ async function runLocalPdfJob(params: {
 }) {
   const { serviceDb, jobId, s3Key, documentoId, mode } = params;
   try {
-    await serviceDb
+    // RACE-3: Transición atómica pending -> processing (CAS). Si otro worker ya tomó el job, abortar.
+    const { data: claimed } = await serviceDb
       .schema("lmsalquimia")
       .from("async_jobs")
       .update({ status: "processing", attempts: 1 })
-      .eq("id", jobId);
+      .eq("id", jobId)
+      .eq("status", "pending")
+      .select("id")
+      .maybeSingle();
+
+    if (!claimed) {
+      return;
+    }
 
     const bucket = getS3BucketName();
     const signedUrl = await getSignedUrl(
@@ -169,6 +177,14 @@ export async function POST(request: NextRequest) {
     }
 
     const jobUserId = resolveJobUserId(session.userId);
+    const contentHash =
+      rawBody && typeof rawBody === "object"
+        ? typeof (rawBody as Record<string, unknown>).contentHash === "string"
+          ? String((rawBody as Record<string, unknown>).contentHash).trim() || null
+          : typeof (rawBody as Record<string, unknown>).content_hash === "string"
+            ? String((rawBody as Record<string, unknown>).content_hash).trim() || null
+            : null
+        : null;
 
     const { error: dbError } = await serviceDb
       .schema("lmsalquimia")
@@ -181,10 +197,20 @@ export async function POST(request: NextRequest) {
         status: "pending",
         input_key: inputKey,
         correlation_id: correlationId,
+        ...(contentHash ? { content_hash: contentHash } : {}),
       },
     ]);
 
     if (dbError) {
+      if ((dbError as { code?: string }).code === "23505") {
+        return NextResponse.json(
+          {
+            error: "Ya existe un trabajo de estructuración activo para este PDF.",
+            correlation_id: correlationId,
+          },
+          { status: 409 }
+        );
+      }
       const logger = createRequestLogger("/api/jobs", correlationId, jobUserId);
       logger.error("Error insertando async_job en Supabase", {
         error: getErrorMessage(dbError),

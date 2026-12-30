@@ -250,7 +250,7 @@ async def index_document_vectors(
     """Indexa las tarjetas de un documento en Qdrant v2 (fail-closed en embeddings y esquema)."""
     from services.hash_manager import compute_content_hash, compute_embed_hash
     from services.s3_catalog import compute_deterministic_point_id, validate_s3_key
-    from services.vector_repository import HybridVectorRecord
+    from services.vector_repository import HybridVectorRecord, VectorVersionConflictError
 
     correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
     documento_id = str(payload.get("documento_id") or "").strip()
@@ -309,6 +309,10 @@ async def index_document_vectors(
             content_hash = str(c.get("content_hash") or compute_content_hash(markdown)).strip()
             hash_model_id = EMBEDDING_HASH_MODEL_ID or EMBEDDING_MODEL
             embed_hash = compute_embed_hash(content_hash, model_id=hash_model_id)
+            raw_ver = c.get("version", payload.get("version", 1))
+            version = max(1, int(raw_ver)) if raw_ver is not None else 1
+            raw_expected = c.get("expected_version", payload.get("expected_version"))
+            expected_version = int(raw_expected) if raw_expected is not None else None
             record = HybridVectorRecord(
                 id=point_id,
                 parent_id=documento_id,
@@ -328,9 +332,14 @@ async def index_document_vectors(
                 contenido_markdown=markdown,
                 content_hash=content_hash,
                 embed_hash=embed_hash,
+                version=version,
                 metadata={"orden": int(c.get("orden") or idx), "titulo": title},
             )
-            if repo.upsert_chunk(record):
+            if expected_version is not None:
+                upserted = repo.upsert_chunk(record, expected_version=expected_version)
+            else:
+                upserted = repo.upsert_chunk(record)
+            if upserted:
                 indexed += 1
         return {
             "success": True,
@@ -338,6 +347,18 @@ async def index_document_vectors(
             "total": len(cards),
             "collection": repo.collection,
         }
+    except VectorVersionConflictError:
+        logger.warning(
+            "Conflicto de versión optimista en /api/vector/index-document [correlation_id=%s]",
+            correlation_id,
+        )
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "Conflicto de versión al indexar el documento (escritura obsoleta descartada).",
+                "correlation_id": correlation_id,
+            },
+        )
     except EmbeddingDimensionError:
         logger.exception("Dimensión de embedding inválida [correlation_id=%s]", correlation_id)
         raise HTTPException(
