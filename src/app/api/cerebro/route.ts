@@ -96,13 +96,16 @@ export async function POST(request: NextRequest) {
     if (body.action === "generate_quiz") {
       const topics = body.selectedTopics ?? body.topics ?? [];
       const cacheKey = buildKnowledgeCacheKey({
+        tenantId,
         action: "generate_quiz",
         topics,
         difficulty: body.difficulty,
+        numQuestions: body.numQuestions,
+        mode: body.mode,
         promptVersion: "v2",
       });
 
-      const cached = await getCachedJson<unknown>(cacheKey);
+      const cached = cacheKey ? await getCachedJson<unknown>(cacheKey) : null;
       if (cached) {
         return NextResponse.json(cached, {
           headers: { "X-Cache-Hit": "true" },
@@ -131,7 +134,9 @@ export async function POST(request: NextRequest) {
 
       const pyData = await pyRes.json();
       const result = pyData.questions || pyData;
-      await setCachedJson(cacheKey, result, 86400);
+      if (cacheKey) {
+        await setCachedJson(cacheKey, result, 86400);
+      }
 
       return NextResponse.json(result, {
         headers: { "X-Cache-Hit": "false", "X-Trace-Id": traceId },
@@ -143,6 +148,7 @@ export async function POST(request: NextRequest) {
     const isBaseQuery = !body.sessionId || body.sessionId === "default";
     const chatCacheKey = isBaseQuery
       ? buildKnowledgeCacheKey({
+          tenantId,
           action: "chat",
           topics: body.topics,
           query: queryText,
