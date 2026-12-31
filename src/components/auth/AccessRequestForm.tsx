@@ -116,10 +116,14 @@ export default function AccessRequestForm({
       </div>
 
       <div>
-        <label className="block text-xs font-bold text-slate-500 mb-1 uppercase tracking-wider">
+        <label
+          htmlFor={`full-name-${requestedRole}`}
+          className="block text-xs font-bold text-slate-500 mb-1 uppercase tracking-wider"
+        >
           Nombre completo
         </label>
         <input
+          id={`full-name-${requestedRole}`}
           type="text"
           required
           disabled={submitting}
@@ -133,10 +137,14 @@ export default function AccessRequestForm({
       </div>
 
       <div>
-        <label className="block text-xs font-bold text-slate-500 mb-1 uppercase tracking-wider">
+        <label
+          htmlFor={`email-${requestedRole}`}
+          className="block text-xs font-bold text-slate-500 mb-1 uppercase tracking-wider"
+        >
           Correo electrónico
         </label>
         <input
+          id={`email-${requestedRole}`}
           type="email"
           required
           disabled={submitting}
@@ -149,10 +157,14 @@ export default function AccessRequestForm({
       </div>
 
       <div>
-        <label className="block text-xs font-bold text-slate-500 mb-1 uppercase tracking-wider">
+        <label
+          htmlFor={`institution-${requestedRole}`}
+          className="block text-xs font-bold text-slate-500 mb-1 uppercase tracking-wider"
+        >
           Centro / Institución {isTeacher ? '(recomendado)' : '(opcional)'}
         </label>
         <input
+          id={`institution-${requestedRole}`}
           type="text"
           disabled={submitting}
           maxLength={160}
@@ -164,10 +176,14 @@ export default function AccessRequestForm({
       </div>
 
       <div>
-        <label className="block text-xs font-bold text-slate-500 mb-1 uppercase tracking-wider">
+        <label
+          htmlFor={`notes-${requestedRole}`}
+          className="block text-xs font-bold text-slate-500 mb-1 uppercase tracking-wider"
+        >
           Notas (opcional)
         </label>
         <textarea
+          id={`notes-${requestedRole}`}
           rows={2}
           disabled={submitting}
           maxLength={600}
