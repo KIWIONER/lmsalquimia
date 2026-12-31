@@ -11,7 +11,11 @@ export interface ChatMessage {
   status?: 'pending' | 'done' | 'error';
 }
 
+export type ChatMode = 'chat' | 'card_quiz' | 'card_summary' | 'card_highlight';
+
 export interface ChatContext {
+  mode?: ChatMode;
+  displayLabel?: string;
   isTestRequest?: boolean;
   isHighlightRequest?: boolean;
   isTestContinuation?: boolean;
@@ -142,6 +146,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const isTestContinuation = context.isTestContinuation === true;
     const isOptionSelect = context.isOptionSelect === true;
     const totalQuestions = DEFAULT_TEST_QUESTIONS;
+    const effectiveMode: ChatMode =
+      isTestRequest || isOptionSelect || isTestContinuation
+        ? 'card_quiz'
+        : isHighlightRequest
+          ? 'card_highlight'
+          : isSummaryRequest
+            ? 'card_summary'
+            : (context.mode ?? 'chat');
 
     // ── Iniciar sesión nueva para un test fresco ──
     if (isTestRequest) {
@@ -170,7 +182,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
         addMessage({ id: pendingInfoId, role: 'system_info', content: infoText, status: 'pending' });
       }
     } else {
-      addMessage({ role: 'user', content: text });
+      const visibleText =
+        context.displayLabel?.trim() ||
+        (effectiveMode === 'card_quiz'
+          ? 'Mini-test de la tarjeta'
+          : effectiveMode === 'card_summary'
+            ? 'Resumen de la tarjeta'
+            : effectiveMode === 'card_highlight'
+              ? 'Subrayado clave de la tarjeta'
+              : text);
+      addMessage({ role: 'user', content: visibleText });
     }
 
     const resolvePendingInfo = (status: 'done' | 'error', finalContent?: string) => {
@@ -193,58 +214,36 @@ export const useChatStore = create<ChatState>((set, get) => ({
       ? freshStateUpdated.testQuestionCount + 1
       : freshStateUpdated.testQuestionCount;
 
-    let aiInput = '';
     let sessionId =
       context.sessionId ||
       (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? `anon-${crypto.randomUUID()}`
         : `anon-${Date.now()}`);
 
+    const cardId = (context.targetBlockId || freshStateUpdated.activeTestingCardId || '').trim() || undefined;
+    const rawCardText =
+      effectiveMode === 'card_quiz' && (isOptionSelect || isTestContinuation)
+        ? freshStateUpdated.activeTestContent || context.blockContent || ''
+        : context.blockContent || '';
+    const cardText = effectiveMode !== 'chat' && rawCardText ? rawCardText.slice(0, 12000) : undefined;
+
+    let aiInput: string;
     if (isTestRequest) {
       sessionId = freshStateUpdated.activeTestSessionId || `test-${Date.now()}`;
-      aiInput = `Genera la pregunta 1 de ${totalQuestions} de opción múltiple en castellano basada únicamente en este contenido de la lección:
-"""
-${context.blockContent}
-"""
-
-Incluye 4 opciones estructuradas a), b), c), d) en líneas separadas.`;
+      aiInput = `Genera la pregunta 1 de ${totalQuestions} del mini-test de esta tarjeta.`;
     } else if (isOptionSelect || isTestContinuation) {
       sessionId = freshStateUpdated.activeTestSessionId || `test-resume-${Date.now()}`;
       const isFinalEvaluation = currentQuestionNum > totalQuestions;
-      const lastAssistantMsg = [...freshStateUpdated.messages].reverse().find(m => m.role === 'assistant');
-      const previousQuestionText = lastAssistantMsg ? lastAssistantMsg.content : 'Pregunta previa no encontrada.';
-
-      aiInput = `Evalúa la respuesta del alumno a la pregunta ${currentQuestionNum - 1} de ${totalQuestions} usando solo este contenido:
-"""
-${freshStateUpdated.activeTestContent}
-"""
-
-Pregunta formulada:
-"""
-${previousQuestionText}
-"""
-
-Respuesta seleccionada: "${text}"
-
-Incluye la etiqueta exacta "[[CORRECTA: X]]" (sustituyendo X por a, b, c o d) en una línea nueva y explica brevemente por qué.
-${
-  isFinalEvaluation
-    ? 'Es la evaluación final: no redactes más preguntas y termina con [[COMPLETADO]].'
-    : `A continuación redacta la pregunta ${currentQuestionNum} de ${totalQuestions} con 4 opciones a), b), c), d) en líneas separadas.`
-}`;
+      const lastAssistantMsg = [...freshStateUpdated.messages].reverse().find((m) => m.role === 'assistant');
+      const previousQuestionSnippet = lastAssistantMsg ? lastAssistantMsg.content.slice(0, 600) : '';
+      aiInput = isFinalEvaluation
+        ? `Evalúa la respuesta final (pregunta ${currentQuestionNum - 1} de ${totalQuestions}). Pregunta: ${previousQuestionSnippet}. Respuesta del alumno: "${text}".`
+        : `Evalúa la pregunta ${currentQuestionNum - 1} de ${totalQuestions} y formula la pregunta ${currentQuestionNum} de ${totalQuestions}. Pregunta previa: ${previousQuestionSnippet}. Respuesta del alumno: "${text}".`;
     } else if (isHighlightRequest) {
-      aiInput = `Analiza el siguiente texto y extrae las 15-20 frases más importantes y representativas:
-"""
-${context.blockContent}
-"""
-Responde solo con: [[REFS: frase literal 1 | frase literal 2 | ... | frase literal 20]]`;
+      aiInput = 'Extrae las frases clave para subrayar esta tarjeta.';
     } else if (isSummaryRequest) {
-      aiInput = `Resume únicamente este texto en máximo 5 frases clave, sin añadir información externa:
-"""
-${context.blockContent}
-"""`;
+      aiInput = 'Resume los puntos clave de esta tarjeta.';
     } else {
-      // Chat normal: enviar solo la pregunta del usuario (el system_prompt reside en cerebro-py)
       aiInput = text;
     }
 
@@ -258,8 +257,11 @@ ${context.blockContent}
 
       const payload = {
         action: 'chat' as const,
+        mode: effectiveMode,
         chatInput: aiInput,
         sessionId,
+        ...(cardId ? { card_id: cardId } : {}),
+        ...(cardText !== undefined ? { card_text: cardText } : {}),
         ...(uniqueTopics.length > 0 ? { topics: uniqueTopics } : {}),
       };
 

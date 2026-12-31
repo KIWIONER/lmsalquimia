@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useUIStore } from "../../store/uiStore";
-import { DEFAULT_TEST_QUESTIONS, useChatStore } from "../../store/chatStore";
+import { useChatStore } from "../../store/chatStore";
 import { useLessonCards, LessonBlock } from "./hooks/useLessonCards";
 import { useTextHighlighter } from "./hooks/useTextHighlighter";
 import { LessonTocSidebar } from "./components/LessonTocSidebar";
@@ -161,14 +161,28 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
 
     const handleStartTest = (block: LessonBlock) => {
         useChatStore.getState().setActiveTestingCardId(String(block.id));
-        const prompt = `Por favor, genera un mini-test adaptativo de ${DEFAULT_TEST_QUESTIONS} preguntas de opción múltiple basado exclusivamente en el siguiente contenido:\n\n### ${block.titulo}\n${block.contenido}`;
-        sendMessage(prompt, { isTestRequest: true, targetBlockId: String(block.id), blockContent: block.contenido, current_slug: unitName });
+        const label = `Mini-test · ${block.titulo}`;
+        sendMessage(label, {
+            mode: "card_quiz",
+            displayLabel: label,
+            isTestRequest: true,
+            targetBlockId: String(block.id),
+            blockContent: block.contenido,
+            current_slug: unitName,
+        });
     };
 
     const handleSummarize = (block: LessonBlock) => {
         useChatStore.getState().markCardSummarized(String(block.id));
-        const prompt = `Por favor, elabora un resumen ejecutivo de alta densidad y puntos clave de la siguiente tarjeta:\n\n### ${block.titulo}\n${block.contenido}`;
-        sendMessage(prompt, { isTestRequest: false, targetBlockId: String(block.id), blockContent: block.contenido, current_slug: unitName });
+        const label = `Resumen · ${block.titulo}`;
+        sendMessage(label, {
+            mode: "card_summary",
+            displayLabel: label,
+            isTestRequest: false,
+            targetBlockId: String(block.id),
+            blockContent: block.contenido,
+            current_slug: unitName,
+        });
     };
 
     if (loading) {
