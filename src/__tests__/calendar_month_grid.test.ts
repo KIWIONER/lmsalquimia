@@ -3,8 +3,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { CalendarEventRecord } from '@/lib/calendar/icsGenerator';
 import {
+  addDaysToDateKey,
   buildMonthGrid,
+  formatDayHeadingEs,
   formatMonthYearEs,
+  formatWeekRangeEs,
+  getWeekDays,
   groupEventsByDateKey,
   toDateTimeLocalInputValue,
   WEEKDAY_LABELS_ES,
@@ -54,14 +58,32 @@ describe('Calendario mensual · monthGrid (lunes primero)', () => {
     expect(toDateTimeLocalInputValue('2027-01-15', 10, 0)).toBe('2027-01-15T10:00');
   });
 
-  it('CalendarWorkspace expone conmutador Mes/Lista, detalle del día y accesibilidad', () => {
+  it('calcula la semana empezando en lunes incluso en cambio de año y formatea el rango', () => {
+    const crossYear = getWeekDays('2026-12-31');
+    expect(crossYear).toHaveLength(7);
+    expect(crossYear[0].dateKey).toBe('2026-12-28');
+    expect(crossYear[6].dateKey).toBe('2027-01-03');
+    expect(formatWeekRangeEs(crossYear)).toBe('28 dic 2026 – 3 ene 2027');
+
+    const sameMonth = getWeekDays('2027-01-06');
+    expect(sameMonth[0].dateKey).toBe('2027-01-04');
+    expect(sameMonth[6].dateKey).toBe('2027-01-10');
+    expect(formatWeekRangeEs(sameMonth)).toBe('4 – 10 ene 2027');
+
+    expect(addDaysToDateKey('2026-12-31', 7)).toBe('2027-01-07');
+    expect(formatDayHeadingEs('2026-12-31')).toBe('Jueves, 31 de diciembre de 2026');
+  });
+
+  it('CalendarWorkspace expone conmutador Mes/Semana/Lista, detalle del día y accesibilidad', () => {
     const source = readFileSync(
       resolve(process.cwd(), 'src/components/calendar/CalendarWorkspace.tsx'),
       'utf8'
     );
-    expect(source).toContain("useState<'month' | 'list'>('month')");
-    expect(source).toContain('aria-label="Mes anterior"');
-    expect(source).toContain('aria-label="Mes siguiente"');
+    expect(source).toContain("useState<'month' | 'week' | 'list'>('month')");
+    expect(source).toContain('Semana anterior');
+    expect(source).toContain('Semana siguiente');
+    expect(source).toContain('Mes anterior');
+    expect(source).toContain('Mes siguiente');
     expect(source).toContain('Evento este día');
     expect(source).toContain('Exportar ICS');
     expect(source).toContain('Añadir Evento');

@@ -13,10 +13,14 @@ import {
 } from 'lucide-react';
 import type { CalendarEventRecord } from '@/lib/calendar/icsGenerator';
 import {
+  addDaysToDateKey,
   buildMonthGrid,
   formatDayHeadingEs,
   formatMonthYearEs,
+  formatWeekRangeEs,
+  getWeekDays,
   groupEventsByDateKey,
+  parseLocalDateKey,
   toDateTimeLocalInputValue,
   toLocalDateKey,
   WEEKDAY_LABELS_ES,
@@ -67,7 +71,7 @@ export default function CalendarWorkspace({
   const today = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => toLocalDateKey(today), [today]);
 
-  const [viewMode, setViewMode] = useState<'month' | 'list'>('month');
+  const [viewMode, setViewMode] = useState<'month' | 'week' | 'list'>('month');
   const [cursorYear, setCursorYear] = useState(today.getFullYear());
   const [cursorMonth, setCursorMonth] = useState(today.getMonth());
   const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
@@ -111,11 +115,23 @@ export default function CalendarWorkspace({
     [cursorYear, cursorMonth]
   );
 
+  const weekDays = useMemo(() => getWeekDays(selectedDateKey), [selectedDateKey]);
   const eventsByDate = useMemo(() => groupEventsByDateKey(events), [events]);
   const selectedDayEvents = eventsByDate[selectedDateKey] ?? [];
-  const monthLabel = formatMonthYearEs(cursorYear, cursorMonth);
+  const headerRangeLabel =
+    viewMode === 'week'
+      ? formatWeekRangeEs(weekDays)
+      : formatMonthYearEs(cursorYear, cursorMonth);
 
-  const handlePrevMonth = () => {
+  const handlePrev = () => {
+    if (viewMode === 'week') {
+      const nextKey = addDaysToDateKey(selectedDateKey, -7);
+      const nextDate = parseLocalDateKey(nextKey);
+      setSelectedDateKey(nextKey);
+      setCursorYear(nextDate.getFullYear());
+      setCursorMonth(nextDate.getMonth());
+      return;
+    }
     if (cursorMonth === 0) {
       setCursorYear((y) => y - 1);
       setCursorMonth(11);
@@ -124,7 +140,15 @@ export default function CalendarWorkspace({
     }
   };
 
-  const handleNextMonth = () => {
+  const handleNext = () => {
+    if (viewMode === 'week') {
+      const nextKey = addDaysToDateKey(selectedDateKey, 7);
+      const nextDate = parseLocalDateKey(nextKey);
+      setSelectedDateKey(nextKey);
+      setCursorYear(nextDate.getFullYear());
+      setCursorMonth(nextDate.getMonth());
+      return;
+    }
     if (cursorMonth === 11) {
       setCursorYear((y) => y + 1);
       setCursorMonth(0);
@@ -233,22 +257,22 @@ export default function CalendarWorkspace({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handlePrevMonth}
-            aria-label="Mes anterior"
+            onClick={handlePrev}
+            aria-label={viewMode === 'week' ? 'Semana anterior' : 'Mes anterior'}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
           >
             <ChevronLeft size={14} aria-hidden="true" />
             <span className="hidden sm:inline">Anterior</span>
           </button>
 
-          <h2 className="text-sm sm:text-base font-black text-slate-900 min-w-[140px] text-center">
-            {monthLabel}
+          <h2 className="text-sm sm:text-base font-black text-slate-900 min-w-[165px] text-center">
+            {headerRangeLabel}
           </h2>
 
           <button
             type="button"
-            onClick={handleNextMonth}
-            aria-label="Mes siguiente"
+            onClick={handleNext}
+            aria-label={viewMode === 'week' ? 'Semana siguiente' : 'Mes siguiente'}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
           >
             <span className="hidden sm:inline">Siguiente</span>
@@ -285,6 +309,23 @@ export default function CalendarWorkspace({
           </button>
           <button
             type="button"
+            onClick={() => {
+              const d = parseLocalDateKey(selectedDateKey);
+              setCursorYear(d.getFullYear());
+              setCursorMonth(d.getMonth());
+              setViewMode('week');
+            }}
+            aria-pressed={viewMode === 'week'}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-colors ${
+              viewMode === 'week'
+                ? 'bg-white text-slate-900 shadow-2xs'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Semana
+          </button>
+          <button
+            type="button"
             onClick={() => setViewMode('list')}
             aria-pressed={viewMode === 'list'}
             className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-colors ${
@@ -313,107 +354,184 @@ export default function CalendarWorkspace({
         <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center text-xs font-bold text-slate-500 uppercase tracking-wider">
           Cargando eventos...
         </div>
-      ) : viewMode === 'month' ? (
+      ) : viewMode === 'month' || viewMode === 'week' ? (
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-4 items-start">
-          {/* Cuadrícula mensual */}
-          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-            <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50">
-              {WEEKDAY_LABELS_ES.map((label) => (
-                <div
-                  key={label}
-                  className="py-2 text-center text-[10px] sm:text-xs font-black uppercase tracking-wider text-slate-500"
-                >
-                  {label}
-                </div>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-7 divide-x divide-y divide-slate-100">
-              {gridCells.map((cell) => {
-                const dayEvents = eventsByDate[cell.dateKey] ?? [];
-                const isToday = cell.dateKey === todayKey;
-                const isSelected = cell.dateKey === selectedDateKey;
-                const overflowCount = Math.max(0, dayEvents.length - 3);
-
-                return (
-                  <button
-                    key={cell.dateKey}
-                    type="button"
-                    onClick={() => setSelectedDateKey(cell.dateKey)}
-                    aria-label={`${formatDayHeadingEs(cell.dateKey)}, ${dayEvents.length} evento(s)`}
-                    aria-pressed={isSelected}
-                    className={`min-h-[56px] sm:min-h-[96px] lg:min-h-[112px] p-1 sm:p-2 text-left flex flex-col gap-1 transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-medical-green-500 ${
-                      isSelected
-                        ? 'bg-emerald-50/70'
-                        : cell.isCurrentMonth
-                          ? 'bg-white hover:bg-slate-50'
-                          : 'bg-slate-50/60 text-slate-400 hover:bg-slate-100/70'
-                    }`}
+          {viewMode === 'month' ? (
+            /* Cuadrícula mensual */
+            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+              <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50">
+                {WEEKDAY_LABELS_ES.map((label) => (
+                  <div
+                    key={label}
+                    className="py-2 text-center text-[10px] sm:text-xs font-black uppercase tracking-wider text-slate-500"
                   >
-                    <div className="flex items-center justify-between w-full">
-                      <span
-                        className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-[11px] font-bold ${
-                          isToday
-                            ? 'bg-medical-green-600 text-white'
-                            : cell.isCurrentMonth
-                              ? 'text-slate-800'
-                              : 'text-slate-400'
-                        }`}
-                      >
-                        {cell.dayNumber}
-                      </span>
-                      {dayEvents.length > 0 && (
-                        <span className="sm:hidden text-[10px] font-bold text-slate-500">
-                          {dayEvents.length}
-                        </span>
-                      )}
-                    </div>
+                    {label}
+                  </div>
+                ))}
+              </div>
 
-                    {/* Móvil: puntos de color compactos sin overflow */}
-                    {dayEvents.length > 0 && (
-                      <div className="flex flex-wrap gap-1 sm:hidden">
-                        {dayEvents.slice(0, 4).map((evt) => {
+              <div className="grid grid-cols-7 divide-x divide-y divide-slate-100">
+                {gridCells.map((cell) => {
+                  const dayEvents = eventsByDate[cell.dateKey] ?? [];
+                  const isToday = cell.dateKey === todayKey;
+                  const isSelected = cell.dateKey === selectedDateKey;
+                  const overflowCount = Math.max(0, dayEvents.length - 3);
+
+                  return (
+                    <button
+                      key={cell.dateKey}
+                      type="button"
+                      onClick={() => setSelectedDateKey(cell.dateKey)}
+                      aria-label={`${formatDayHeadingEs(cell.dateKey)}, ${dayEvents.length} evento(s)`}
+                      aria-pressed={isSelected}
+                      className={`min-h-[56px] sm:min-h-[96px] lg:min-h-[112px] p-1 sm:p-2 text-left flex flex-col gap-1 transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-medical-green-500 ${
+                        isSelected
+                          ? 'bg-emerald-50/70'
+                          : cell.isCurrentMonth
+                            ? 'bg-white hover:bg-slate-50'
+                            : 'bg-slate-50/60 text-slate-400 hover:bg-slate-100/70'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full">
+                        <span
+                          className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-[11px] font-bold ${
+                            isToday
+                              ? 'bg-medical-green-600 text-white'
+                              : cell.isCurrentMonth
+                                ? 'text-slate-800'
+                                : 'text-slate-400'
+                          }`}
+                        >
+                          {cell.dayNumber}
+                        </span>
+                        {dayEvents.length > 0 && (
+                          <span className="sm:hidden text-[10px] font-bold text-slate-500">
+                            {dayEvents.length}
+                          </span>
+                        )}
+                      </div>
+
+                      {dayEvents.length > 0 && (
+                        <div className="flex flex-wrap gap-1 sm:hidden">
+                          {dayEvents.slice(0, 4).map((evt) => {
+                            const meta = TYPE_META[evt.event_type] ?? TYPE_META.study;
+                            return (
+                              <span
+                                key={evt.id}
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  evt.is_cancelled ? 'bg-slate-300' : meta.dotCls
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div className="hidden sm:flex flex-col gap-1 w-full min-w-0">
+                        {dayEvents.slice(0, 3).map((evt) => {
                           const meta = TYPE_META[evt.event_type] ?? TYPE_META.study;
                           return (
                             <span
                               key={evt.id}
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                evt.is_cancelled ? 'bg-slate-300' : meta.dotCls
+                              className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold truncate w-full ${
+                                evt.is_cancelled
+                                  ? 'bg-slate-100 text-slate-400 border-slate-200 line-through'
+                                  : meta.chipCls
                               }`}
-                            />
+                            >
+                              {evt.title}
+                            </span>
                           );
                         })}
-                      </div>
-                    )}
-
-                    {/* Escritorio: chips de evento */}
-                    <div className="hidden sm:flex flex-col gap-1 w-full min-w-0">
-                      {dayEvents.slice(0, 3).map((evt) => {
-                        const meta = TYPE_META[evt.event_type] ?? TYPE_META.study;
-                        return (
-                          <span
-                            key={evt.id}
-                            className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold truncate w-full ${
-                              evt.is_cancelled
-                                ? 'bg-slate-100 text-slate-400 border-slate-200 line-through'
-                                : meta.chipCls
-                            }`}
-                          >
-                            {evt.title}
+                        {overflowCount > 0 && (
+                          <span className="text-[10px] font-bold text-slate-500 px-1">
+                            +{overflowCount} más
                           </span>
-                        );
-                      })}
-                      {overflowCount > 0 && (
-                        <span className="text-[10px] font-bold text-slate-500 px-1">
-                          +{overflowCount} más
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            /* Cuadrícula semanal (7 columnas en desktop, lista vertical por días en móvil) */
+            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+              <div className="grid grid-cols-1 md:grid-cols-7 divide-y md:divide-y-0 md:divide-x divide-slate-100">
+                {weekDays.map((cell, idx) => {
+                  const dayEvents = eventsByDate[cell.dateKey] ?? [];
+                  const isToday = cell.dateKey === todayKey;
+                  const isSelected = cell.dateKey === selectedDateKey;
+                  const weekdayLabel = WEEKDAY_LABELS_ES[idx] ?? '';
+
+                  return (
+                    <div
+                      key={cell.dateKey}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedDateKey(cell.dateKey)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedDateKey(cell.dateKey);
+                        }
+                      }}
+                      aria-label={`${formatDayHeadingEs(cell.dateKey)}, ${dayEvents.length} evento(s)`}
+                      aria-pressed={isSelected}
+                      className={`p-3 md:p-2 md:min-h-[260px] flex flex-col gap-2 cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-medical-green-500 ${
+                        isSelected ? 'bg-emerald-50/70' : 'bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex md:flex-col items-center md:items-start justify-between gap-1 border-b border-slate-100 pb-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                          {weekdayLabel}
                         </span>
+                        <span
+                          className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-xs font-bold ${
+                            isToday ? 'bg-medical-green-600 text-white' : 'text-slate-900'
+                          }`}
+                        >
+                          {cell.dayNumber}
+                        </span>
+                      </div>
+
+                      {dayEvents.length === 0 ? (
+                        <p className="text-[11px] text-slate-400">Sin eventos</p>
+                      ) : (
+                        <div className="flex flex-col gap-1.5 min-w-0">
+                          {dayEvents.map((evt) => {
+                            const meta = TYPE_META[evt.event_type] ?? TYPE_META.study;
+                            const timeLabel = new Date(evt.starts_at).toLocaleTimeString('es-ES', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            });
+                            return (
+                              <div
+                                key={evt.id}
+                                className={`rounded-lg border px-2 py-1.5 text-[11px] space-y-0.5 ${
+                                  evt.is_cancelled
+                                    ? 'bg-slate-100 text-slate-400 border-slate-200 line-through'
+                                    : meta.chipCls
+                                }`}
+                              >
+                                <div className="font-bold text-[10px] opacity-80">
+                                  {timeLabel}
+                                  {evt.is_cancelled ? ' · Cancelado' : ''}
+                                </div>
+                                <div className="font-semibold break-words leading-tight">
+                                  {evt.title}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
                       )}
                     </div>
-                  </button>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Panel de detalle del día seleccionado */}
           <aside
@@ -425,7 +543,7 @@ export default function CalendarWorkspace({
                 <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
                   Día seleccionado
                 </p>
-                <h3 className="text-sm font-black text-slate-900 capitalize mt-0.5 break-words">
+                <h3 className="text-sm font-black text-slate-900 mt-0.5 break-words">
                   {formatDayHeadingEs(selectedDateKey)}
                 </h3>
               </div>

@@ -43,12 +43,85 @@ export function formatDayHeadingEs(dateKey: string): string {
   const [y, m, d] = dateKey.split('-').map(Number);
   if (!y || !m || !d) return dateKey;
   const date = new Date(y, m - 1, d);
-  return date.toLocaleDateString('es-ES', {
+  const formatted = date.toLocaleDateString('es-ES', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
   });
+  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+}
+
+const SHORT_MONTH_ES = [
+  'ene',
+  'feb',
+  'mar',
+  'abr',
+  'may',
+  'jun',
+  'jul',
+  'ago',
+  'sep',
+  'oct',
+  'nov',
+  'dic',
+] as const;
+
+export function parseLocalDateKey(dateKey: string): Date {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  if (!y || !m || !d) return new Date();
+  return new Date(y, m - 1, d);
+}
+
+export function addDaysToDateKey(dateKey: string, deltaDays: number): string {
+  const date = parseLocalDateKey(dateKey);
+  date.setDate(date.getDate() + deltaDays);
+  return toLocalDateKey(date);
+}
+
+/**
+ * Devuelve los 7 días (lunes → domingo) de la semana que contiene `anchorDateKey`.
+ */
+export function getWeekDays(anchorDateKey: string): MonthGridCell[] {
+  const anchor = parseLocalDateKey(anchorDateKey);
+  const offsetFromMonday = (anchor.getDay() + 6) % 7;
+  const monday = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - offsetFromMonday);
+  const anchorMonth = anchor.getMonth();
+  const anchorYear = anchor.getFullYear();
+
+  const days: MonthGridCell[] = [];
+  for (let i = 0; i < 7; i += 1) {
+    const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+    days.push({
+      dateKey: toLocalDateKey(d),
+      date: d,
+      dayNumber: d.getDate(),
+      isCurrentMonth: d.getFullYear() === anchorYear && d.getMonth() === anchorMonth,
+    });
+  }
+  return days;
+}
+
+/**
+ * Formatea el rango semanal en español:
+ * - Mismo mes/año: `4 – 10 ene 2027`
+ * - Distinto mes, mismo año: `28 sep – 4 oct 2026`
+ * - Distinto año: `28 dic 2026 – 3 ene 2027`
+ */
+export function formatWeekRangeEs(weekDays: MonthGridCell[]): string {
+  if (weekDays.length === 0) return '';
+  const start = weekDays[0].date;
+  const end = weekDays[weekDays.length - 1].date;
+  const sm = SHORT_MONTH_ES[start.getMonth()] ?? '';
+  const em = SHORT_MONTH_ES[end.getMonth()] ?? '';
+
+  if (start.getFullYear() !== end.getFullYear()) {
+    return `${start.getDate()} ${sm} ${start.getFullYear()} – ${end.getDate()} ${em} ${end.getFullYear()}`;
+  }
+  if (start.getMonth() !== end.getMonth()) {
+    return `${start.getDate()} ${sm} – ${end.getDate()} ${em} ${end.getFullYear()}`;
+  }
+  return `${start.getDate()} – ${end.getDate()} ${em} ${end.getFullYear()}`;
 }
 
 export function toDateTimeLocalInputValue(
