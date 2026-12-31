@@ -71,7 +71,7 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
     useEffect(() => {
         initChatIfNeeded({ 
             role: 'assistant', 
-            content: `Hola. Soy Cerebro, tu tutor inteligente de Alquimia. Te acompaño durante toda tu navegación, listo para resolver dudas en cualquier tema.` 
+            content: `Hola. Soy el Profesor Alquimia, tu tutor científico. Te acompaño durante tu estudio para resolver dudas sobre el temario.` 
         });
     }, [initChatIfNeeded]);
 
@@ -202,7 +202,7 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
                         {isAlerting && <div className="absolute -top-1 -right-1 w-3 h-3 bg-red-500 border-2 border-white rounded-full"></div>}
                     </div>
                     <div className="flex flex-col">
-                        <span className="font-bold text-xs text-medical-green-900 tracking-tight">Agente Alquimia</span>
+                        <span className="font-bold text-xs text-medical-green-900 tracking-tight">Profesor Alquimia</span>
                         <span className="text-[10px] text-medical-green-600 font-medium">Conectado • IA activa</span>
                     </div>
                 </div>
@@ -315,6 +315,22 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
                                                     </ReactMarkdown>
                                                 </div>
                                                 
+                                                {/* CITAS ESTRUCTURADAS DEL TEMARIO */}
+                                                {Array.isArray(msg.citations) && msg.citations.length > 0 && (
+                                                    <div className="mt-3 pt-2.5 border-t border-slate-200/70 flex flex-wrap gap-1.5" aria-label="Fuentes citadas">
+                                                        {msg.citations.map((cite, citeIdx) => (
+                                                            <span
+                                                                key={`${cite.documento_id || cite.titulo}-${cite.pagina_inicio}-${citeIdx}`}
+                                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-semibold text-slate-600"
+                                                                title={cite.unidad || cite.titulo}
+                                                            >
+                                                                <span className="truncate max-w-[160px]">{cite.titulo || cite.unidad}</span>
+                                                                <span className="text-slate-400">· pág. {cite.pagina_inicio}</span>
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                )}
+
                                                 {/* BOTONES INTERACTIVOS A/B/C/D */}
                                                 {isInteractive && (
                                                     <div className="mt-4 flex flex-col gap-2 animate-in fade-in slide-in-from-bottom-2 duration-500">

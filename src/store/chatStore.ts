@@ -3,15 +3,23 @@ import { formatApiErrorForDisplay, parseApiError } from '@/lib/shared/apiError';
 
 export const DEFAULT_TEST_QUESTIONS = 3;
 
+export type ChatMode = 'chat' | 'card_quiz' | 'card_summary' | 'card_highlight';
+
+export interface ChatCitation {
+  documento_id: string;
+  titulo: string;
+  unidad: string;
+  pagina_inicio: number;
+}
+
 export interface ChatMessage {
   id?: string;
   role: 'user' | 'assistant' | 'system_info';
   content: string;
   isProactive?: boolean;
   status?: 'pending' | 'done' | 'error';
+  citations?: ChatCitation[];
 }
-
-export type ChatMode = 'chat' | 'card_quiz' | 'card_summary' | 'card_highlight';
 
 export interface ChatContext {
   mode?: ChatMode;
@@ -255,6 +263,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
       ].filter((t): t is string => t.length > 0);
       const uniqueTopics = [...new Set(topicCandidates)].slice(0, 20);
 
+      const priorHistory = freshStateUpdated.messages
+        .filter(
+          (m): m is ChatMessage & { role: 'user' | 'assistant' } =>
+            (m.role === 'user' || m.role === 'assistant') &&
+            typeof m.content === 'string' &&
+            m.content.trim().length > 0 &&
+            !m.content.startsWith('⚠️')
+        )
+        .slice(-7, -1)
+        .map((m) => ({
+          role: m.role,
+          content: m.content.trim().slice(0, 4000),
+        }));
+
       const payload = {
         action: 'chat' as const,
         mode: effectiveMode,
@@ -262,6 +284,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         sessionId,
         ...(cardId ? { card_id: cardId } : {}),
         ...(cardText !== undefined ? { card_text: cardText } : {}),
+        ...(priorHistory.length > 0 ? { history: priorHistory } : {}),
         ...(uniqueTopics.length > 0 ? { topics: uniqueTopics } : {}),
       };
 
@@ -323,8 +346,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
         aiText = aiText.replace(/\[\[COMPLETADO\]\]/gi, '').trim();
       }
 
+      const citations: ChatCitation[] = Array.isArray(data.citations)
+        ? (data.citations as ChatCitation[])
+        : [];
       resolvePendingInfo('done');
-      addMessage({ role: 'assistant', content: aiText });
+      addMessage({
+        role: 'assistant',
+        content: aiText,
+        ...(citations.length > 0 ? { citations } : {}),
+      });
     } catch {
       resolvePendingInfo('error', 'No se pudo completar la solicitud.');
       addMessage({
