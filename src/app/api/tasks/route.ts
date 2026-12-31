@@ -3,6 +3,7 @@ import { getAuthenticatedSession } from '@/lib/auth/sessionAuth';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
 import {
   CreateTaskSchema,
+  getEditableSubjectsForUser,
   resolveStrictTenantId,
   UpdateTaskStatusSchema,
   type TaskDTO,
@@ -127,8 +128,60 @@ export async function POST(request: NextRequest) {
 
     const staff = isStaff(session.role);
     const origin = staff ? 'teacher' : 'student';
-    const assignedTo = staff ? parsed.data.assigned_to ?? null : session.userId;
+    let subjectSlug: string | null = parsed.data.subject_slug?.trim() || null;
+    let assignedTo: string | null = session.userId;
     const gradingMode = staff ? parsed.data.grading_mode ?? 'numeric_10' : null;
+
+    if (staff) {
+      if (!subjectSlug) {
+        return NextResponse.json(
+          { error: 'Debes seleccionar una asignatura válida.' },
+          { status: 400 }
+        );
+      }
+
+      const editableSubjects = await getEditableSubjectsForUser(supabaseAdmin, {
+        userId: session.userId,
+        role: session.role === 'admin' ? 'admin' : 'teacher',
+        tenantId,
+      });
+      const allowedSubject = editableSubjects.find((s) => s.slug === subjectSlug);
+      if (!allowedSubject) {
+        return NextResponse.json(
+          { error: 'No tienes permisos de editor sobre la asignatura seleccionada.' },
+          { status: 403 }
+        );
+      }
+      subjectSlug = allowedSubject.slug;
+
+      if (parsed.data.audience === 'specific_student') {
+        if (!parsed.data.assigned_to) {
+          return NextResponse.json(
+            { error: 'Selecciona el alumno destinatario.' },
+            { status: 400 }
+          );
+        }
+        const { data: studentProfile } = await supabaseAdmin
+          .schema('lmsalquimia')
+          .from('profiles')
+          .select('id, tenant_id, role')
+          .eq('id', parsed.data.assigned_to)
+          .eq('tenant_id', tenantId)
+          .eq('role', 'student')
+          .maybeSingle();
+
+        if (!studentProfile?.id) {
+          return NextResponse.json(
+            { error: 'El alumno seleccionado no pertenece a tu centro.' },
+            { status: 403 }
+          );
+        }
+        assignedTo = String(studentProfile.id);
+      } else {
+        // Broadcast a todos los alumnos de la asignatura dentro del mismo tenant.
+        assignedTo = null;
+      }
+    }
 
     const { data, error } = await supabaseAdmin
       .schema('nutricionista')
@@ -137,13 +190,14 @@ export async function POST(request: NextRequest) {
         tenant_id: tenantId,
         created_by: session.userId,
         assigned_to: assignedTo,
-        subject_slug: parsed.data.subject_slug ?? null,
+        subject_slug: subjectSlug,
         origin,
         title: parsed.data.title,
         description: parsed.data.description ?? null,
         due_at: parsed.data.due_at ?? null,
         grading_mode: gradingMode,
         status: 'pending',
+        attachments: [],
       })
       .select('*')
       .single();
