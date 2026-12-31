@@ -127,7 +127,7 @@ export async function POST(request: NextRequest) {
 
       if (!pyRes.ok) {
         return NextResponse.json(
-          { error: "Error generando evaluación adaptativa en cerebro-py." },
+          { error: "No pudimos generar la evaluación adaptativa en este momento.", correlation_id: traceId },
           { status: pyRes.status, headers: { "X-Trace-Id": traceId } }
         );
       }
@@ -208,7 +208,7 @@ export async function POST(request: NextRequest) {
       });
       return NextResponse.json(
         {
-          error: "El servicio cerebro-py no pudo completar la consulta.",
+          error: "El asistente de estudio no pudo completar la consulta en este momento.",
           correlation_id: traceId,
         },
         { status: pyChatRes.status, headers: { "X-Trace-Id": traceId } }

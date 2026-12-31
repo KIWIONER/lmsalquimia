@@ -62,8 +62,8 @@ export default function LibraryExplorer({ modules }: LibraryExplorerProps) {
                 {mod.name}
               </h3>
               <p className="text-xs text-slate-400 mt-2 line-clamp-2 italic">
-                Contenido oficial del Grado Superior en Dietética sincronizado directamente desde la
-                base de datos nutricionista.
+                Contenido oficial del Grado Superior en Dietética sincronizado directamente con tu
+                plan de estudios.
               </p>
 
               {/* Progress Bar */}

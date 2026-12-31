@@ -21,8 +21,8 @@ import type {
 
 export function formatMutationWarnings(res: Pick<AdminApiResponse, 'qdrantWarning' | 's3Warning'>): string[] {
   const warnings: string[] = [];
-  if (res.qdrantWarning) warnings.push(`Qdrant: ${res.qdrantWarning}`);
-  if (res.s3Warning) warnings.push(`S3: ${res.s3Warning}`);
+  if (res.qdrantWarning) warnings.push(`Buscador del curso: ${res.qdrantWarning}`);
+  if (res.s3Warning) warnings.push(`Almacenamiento de archivos: ${res.s3Warning}`);
   return warnings;
 }
 
@@ -448,9 +448,9 @@ export function useDocumentEditor() {
       setSaveStatus('saved');
       alert(
         res.qdrantIndexed
-          ? `¡Unidad publicada para alumnos e indexada en Qdrant (${res.indexedCount} tarjetas)!`
-          : `¡Unidad publicada para alumnos! Aviso de indexación en Qdrant: ${
-              res.qdrantWarning || 'no se pudo confirmar la indexación en Qdrant.'
+          ? `¡Unidad publicada para alumnos e incorporada al buscador (${res.indexedCount} tarjetas)!`
+          : `¡Unidad publicada para alumnos! Aviso de sincronización del buscador: ${
+              res.qdrantWarning || 'no se pudo confirmar la actualización del buscador.'
             }`
       );
     } catch (err: unknown) {
@@ -487,7 +487,7 @@ export function useDocumentEditor() {
           `Unidad devuelta a borrador con avisos:\n- ${warnings.join('\n- ')}`
         );
       } else {
-        alert('Unidad devuelta a borrador y despublicada en Qdrant.');
+        alert('Unidad devuelta a borrador y retirada del buscador del curso.');
       }
     } catch (err: unknown) {
       alert('Error al despublicar la unidad: ' + getErrorMessage(err));

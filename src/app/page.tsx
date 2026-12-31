@@ -121,9 +121,9 @@ export default function HomePage() {
                   </div>
                 </div>
                 <div>
-                  <div className="text-xl font-black text-teal-700">AWS + RAG</div>
+                  <div className="text-xl font-black text-teal-700">Con citas</div>
                   <div className="text-xs font-medium text-slate-500 mt-0.5">
-                    S3, SQS, Lambda y Qdrant
+                    Respuestas basadas en tu temario
                   </div>
                 </div>
               </div>
@@ -140,7 +140,7 @@ export default function HomePage() {
                     </span>
                   </div>
                   <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[10px] font-black uppercase tracking-wider">
-                    Guardrail OK
+                    Revisión OK
                   </span>
                 </div>
 
@@ -178,7 +178,7 @@ export default function HomePage() {
                         Reducción Microbiana
                       </div>
                       <div className="text-lg font-black text-slate-900 mt-1">95–99%</div>
-                      <div className="text-[11px] text-slate-500">Cifra validada vs. PDF S3</div>
+                      <div className="text-[11px] text-slate-500">Cifra validada vs. PDF original</div>
                     </div>
                   </div>
 
@@ -233,9 +233,9 @@ export default function HomePage() {
             <div className="w-11 h-11 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center">
               <Layers className="w-5 h-5" />
             </div>
-            <h3 className="text-lg font-bold text-slate-900">Flujo Docente Human-in-the-Loop</h3>
+            <h3 className="text-lg font-bold text-slate-900">Flujo Docente con Revisión</h3>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Los nuevos temarios nacen en borrador oculto al alumno. El profesor revisa tarjeta a tarjeta junto al visor PDF en S3, edita en Editor o Markdown y publica al verificar el 100%.
+              Los nuevos temarios nacen en borrador oculto al alumno. El profesor revisa tarjeta a tarjeta junto al documento PDF original, edita en Editor o Markdown y publica al verificar el 100%.
             </p>
           </div>
 
@@ -243,9 +243,9 @@ export default function HomePage() {
             <div className="w-11 h-11 rounded-2xl bg-teal-50 border border-teal-200 text-teal-700 flex items-center justify-center">
               <Activity className="w-5 h-5" />
             </div>
-            <h3 className="text-lg font-bold text-slate-900">Micro-Learning y Tutor RAG</h3>
+            <h3 className="text-lg font-bold text-slate-900">Micro-Learning y Tutor de Estudio</h3>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Al publicar, el contenido queda disponible para estudio por tarjetas, mini-tests adaptativos e indexación vectorial híbrida en Qdrant para resolver dudas con contexto real.
+              Al publicar, el contenido queda disponible para estudio por tarjetas, mini-tests adaptativos y consultas al asistente para resolver dudas con contexto real del curso.
             </p>
           </div>
         </div>
@@ -272,7 +272,7 @@ export default function HomePage() {
             </div>
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 bg-slate-50 px-3.5 py-2 rounded-xl border border-slate-200 self-start">
               <Lock className="w-3.5 h-3.5 text-emerald-600" />
-              Supabase Auth &amp; RBAC
+              Acceso privado por rol
             </span>
           </div>
 
@@ -328,14 +328,14 @@ export default function HomePage() {
 
                 <h3 className="text-2xl font-black text-slate-900">Panel Docente</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Gestiona borradores, estructura nuevos PDFs en S3, edita tarjetas junto al documento original y
+                  Gestiona borradores, estructura nuevos PDFs, edita tarjetas junto al documento original y
                   publica unidades verificadas.
                 </p>
 
                 <ul className="space-y-2 text-xs text-slate-600 font-medium">
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-slate-700 shrink-0" />
-                    Revisión y publicación con guardrail numérico
+                    Revisión y publicación con verificación numérica
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-slate-700 shrink-0" />
@@ -363,7 +363,7 @@ export default function HomePage() {
             <HeartPulse className="w-4 h-4 text-emerald-400" />
             Alquimia LMS · Ciencias de la Salud
           </div>
-          <div>Plataforma educativa con acceso controlado · AWS S3 · PostgreSQL · Qdrant</div>
+          <div>Plataforma educativa con acceso controlado y contenido verificado</div>
         </div>
       </footer>
     </div>
