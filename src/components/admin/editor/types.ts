@@ -23,6 +23,10 @@ export interface AdminCard {
   contenido: string;
   orden: number;
   needs_review?: boolean;
+  ocr_needs_review?: boolean;
+  ocr_quality_score?: number;
+  ocr_reasons?: string[];
+  review_notes?: Record<string, unknown> | null;
   updated_at?: string;
 }
 

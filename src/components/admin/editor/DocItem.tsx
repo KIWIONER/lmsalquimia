@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { extractOcrBadgeInfo, formatOcrBadgeTooltip } from '@/lib/domain/ocrQuality';
 import type { AdminDocument } from './types';
 
 export interface DocItemProps {
@@ -66,6 +67,21 @@ export const DocItem: React.FC<DocItemProps> = ({
                     Borrador
                   </span>
                 )}
+                {(() => {
+                  const ocr = extractOcrBadgeInfo(doc);
+                  if (!ocr.needsReview) return null;
+                  const tooltip = formatOcrBadgeTooltip(ocr);
+                  return (
+                    <span
+                      role="note"
+                      title={tooltip}
+                      aria-label={`Revisar OCR. ${tooltip}`}
+                      className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[7px] font-black uppercase tracking-wider shrink-0"
+                    >
+                      Revisar OCR
+                    </span>
+                  );
+                })()}
               </div>
               <span
                 className={`text-[8px] font-bold uppercase tracking-widest mt-0.5 ${

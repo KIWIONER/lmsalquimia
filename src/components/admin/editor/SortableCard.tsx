@@ -6,6 +6,7 @@ import { CSS } from '@dnd-kit/utilities';
 import ReactMarkdown from 'react-markdown';
 import { defaultRemarkPlugins, defaultRehypePlugins } from '@/lib/domain/markdownPlugins';
 import RichCardEditor from '../RichCardEditor';
+import { extractOcrBadgeInfo, formatOcrBadgeTooltip } from '@/lib/domain/ocrQuality';
 import type { Editor } from '@tiptap/react';
 import type { AdminCard, PreviewMode } from './types';
 
@@ -125,6 +126,21 @@ export const SortableCard = React.forwardRef<HTMLDivElement, SortableCardProps>(
                     Verificada ✓
                   </button>
                 )}
+                {(() => {
+                  const ocr = extractOcrBadgeInfo(t);
+                  if (!ocr.needsReview) return null;
+                  const tooltip = formatOcrBadgeTooltip(ocr);
+                  return (
+                    <span
+                      role="note"
+                      title={tooltip}
+                      aria-label={`Revisar OCR. ${tooltip}`}
+                      className="px-2.5 py-1 rounded-xl bg-amber-100 border border-amber-300 text-amber-900 text-[9px] font-black uppercase tracking-wider shrink-0"
+                    >
+                      Revisar OCR
+                    </span>
+                  );
+                })()}
               </div>
 
               <div className="flex items-center gap-3">
