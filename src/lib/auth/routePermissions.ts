@@ -20,7 +20,7 @@ export interface RoutePermissionRule {
 export const ROUTE_PERMISSION_RULES: readonly RoutePermissionRule[] = [
   { prefix: '/admin/alumnos', allowedRoles: ADMIN_PANEL_ROLES, defaultLoginPath: '/login/profesor' },
   { prefix: '/admin', allowedRoles: ADMIN_PANEL_ROLES, defaultLoginPath: '/login/profesor' },
-  { prefix: '/planificacion', allowedRoles: FULL_ADMIN_ONLY_ROLES, defaultLoginPath: '/login/alumno' },
+  { prefix: '/planificacion', allowedRoles: ALL_AUTHENTICATED_ROLES, defaultLoginPath: '/login/alumno' },
   { prefix: '/evaluacion', allowedRoles: FULL_ADMIN_ONLY_ROLES, defaultLoginPath: '/login/alumno' },
   { prefix: '/historial', allowedRoles: FULL_ADMIN_ONLY_ROLES, defaultLoginPath: '/login/alumno' },
   { prefix: '/dashboard', allowedRoles: ALL_AUTHENTICATED_ROLES, defaultLoginPath: '/login/alumno' },

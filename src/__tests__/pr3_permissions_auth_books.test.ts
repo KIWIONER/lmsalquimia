@@ -30,8 +30,13 @@ describe("PR 3: routePermissions matriz única por rol", () => {
     }
   });
 
-  it("restringe /planificacion, /evaluacion e /historial solo a admin", () => {
-    for (const path of ["/planificacion", "/evaluacion", "/historial"]) {
+  it("permite /planificacion a roles aprobados y restringe /evaluacion e /historial solo a admin", () => {
+    expect(canRoleAccessPath("/planificacion", null)).toBe(false);
+    expect(canRoleAccessPath("/planificacion", "student")).toBe(true);
+    expect(canRoleAccessPath("/planificacion", "teacher")).toBe(true);
+    expect(canRoleAccessPath("/planificacion", "admin")).toBe(true);
+
+    for (const path of ["/evaluacion", "/historial"]) {
       expect(canRoleAccessPath(path, "student")).toBe(false);
       expect(canRoleAccessPath(path, "teacher")).toBe(false);
       expect(canRoleAccessPath(path, "admin")).toBe(true);
