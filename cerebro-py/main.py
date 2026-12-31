@@ -18,6 +18,7 @@ from config import (
     HOST,
     PORT,
 )
+from schemas.chat import ChatRequest
 from schemas.quiz import QuizGenerationRequest, QuizGenerationResponse
 from services.chat_service import (
     close_default_vector_repo,
@@ -579,27 +580,18 @@ async def delete_asignatura_vectors(
 @app.post("/api/chat/stream", dependencies=[Depends(verify_backend_api_key)])
 async def chat_stream_endpoint(
     request: Request,
-    payload: dict,
+    payload: ChatRequest,
     x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
 ):
     """Transmite la respuesta del Profesor en tiempo real vía Server-Sent Events."""
     trace_id = _resolve_request_trace_id(request, x_correlation_id)
-    query = payload.get("query") or payload.get("chatInput") or ""
-    session_id = payload.get("sessionId") or "default"
-    user_id = payload.get("userId") or "anonymous"
-    tenant_id = str(payload.get("tenant_id") or payload.get("tenantId") or "").strip()
-    asignatura_id = str(payload.get("asignatura_id") or payload.get("asignaturaId") or "").strip() or None
-    rama = payload.get("ramaCientifica")
-    raw_topics = payload.get("topics")
-    topics = (
-        [str(t).strip() for t in raw_topics if str(t).strip()][:20]
-        if isinstance(raw_topics, list)
-        else None
-    )
-    if not tenant_id:
-        raise HTTPException(status_code=400, detail="tenant_id es requerido (fail-closed).")
-    if not query:
-        raise HTTPException(status_code=400, detail="Query no proporcionada")
+    query = payload.resolved_query
+    session_id = payload.sessionId or "default"
+    user_id = payload.userId or "anonymous"
+    tenant_id = payload.resolved_tenant_id
+    asignatura_id = payload.resolved_asignatura_id
+    rama = payload.ramaCientifica
+    topics = payload.resolved_topics
 
     # Reserve atomically BEFORE returning StreamingResponse so race exhaustion returns real HTTP 429
     budget_mgr = get_default_budget_manager()
@@ -644,28 +636,19 @@ async def chat_stream_endpoint(
 @app.post("/api/chat", dependencies=[Depends(verify_backend_api_key)])
 async def chat_sync_endpoint(
     request: Request,
-    payload: dict,
+    payload: ChatRequest,
     response: Response,
     x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
 ):
     """Endpoint síncrono compatible con /api/cerebro si no se utiliza SSE."""
     trace_id = _resolve_request_trace_id(request, x_correlation_id)
-    query = payload.get("query") or payload.get("chatInput") or ""
-    session_id = payload.get("sessionId") or "default"
-    user_id = payload.get("userId") or "anonymous"
-    tenant_id = str(payload.get("tenant_id") or payload.get("tenantId") or "").strip()
-    asignatura_id = str(payload.get("asignatura_id") or payload.get("asignaturaId") or "").strip() or None
-    rama = payload.get("ramaCientifica")
-    raw_topics = payload.get("topics")
-    topics = (
-        [str(t).strip() for t in raw_topics if str(t).strip()][:20]
-        if isinstance(raw_topics, list)
-        else None
-    )
-    if not tenant_id:
-        raise HTTPException(status_code=400, detail="tenant_id es requerido (fail-closed).")
-    if not query:
-        raise HTTPException(status_code=400, detail="Query no proporcionada")
+    query = payload.resolved_query
+    session_id = payload.sessionId or "default"
+    user_id = payload.userId or "anonymous"
+    tenant_id = payload.resolved_tenant_id
+    asignatura_id = payload.resolved_asignatura_id
+    rama = payload.ramaCientifica
+    topics = payload.resolved_topics
 
     budget_state, retry_after = await get_default_budget_manager().check_state(user_id)
     if budget_state == "exhausted":

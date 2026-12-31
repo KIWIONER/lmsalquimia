@@ -26,7 +26,7 @@ export const CerebroQuizRequestSchema = z
     topics: z.array(z.string().trim().min(1)).max(20).optional(),
     selectedTopics: z.array(z.string().trim().min(1)).max(20).optional(),
     difficulty: z.number().int().min(1).max(10).default(5),
-    numQuestions: z.number().int().min(1).max(30).default(10),
+    numQuestions: z.number().int().min(1).max(25).default(10),
     mode: z.enum(["practice", "exam"]).default("practice"),
     sessionId: z.string().trim().min(1).max(120).optional(),
   })

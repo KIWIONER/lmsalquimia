@@ -116,6 +116,7 @@ export async function POST(request: NextRequest) {
         method: "POST",
         headers: getCerebroHeaders(traceId),
         body: JSON.stringify({
+          tenant_id: tenantId,
           topics,
           difficulty: body.difficulty,
           numQuestions: body.numQuestions,
