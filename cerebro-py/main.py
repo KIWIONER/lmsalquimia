@@ -27,7 +27,7 @@ from services.chat_service import (
 )
 from services.embedding_client import EmbeddingDimensionError, EmbeddingUnavailableError
 from services.llm_budget import LLMBudgetExceededError, get_default_budget_manager
-from services.quiz_service import generate_adaptive_quiz
+from services.quiz_service import QuizGenerationUnavailableError, generate_adaptive_quiz
 from services.url_security import fetch_safe_pdf_bytes
 from services.vector_repository import QdrantSchemaMismatchError, QdrantVectorRepository
 
@@ -175,6 +175,12 @@ async def generate_quiz_endpoint(request: QuizGenerationRequest):
     try:
         response = await generate_adaptive_quiz(request)
         return response
+    except QuizGenerationUnavailableError as exc:
+        logger.warning("Evaluación no disponible: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="El servicio de generación de evaluaciones no está disponible en este momento.",
+        )
     except Exception:
         logger.exception("Error generando evaluación adaptativa")
         raise HTTPException(status_code=500, detail="Error interno generando evaluación adaptativa")
