@@ -611,6 +611,11 @@ async def chat_stream_endpoint(
 
     pre_res = reservation if budget_mgr.config.enabled else None
     # Seguridad: nunca aceptar includeDrafts/estado desde el cliente en el chat público
+    history_payload = (
+        [{"role": h.role, "content": h.content} for h in payload.history]
+        if payload.history
+        else None
+    )
     return StreamingResponse(
         stream_rag_tutor(
             query,
@@ -626,6 +631,7 @@ async def chat_stream_endpoint(
             mode=payload.mode,
             card_id=payload.card_id,
             card_text=payload.resolved_card_text,
+            history=history_payload,
         ),
         media_type="text/event-stream",
         headers={
@@ -672,6 +678,12 @@ async def chat_sync_endpoint(
     import json
 
     collected = []
+    citations = []
+    history_payload = (
+        [{"role": h.role, "content": h.content} for h in payload.history]
+        if payload.history
+        else None
+    )
     try:
         # Seguridad: nunca aceptar includeDrafts/estado desde el cliente en el chat público
         async for chunk in stream_rag_tutor(
@@ -687,11 +699,15 @@ async def chat_sync_endpoint(
             mode=payload.mode,
             card_id=payload.card_id,
             card_text=payload.resolved_card_text,
+            history=history_payload,
         ):
             if chunk.startswith("data: ") and not chunk.startswith("data: [DONE]"):
                 try:
                     data = json.loads(chunk[6:].strip())
-                    collected.append(data.get("token", ""))
+                    if "citations" in data and isinstance(data["citations"], list):
+                        citations = data["citations"]
+                    elif "token" in data:
+                        collected.append(data.get("token", ""))
                 except Exception:
                     pass
     except LLMBudgetExceededError as exc:
@@ -723,7 +739,7 @@ async def chat_sync_endpoint(
                 "correlation_id": trace_id,
             },
         )
-    return {"response": "".join(collected).strip()}
+    return {"response": "".join(collected).strip(), "citations": citations}
 
 if __name__ == "__main__":
     import uvicorn

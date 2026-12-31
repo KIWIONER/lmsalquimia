@@ -147,7 +147,11 @@ export async function POST(request: NextRequest) {
     // 2. Chat del Tutor IA (y acciones cerradas de tarjeta)
     const queryText = body.query ?? body.chatInput ?? "";
     const chatMode = body.mode ?? "chat";
-    const isBaseQuery = chatMode === "chat" && (!body.sessionId || body.sessionId === "default");
+    const hasHistory = Array.isArray(body.history) && body.history.length > 0;
+    const isBaseQuery =
+      chatMode === "chat" &&
+      !hasHistory &&
+      (!body.sessionId || body.sessionId === "default");
     const chatCacheKey = isBaseQuery
       ? buildKnowledgeCacheKey({
           tenantId,
@@ -180,6 +184,7 @@ export async function POST(request: NextRequest) {
         mode: chatMode,
         ...(body.card_id ? { card_id: body.card_id } : {}),
         ...(body.card_text !== undefined ? { card_text: body.card_text } : {}),
+        ...(hasHistory ? { history: body.history } : {}),
         sessionId: body.sessionId || "default",
         userId: session.userId,
         tenant_id: tenantId,

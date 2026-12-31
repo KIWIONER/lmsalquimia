@@ -7,6 +7,13 @@ export const CerebroChatModeSchema = z.enum([
   "card_highlight",
 ]);
 
+export const ChatHistoryItemSchema = z
+  .object({
+    role: z.enum(["user", "assistant"]),
+    content: z.string().trim().min(1).max(4000),
+  })
+  .strict();
+
 export const CerebroChatRequestSchema = z
   .object({
     action: z.literal("chat").optional().default("chat"),
@@ -18,6 +25,7 @@ export const CerebroChatRequestSchema = z
     sessionId: z.string().trim().min(1).max(120).optional(),
     topics: z.array(z.string().trim().min(1)).max(20).optional(),
     ramaCientifica: z.string().trim().min(1).max(80).optional(),
+    history: z.array(ChatHistoryItemSchema).max(6).optional(),
   })
   .strict()
   .superRefine((data, ctx) => {

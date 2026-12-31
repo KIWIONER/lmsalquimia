@@ -5,6 +5,15 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 ChatMode = Literal["chat", "card_quiz", "card_summary", "card_highlight"]
 
 
+class ChatHistoryItem(BaseModel):
+    """Turno acotado de historial conversacional enviado al tutor."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=4000)
+
+
 class ChatRequest(BaseModel):
     """Contrato Pydantic estricto para POST /api/chat y POST /api/chat/stream."""
 
@@ -23,6 +32,7 @@ class ChatRequest(BaseModel):
     asignaturaId: Optional[str] = Field(default=None, max_length=120)
     ramaCientifica: Optional[str] = Field(default=None, max_length=80)
     topics: Optional[List[str]] = Field(default=None, max_length=20)
+    history: Optional[List[ChatHistoryItem]] = Field(default=None, max_length=6)
 
     @property
     def resolved_query(self) -> str:
