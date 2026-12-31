@@ -174,3 +174,77 @@ def is_non_pedagogical_page(page_text: str) -> bool:
         return True
 
     return False
+
+
+_COMMON_OCR_GLITCH_TOKENS = frozenset(
+    {
+        "ingire",
+        "ingir",
+        "dixestión",
+        "nutricon",
+        "alimentacon",
+        "educabe",
+    }
+)
+
+
+def assess_ocr_quality(text: str) -> dict:
+    """
+    Heurística determinista de calidad de texto/OCR para marcar tarjetas con
+    posibles erratas de extracción (`needs_review=True`) sin bloquear la ingesta.
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return {"score": 0.0, "needs_review": True, "reasons": ["empty_text"]}
+
+    reasons: list[str] = []
+    penalty = 0.0
+
+    # 1. Ratio anómalo de símbolos/caracteres no alfanuméricos sueltos
+    non_space = re.sub(r"\s+", "", raw)
+    if non_space:
+        weird_chars = len(re.findall(r"[^\wáéíóúÁÉÍÓÚñÑüÜ.,;:!?¿¡()\[\]\"'%°℃/\-+*=#]", non_space))
+        weird_ratio = weird_chars / len(non_space)
+        if weird_ratio > 0.06:
+            penalty += min(0.4, weird_ratio * 2.5)
+            reasons.append("high_symbol_ratio")
+
+    # 2. Secuencias raras de MAYÚSCULAS cortas incrustadas en mitad de frase (ej. "como LEO conjunto")
+    mid_sentence_caps = re.findall(r"(?<=[a-záéíóúñ]\s)[A-ZÁÉÍÓÚÑ]{2,5}(?=\s+[a-záéíóúñ])", raw)
+    allowed_acronyms = {
+        "ATP", "ADN", "ARN", "IMC", "GET", "GEB", "OMS", "FDA", "UE", "PH",
+        "HTST", "UHT", "LDL", "HDL", "VLDL", "DHA", "EPA", "UI", "IV", "II", "III",
+        "DE", "LA", "EL", "EN", "NO", "SI", "UN",
+    }
+    suspicious_caps = [tok for tok in mid_sentence_caps if tok not in allowed_acronyms]
+    if suspicious_caps:
+        penalty += min(0.4, 0.2 * len(suspicious_caps))
+        reasons.append("unexpected_mid_sentence_caps")
+
+    # 3. Tokens conocidos de OCR corrupto
+    words = re.findall(r"[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ]+", raw)
+    lower_words = [w.lower() for w in words]
+    glitch_hits = [w for w in lower_words if w in _COMMON_OCR_GLITCH_TOKENS]
+    if glitch_hits:
+        penalty += min(0.4, 0.25 * len(glitch_hits))
+        reasons.append("ocr_glitch_tokens")
+
+    # 4. Fragmentación excesiva (muchas "palabras" de 1 sola letra fuera de conectores habituales)
+    if len(words) >= 12:
+        single_char_tokens = [w for w in lower_words if len(w) == 1 and w not in {"a", "e", "o", "u", "y"}]
+        if (len(single_char_tokens) / len(words)) > 0.12:
+            penalty += 0.25
+            reasons.append("excessive_token_fragmentation")
+
+    # 5. Patrones típicos de mala puntuación/OCR (ej. "ya que después, no")
+    if re.search(r"\b(?:ya\s+que\s+después,\s+no)\b", raw, flags=re.IGNORECASE):
+        penalty += 0.35
+        reasons.append("corrupt_ocr_phrase")
+
+    score = round(max(0.0, 1.0 - penalty), 2)
+    needs_review = score < 0.75 or bool(reasons)
+    return {
+        "score": score,
+        "needs_review": needs_review,
+        "reasons": reasons,
+    }
