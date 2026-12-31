@@ -1,6 +1,8 @@
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+ChatMode = Literal["chat", "card_quiz", "card_summary", "card_highlight"]
 
 
 class ChatRequest(BaseModel):
@@ -8,8 +10,11 @@ class ChatRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    mode: ChatMode = Field(default="chat")
     query: Optional[str] = Field(default=None, max_length=12000)
     chatInput: Optional[str] = Field(default=None, max_length=12000)
+    card_id: Optional[str] = Field(default=None, max_length=120)
+    card_text: Optional[str] = Field(default=None, max_length=12000)
     sessionId: Optional[str] = Field(default="default", max_length=120)
     userId: Optional[str] = Field(default="anonymous", max_length=120)
     tenant_id: Optional[str] = Field(default=None, max_length=120)
@@ -31,6 +36,10 @@ class ChatRequest(BaseModel):
     def resolved_asignatura_id(self) -> Optional[str]:
         val = (self.asignatura_id or self.asignaturaId or "").strip()
         return val or None
+
+    @property
+    def resolved_card_text(self) -> str:
+        return (self.card_text or "").strip()
 
     @property
     def resolved_topics(self) -> Optional[List[str]]:

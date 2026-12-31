@@ -1,10 +1,20 @@
 import { z } from "zod";
 
+export const CerebroChatModeSchema = z.enum([
+  "chat",
+  "card_quiz",
+  "card_summary",
+  "card_highlight",
+]);
+
 export const CerebroChatRequestSchema = z
   .object({
     action: z.literal("chat").optional().default("chat"),
+    mode: CerebroChatModeSchema.optional().default("chat"),
     query: z.string().trim().min(1).max(12000).optional(),
     chatInput: z.string().trim().min(1).max(12000).optional(),
+    card_id: z.string().trim().min(1).max(120).optional(),
+    card_text: z.string().max(12000).optional(),
     sessionId: z.string().trim().min(1).max(120).optional(),
     topics: z.array(z.string().trim().min(1)).max(20).optional(),
     ramaCientifica: z.string().trim().min(1).max(80).optional(),

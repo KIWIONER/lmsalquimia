@@ -122,6 +122,7 @@ export function buildKnowledgeCacheKey(params: {
   difficulty?: number;
   numQuestions?: number;
   mode?: string;
+  cardId?: string;
   query?: string;
   promptVersion?: string;
 }): string | null {
@@ -132,6 +133,7 @@ export function buildKnowledgeCacheKey(params: {
   const normalizedTopics = [...(params.topics ?? [])].sort().join(",");
   const normalizedQuery = (params.query ?? "").trim().toLowerCase();
   const normalizedMode = (params.mode ?? "").trim().toLowerCase();
+  const normalizedCardId = (params.cardId ?? "").trim();
   const raw = [
     normalizedTenantId,
     params.action,
@@ -139,6 +141,7 @@ export function buildKnowledgeCacheKey(params: {
     params.difficulty ?? "",
     params.numQuestions ?? "",
     normalizedMode,
+    normalizedCardId,
     normalizedQuery,
     params.promptVersion ?? "v1",
   ].join("|");

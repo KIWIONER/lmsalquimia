@@ -623,6 +623,9 @@ async def chat_stream_endpoint(
             pre_reservation=pre_res,
             tenant_id=tenant_id,
             asignatura_id=asignatura_id,
+            mode=payload.mode,
+            card_id=payload.card_id,
+            card_text=payload.resolved_card_text,
         ),
         media_type="text/event-stream",
         headers={
@@ -681,6 +684,9 @@ async def chat_sync_endpoint(
             trace_id=trace_id,
             tenant_id=tenant_id,
             asignatura_id=asignatura_id,
+            mode=payload.mode,
+            card_id=payload.card_id,
+            card_text=payload.resolved_card_text,
         ):
             if chunk.startswith("data: ") and not chunk.startswith("data: [DONE]"):
                 try:
