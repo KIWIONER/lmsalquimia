@@ -40,6 +40,27 @@ export function evaluateOptionSelection(
     return { correctOptId, isCorrect: selectedOptId.toLowerCase() === correctOptId };
 }
 
+export function extractOptions(
+    text: string
+): Array<{ id: string; text: string; full: string }> {
+    if (!text) return [];
+    const lines = text.split('\n');
+    const byId = new Map<string, { id: string; text: string; full: string }>();
+    const optionRegex = /^[*_\s]*([a-d])[.):-]\s*(.+)/i;
+
+    lines.forEach((line: string) => {
+        const cleanLine = line.trim();
+        const match = cleanLine.match(optionRegex);
+        if (!match) return;
+        const id = match[1].toLowerCase();
+        const optionText = match[2].replace(/[*_]+$/g, '').trim();
+        if (!optionText || byId.has(id)) return;
+        byId.set(id, { id, text: optionText, full: cleanLine });
+    });
+
+    return [...byId.values()];
+}
+
 const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlug }) => {
     const { messages, loading, sendMessage, initChatIfNeeded, addMessage, closeChat, isTestActive } = useChatStore();
     const [input, setInput] = useState('');
@@ -99,26 +120,6 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
             .replace(/([^\n])\n(\*\*[^*])/g, '$1\n\n$2')
             .replace(/([^\n])\n(Pregunta\s+\d)/gi, '$1\n\n$2')
             .replace(/([^\n])\n([^\n])/g, '$1\n\n$2');
-    };
-
-    const extractOptions = (text: string) => {
-        if (!text) return [];
-        const lines = text.split('\n');
-        const options: Array<{ id: string; text: string; full: string }> = [];
-        const optionRegex = /^[\*\_\s]*([a-d])[\.\)\:-]\s*(.*)/i;
-        
-        lines.forEach((line: string) => {
-            const cleanLine = line.trim();
-            const match = cleanLine.match(optionRegex);
-            if (match) {
-                options.push({
-                    id: match[1].toLowerCase(),
-                    text: match[2].replace(/[\*\_]+$/g, '').trim(),
-                    full: cleanLine
-                });
-            }
-        });
-        return options;
     };
 
     const handleOptionSelect = (msgIndex: number, option: { id: string; text: string }) => {
@@ -289,7 +290,7 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
                                         let displayContent = stripInternalTags(msg.content);
                                         if (isInteractive) {
                                             displayContent = displayContent.split('\n')
-                                                .filter(line => !line.trim().match(/^[\*\_\s]*([a-d])[\.\)\:-]\s*(.*)/i))
+                                                .filter(line => !line.trim().match(/^[*_\s]*([a-d])[.):-]\s*(.*)/i))
                                                 .join('\n');
                                         }
 

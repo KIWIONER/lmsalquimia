@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   evaluateOptionSelection,
   extractCorrectOptionId,
+  extractOptions,
   stripInternalTags,
 } from "@/components/ChatSidebar";
 
@@ -50,5 +51,26 @@ describe("ChatSidebar P0 evaluation and tag stripping", () => {
     expect(cleaned).not.toContain("[[CORRECTA:");
     expect(cleaned).toContain("La respuesta seleccionada es incorrecta.");
     expect(cleaned).toContain("Explicación.");
+  });
+
+  it("ignores empty option lines and deduplicates option IDs (no duplicate React keys)", () => {
+    const raw = [
+      "Pregunta 3 de 3: ¿Con qué disciplinas se relaciona?",
+      "a) Únicamente con la química.",
+      "b) Con química, genética y medicina.",
+      "c) Exclusivamente con la farmacología.",
+      "d) Con ninguna otra disciplina.",
+      "a)",
+      "b) ",
+      "c)   ",
+      "d) **",
+      "b) Duplicada con texto",
+    ].join("\n");
+
+    const options = extractOptions(raw);
+    expect(options).toHaveLength(4);
+    expect(options.map((o) => o.id)).toEqual(["a", "b", "c", "d"]);
+    expect(options.every((o) => o.text.length > 0)).toBe(true);
+    expect(options[1].text).toBe("Con química, genética y medicina.");
   });
 });
