@@ -11,4 +11,15 @@ const supabaseAnonKey =
   process.env.PUBLIC_SUPABASE_ANON_KEY ||
   'tu-anon-key-aqui';
 
+/**
+ * @deprecated Cliente `@supabase/supabase-js` legado que no comparte cookies de
+ * sesión con `@supabase/ssr`. Usa `createClient()` de `@/lib/supabase/client`
+ * en componentes cliente o `@/lib/supabase/server` en Server Components / API.
+ *
+ * Pendientes de migración en PRs posteriores:
+ * - `src/components/lesson/hooks/useLessonCards.ts`
+ * - `src/components/ChatSidebar.tsx`
+ * - `src/lib/domain/books.ts`
+ * - `src/lib/domain/tracking.ts`
+ */
 export const supabase = createSupabaseClient(supabaseUrl, supabaseAnonKey);
