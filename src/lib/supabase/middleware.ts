@@ -1,24 +1,20 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import {
+  canRoleAccessPath,
+  findRouteRule,
+  getLoginPathForRoute,
+  normalizeRoutePathname,
+  type AppRole,
+} from '@/lib/auth/routePermissions';
 
-const VALID_ROLES = new Set(['student', 'teacher', 'admin']);
-const ADMIN_PANEL_ROLES = new Set(['admin', 'teacher']);
+const VALID_ROLES = new Set<AppRole>(['student', 'teacher', 'admin']);
 
-const PROTECTED_APP_PREFIXES = [
-  '/dashboard',
-  '/biblioteca',
-  '/calendario',
-  '/planificacion',
-  '/evaluacion',
-  '/historial',
-  '/leccion',
-];
-
-function extractRole(user: { app_metadata?: Record<string, unknown> | null } | null): string | null {
+function extractRole(user: { app_metadata?: Record<string, unknown> | null } | null): AppRole | null {
   if (!user) return null;
   const rawRole = user.app_metadata?.role;
   if (rawRole === undefined || rawRole === null) return 'student';
-  if (typeof rawRole === 'string' && VALID_ROLES.has(rawRole)) return rawRole;
+  if (typeof rawRole === 'string' && VALID_ROLES.has(rawRole as AppRole)) return rawRole as AppRole;
   return null;
 }
 
@@ -48,22 +44,6 @@ function redirectTo(
     target.searchParams.set('error', errorCode);
   }
   return setPrivateNoStore(NextResponse.redirect(target, { status: 307 }));
-}
-
-function normalizePathname(pathname: string): string {
-  if (!pathname) return '/';
-  const collapsed = pathname.replace(/\/{2,}/g, '/');
-  if (collapsed.length > 1 && collapsed.endsWith('/')) {
-    return collapsed.replace(/\/+$/, '');
-  }
-  return collapsed;
-}
-
-function isProtectedAppRoute(pathname: string): boolean {
-  const normalized = normalizePathname(pathname);
-  return PROTECTED_APP_PREFIXES.some(
-    (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`)
-  );
 }
 
 export async function updateSession(request: NextRequest) {
@@ -117,36 +97,21 @@ export async function updateSession(request: NextRequest) {
     // En rutas públicas se ignora; en rutas protegidas se deniega abajo (fail-closed)
   }
 
-  const normalizedPathname = normalizePathname(url.pathname);
+  const normalizedPathname = normalizeRoutePathname(url.pathname);
   const nextPath = `${url.pathname}${url.search}`;
   const role = extractRole(authenticatedUser);
   const accessAllowed = isApprovedAccess(authenticatedUser, role);
+  const routeRule = findRouteRule(normalizedPathname);
 
-  // 1. Protección server-side del panel /admin/* (admin o teacher aprobado)
-  if (normalizedPathname === '/admin' || normalizedPathname.startsWith('/admin/')) {
-    if (authenticatedUser && role && ADMIN_PANEL_ROLES.has(role) && accessAllowed) {
+  if (routeRule) {
+    if (authenticatedUser && role && accessAllowed && canRoleAccessPath(normalizedPathname, role)) {
       return setPrivateNoStore(supabaseResponse);
     }
 
+    const loginPath = getLoginPathForRoute(normalizedPathname, role);
     const errorCode = !authenticatedUser
       ? undefined
-      : !role || !ADMIN_PANEL_ROLES.has(role)
-        ? 'unauthorized'
-        : 'pending_approval';
-
-    return redirectTo(request, '/login/profesor', nextPath, errorCode);
-  }
-
-  // 2. Protección fail-closed de rutas de aplicación (exige sesión + aprobación manual)
-  if (isProtectedAppRoute(normalizedPathname)) {
-    if (authenticatedUser && role && accessAllowed) {
-      return setPrivateNoStore(supabaseResponse);
-    }
-
-    const loginPath = role === 'teacher' ? '/login/profesor' : '/login/alumno';
-    const errorCode = !authenticatedUser
-      ? undefined
-      : !role
+      : !role || !canRoleAccessPath(normalizedPathname, role)
         ? 'unauthorized'
         : 'pending_approval';
 
