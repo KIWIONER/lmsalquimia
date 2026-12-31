@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 import { KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
-import AdminProtectedRoute from './AdminProtectedRoute';
 import AccessRequestsPanel from './AccessRequestsPanel';
 import DatasetViewerModal from './DatasetViewerModal';
 import { useDocumentEditor } from './editor/hooks/useDocumentEditor';
@@ -49,8 +48,7 @@ const DocumentEditor = () => {
   );
 
   return (
-    <AdminProtectedRoute>
-      <div className="flex flex-col h-full w-full bg-[#fcfcfc] overflow-hidden text-slate-900 font-sans">
+    <div className="flex flex-col h-full w-full bg-[#fcfcfc] overflow-hidden text-slate-900 font-sans">
         <DocumentEditorToolbar
           saveStatus={editor.saveStatus}
           isFullAdmin={editor.isFullAdmin}
@@ -169,7 +167,6 @@ const DocumentEditor = () => {
           unit="UD1"
         />
       </div>
-    </AdminProtectedRoute>
   );
 };
 

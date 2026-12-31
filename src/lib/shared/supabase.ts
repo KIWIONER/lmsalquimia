@@ -19,7 +19,6 @@ const supabaseAnonKey =
  * Pendientes de migración en PRs posteriores:
  * - `src/components/lesson/hooks/useLessonCards.ts`
  * - `src/components/ChatSidebar.tsx`
- * - `src/lib/domain/books.ts`
  * - `src/lib/domain/tracking.ts`
  */
 export const supabase = createSupabaseClient(supabaseUrl, supabaseAnonKey);
