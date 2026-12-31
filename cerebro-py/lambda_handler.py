@@ -64,7 +64,11 @@ def _process_pdf_job(
 
 
 def _process_quiz_job(msg: AsyncJobMessage) -> Dict[str, Any]:
+    tenant_id = str(
+        msg.payload.get("tenant_id") or msg.payload.get("tenantId") or ""
+    ).strip()
     req = QuizGenerationRequest(
+        tenant_id=tenant_id,
         topics=msg.payload.get("topics", []),
         difficulty=int(msg.payload.get("difficulty", 5)),
         numQuestions=int(msg.payload.get("numQuestions", 10)),

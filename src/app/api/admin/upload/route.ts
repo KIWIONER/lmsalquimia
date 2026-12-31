@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { createClient } from "@supabase/supabase-js";
 import { ADMIN_PANEL_ROLES, requireRole } from "@/lib/auth/sessionAuth";
@@ -54,9 +54,33 @@ export async function POST(request: NextRequest) {
     const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
 
     const folderName = toKebabCase(asignatura.trim()) || "general";
+    const docName = file.name.replace(/\.[^/.]+$/, "");
+    const contentSha256 = createHash("sha256").update(buffer).digest("hex");
+
+    // 0. Detección idempotente de duplicado por carpeta + nombre antes de subir bytes
+    const { data: existingDoc } = await supabaseAdmin
+      .schema("nutricionista")
+      .from("documentos")
+      .select("id, nombre, carpeta, url, estado")
+      .eq("carpeta", folderName)
+      .eq("nombre", docName)
+      .maybeSingle();
+
+    if (existingDoc) {
+      return NextResponse.json(
+        {
+          error: "Ya existe un documento con este nombre en la asignatura seleccionada.",
+          code: "DUPLICATE_DOCUMENT",
+          existingDocument: existingDoc,
+          contentSha256,
+        },
+        { status: 409 }
+      );
+    }
+
     const s3Key = `uploads/pdfs/biblioteca/dietetica-nutricion/${folderName}/${Date.now()}_${randomUUID()}.pdf`;
 
-    // 1. Subir a AWS S3
+    // 1. Subir a almacenamiento seguro
     const bucket = getS3BucketName();
     const s3 = getS3Client();
     await s3.send(
@@ -65,13 +89,15 @@ export async function POST(request: NextRequest) {
         Key: s3Key,
         Body: buffer,
         ContentType: file.type || "application/pdf",
+        Metadata: {
+          "content-sha256": contentSha256,
+        },
       })
     );
 
     const s3Url = `s3://${bucket}/${s3Key}`;
 
     // 2. Insertar en tabla documentos en estado borrador (Flujo Docente Fase B)
-    const docName = file.name.replace(/\.[^/.]+$/, "");
     const { data: docData, error: dbError } = await supabaseAdmin
       .schema("nutricionista")
       .from("documentos")
@@ -103,7 +129,7 @@ export async function POST(request: NextRequest) {
     logger.error("Upload Route Error", { error: getErrorMessage(error) });
     return NextResponse.json(
       {
-        error: "Error al subir el PDF a S3 y registrar en la base de datos",
+        error: "No se pudo subir el documento PDF en este momento.",
         correlation_id: logger.correlationId,
       },
       { status: 500 }

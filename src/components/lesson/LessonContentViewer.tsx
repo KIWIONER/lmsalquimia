@@ -1,14 +1,21 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useUIStore } from "../../store/uiStore";
-import { DEFAULT_TEST_QUESTIONS, useChatStore } from "../../store/chatStore";
+import { useChatStore } from "../../store/chatStore";
 import { useLessonCards, LessonBlock } from "./hooks/useLessonCards";
 import { useTextHighlighter } from "./hooks/useTextHighlighter";
 import { LessonTocSidebar } from "./components/LessonTocSidebar";
 import { LessonCard } from "./components/LessonCard";
 import { PdfSyncViewerModal } from "../pdf/PdfSyncViewerModal";
-import { supabase } from "@/lib/shared/supabase";
+import { createClient } from "@/lib/supabase/client";
+import {
+    readUnitCompletion,
+    resolveUnidadKey,
+    saveUnitCompletion,
+    UNAUTHENTICATED_PROGRESS_MESSAGE,
+    GENERIC_PROGRESS_ERROR_MESSAGE,
+} from "@/lib/domain/lessonProgress";
 import { trackEvent } from "@/lib/domain/tracking";
 import { 
     CheckCircle, 
@@ -19,7 +26,9 @@ import {
     LayoutList, 
     Square, 
     Sparkles,
-    FileText
+    FileText,
+    AlertCircle,
+    X
 } from "lucide-react";
 
 export interface LessonContentViewerProps {
@@ -42,8 +51,12 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
         activeTestingCardId
     } = useChatStore();
 
+    const supabase = useMemo(() => createClient(), []);
+    const unidadKey = resolveUnidadKey(docId, unitName);
     const [isInnerSidebarOpen, setIsInnerSidebarOpen] = useState(true);
     const [isCompletedUnit, setIsCompletedUnit] = useState(false);
+    const [isSavingProgress, setIsSavingProgress] = useState(false);
+    const [progressNotice, setProgressNotice] = useState<string | null>(null);
     const [activeIndex, setActiveIndex] = useState(0);
     const [viewMode, setViewMode] = useState<"single" | "all">("single");
     const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
@@ -68,24 +81,29 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
 
     // Check completion status of unit
     useEffect(() => {
+        let cancelled = false;
         const checkUnitCompletion = async () => {
-            if (!docId) return;
-            const { data: { session } } = await supabase.auth.getSession();
-            const currentUserId = session?.user?.id || "anonymous_user";
+            if (!unidadKey) return;
+            try {
+                const { data: { user } } = await supabase.auth.getUser();
+                if (!user?.id || cancelled) return;
 
-            const { data } = await supabase
-                .schema("nutricionista")
-                .from("pasos_completados")
-                .select("completado")
-                .eq("user_id", currentUserId)
-                .eq("documento_id", docId)
-                .eq("paso_id", 9999)
-                .single();
-
-            if (data?.completado) setIsCompletedUnit(true);
+                const completed = await readUnitCompletion(supabase, {
+                    userId: user.id,
+                    unidad: unidadKey,
+                });
+                if (!cancelled) {
+                    setIsCompletedUnit(completed);
+                }
+            } catch {
+                // Silencioso en lectura inicial; se avisará si falla al guardar.
+            }
         };
-        checkUnitCompletion();
-    }, [docId]);
+        void checkUnitCompletion();
+        return () => {
+            cancelled = true;
+        };
+    }, [supabase, unidadKey]);
 
     const handleSelectBlock = (index: number) => {
         setActiveIndex(index);
@@ -100,39 +118,71 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
     };
 
     const handleToggleCompleteUnit = async () => {
-        const newStatus = !isCompletedUnit;
+        if (isSavingProgress) return;
+        const previousStatus = isCompletedUnit;
+        const newStatus = !previousStatus;
+
+        setProgressNotice(null);
         setIsCompletedUnit(newStatus);
+        setIsSavingProgress(true);
 
-        const { data: { session } } = await supabase.auth.getSession();
-        const currentUserId = session?.user?.id || "anonymous_user";
+        try {
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user?.id) {
+                setIsCompletedUnit(previousStatus);
+                setProgressNotice(UNAUTHENTICATED_PROGRESS_MESSAGE);
+                return;
+            }
 
-        if (docId) {
-            await supabase.schema("nutricionista").from("pasos_completados").upsert({
-                user_id: currentUserId,
-                documento_id: docId,
-                paso_id: 9999,
-                completado: newStatus,
-                actualizado_en: new Date().toISOString()
+            const result = await saveUnitCompletion(supabase, {
+                userId: user.id,
+                unidad: unidadKey,
+                completed: newStatus,
             });
+
+            if (!result.ok) {
+                setIsCompletedUnit(previousStatus);
+                setProgressNotice(result.message);
+                return;
+            }
 
             trackEvent(newStatus ? "unit_completed" : "unit_uncompleted", {
                 category: "Progreso",
                 docId,
                 unitName
             });
+        } catch {
+            setIsCompletedUnit(previousStatus);
+            setProgressNotice(GENERIC_PROGRESS_ERROR_MESSAGE);
+        } finally {
+            setIsSavingProgress(false);
         }
     };
 
     const handleStartTest = (block: LessonBlock) => {
         useChatStore.getState().setActiveTestingCardId(String(block.id));
-        const prompt = `Por favor, genera un mini-test adaptativo de ${DEFAULT_TEST_QUESTIONS} preguntas de opción múltiple basado exclusivamente en el siguiente contenido:\n\n### ${block.titulo}\n${block.contenido}`;
-        sendMessage(prompt, { isTestRequest: true, targetBlockId: String(block.id), blockContent: block.contenido, current_slug: unitName });
+        const label = `Mini-test · ${block.titulo}`;
+        sendMessage(label, {
+            mode: "card_quiz",
+            displayLabel: label,
+            isTestRequest: true,
+            targetBlockId: String(block.id),
+            blockContent: block.contenido,
+            current_slug: unitName,
+        });
     };
 
     const handleSummarize = (block: LessonBlock) => {
         useChatStore.getState().markCardSummarized(String(block.id));
-        const prompt = `Por favor, elabora un resumen ejecutivo de alta densidad y puntos clave de la siguiente tarjeta:\n\n### ${block.titulo}\n${block.contenido}`;
-        sendMessage(prompt, { isTestRequest: false, targetBlockId: String(block.id), blockContent: block.contenido, current_slug: unitName });
+        const label = `Resumen · ${block.titulo}`;
+        sendMessage(label, {
+            mode: "card_summary",
+            displayLabel: label,
+            isTestRequest: false,
+            targetBlockId: String(block.id),
+            blockContent: block.contenido,
+            current_slug: unitName,
+        });
     };
 
     if (loading) {
@@ -230,8 +280,10 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
                     )}
 
                     <button
+                        type="button"
                         onClick={handleToggleCompleteUnit}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-2xs ${
+                        disabled={isSavingProgress}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-2xs disabled:opacity-60 disabled:cursor-wait ${
                             isCompletedUnit
                                 ? "bg-medical-green-500 text-white shadow-medical-green-200"
                                 : "bg-slate-900 hover:bg-slate-800 text-white"
@@ -242,6 +294,27 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
                     </button>
                 </div>
             </div>
+
+            {progressNotice && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className="bg-amber-50 border-b border-amber-200 px-4 py-2 flex items-center justify-between gap-3 text-xs font-medium text-amber-900 shrink-0"
+                >
+                    <div className="flex items-center gap-2 min-w-0">
+                        <AlertCircle size={14} className="text-amber-600 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{progressNotice}</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setProgressNotice(null)}
+                        aria-label="Cerrar aviso de progreso"
+                        className="p-1 rounded-lg hover:bg-amber-100 text-amber-700 transition-colors shrink-0"
+                    >
+                        <X size={13} />
+                    </button>
+                </div>
+            )}
 
             {/* Barra de Progreso Superior */}
             <div className="w-full h-1 bg-slate-200/80 shrink-0">

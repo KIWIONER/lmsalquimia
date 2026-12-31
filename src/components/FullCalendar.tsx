@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Clock, MapPin } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock } from 'lucide-react';
 import AIStudyButton from './AIStudyButton';
 
 interface CalendarEvent {
@@ -165,55 +165,57 @@ const FullCalendar = () => {
   };
 
   return (
-    <div className="flex flex-col h-full bg-white">
+    <div className="flex flex-col h-full bg-white min-w-0">
       {/* Header Superior Rediseñado */}
-      <div className="grid grid-cols-3 items-center p-8 border-b border-slate-100">
+      <div className="flex flex-col lg:grid lg:grid-cols-3 items-stretch lg:items-center gap-4 p-4 sm:p-6 lg:p-8 border-b border-slate-100">
         {/* Lado Izquierdo: Selectores de Vista */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center justify-center lg:justify-start gap-2">
             <div className="bg-slate-100 p-1.5 rounded-2xl flex items-center gap-1">
                 <button 
+                    type="button"
                     onClick={() => setViewMode('month')}
-                    className={`px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${viewMode === 'month' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+                    className={`px-5 sm:px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${viewMode === 'month' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
                 >
                     Mes
                 </button>
                 <button 
+                    type="button"
                     onClick={() => setViewMode('week')}
-                    className={`px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${viewMode === 'week' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+                    className={`px-5 sm:px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${viewMode === 'week' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
                 >
                     Semana
                 </button>
             </div>
         </div>
 
-        {/* Centro: Navegación de Fechas (CENTRADO ABSOLUTO) */}
+        {/* Centro: Navegación de Fechas */}
         <div className="flex items-center justify-center">
-            <div className="flex items-center bg-slate-900 text-white p-1.5 rounded-[2rem] shadow-xl shadow-slate-900/20">
-                <button onClick={handlePrev} className="p-3 hover:bg-white/10 rounded-full transition-all">
+            <div className="flex items-center bg-slate-900 text-white p-1.5 rounded-[2rem] shadow-xl shadow-slate-900/20 max-w-full">
+                <button type="button" onClick={handlePrev} aria-label="Periodo anterior" className="p-2.5 sm:p-3 hover:bg-white/10 rounded-full transition-all">
                     <ChevronLeft size={20} />
                 </button>
-                <div className="px-8 text-xs font-black uppercase tracking-[0.2em] min-w-[200px] text-center">
+                <div className="px-3 sm:px-8 text-xs font-black uppercase tracking-[0.15em] sm:tracking-[0.2em] min-w-[140px] sm:min-w-[200px] text-center truncate">
                     {viewMode === 'month' ? `${monthNames[month]} ${year}` : getWeekTitle()}
                 </div>
-                <button onClick={handleNext} className="p-3 hover:bg-white/10 rounded-full transition-all">
+                <button type="button" onClick={handleNext} aria-label="Periodo siguiente" className="p-2.5 sm:p-3 hover:bg-white/10 rounded-full transition-all">
                     <ChevronRight size={20} />
                 </button>
             </div>
         </div>
 
         {/* Lado Derecho: Acción IA */}
-        <div className="flex justify-end">
+        <div className="flex justify-center lg:justify-end">
             <AIStudyButton />
         </div>
       </div>
 
       {/* Grid del Calendario Dinámico */}
-      <div className="flex-1 overflow-y-auto">
-        <div className={`grid ${viewMode === 'month' ? 'grid-cols-7' : 'grid-cols-7'} h-full border-l border-slate-100`}>
+      <div className="flex-1 overflow-auto min-w-0">
+        <div className="grid grid-cols-7 min-w-[700px] h-full border-l border-slate-100">
           {viewMode === 'month' ? (
               <>
                 {['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'].map(day => (
-                    <div key={day} className="py-5 border-b border-r border-slate-100 bg-slate-50/50 text-center text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                    <div key={day} className="py-4 sm:py-5 border-b border-r border-slate-100 bg-slate-50/50 text-center text-[10px] font-black text-slate-400 uppercase tracking-widest">
                         {day}
                     </div>
                 ))}
@@ -225,8 +227,8 @@ const FullCalendar = () => {
         </div>
       </div>
 
-      <div className="p-8 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
-        <div className="flex gap-8">
+      <div className="p-4 sm:p-6 lg:p-8 bg-slate-50 border-t border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex flex-wrap gap-4 sm:gap-8">
             <div className="flex items-center gap-3">
                 <div className="w-4 h-4 rounded-xl bg-red-500 shadow-lg shadow-red-500/20"></div>
                 <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Exámenes</span>

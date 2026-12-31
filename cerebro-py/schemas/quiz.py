@@ -1,6 +1,6 @@
-from typing import List, Optional
+from typing import List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class QuizQuestion(BaseModel):
@@ -11,12 +11,25 @@ class QuizQuestion(BaseModel):
     rationale: str = Field(..., description="Justificación clínica y evidencia científica de la respuesta correcta")
     hint: str = Field(..., description="Pista orientativa para el modo de estudio/práctica")
 
+
 class QuizGenerationRequest(BaseModel):
-    topics: List[str] = Field(default_factory=list, description="Lista de slugs o nombres de unidades temáticas seleccionadas")
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: str = Field(..., min_length=1, description="Identificador obligatorio del tenant (fail-closed)")
+    topics: List[str] = Field(default_factory=list, max_length=20, description="Lista de slugs o nombres de unidades temáticas seleccionadas")
     difficulty: int = Field(default=5, ge=1, le=10, description="Nivel de dificultad (1 a 10)")
     numQuestions: int = Field(default=10, ge=1, le=25, description="Número de preguntas a generar")
-    mode: str = Field(default="practice", description="Modo: 'practice' o 'exam'")
+    mode: Literal["practice", "exam"] = Field(default="practice", description="Modo: 'practice' o 'exam'")
     sessionId: Optional[str] = None
+
+    @field_validator("tenant_id")
+    @classmethod
+    def validate_non_empty_tenant(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("tenant_id no puede estar vacío (fail-closed).")
+        return cleaned
+
 
 class QuizGenerationResponse(BaseModel):
     success: bool

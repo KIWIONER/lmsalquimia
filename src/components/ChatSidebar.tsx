@@ -40,6 +40,27 @@ export function evaluateOptionSelection(
     return { correctOptId, isCorrect: selectedOptId.toLowerCase() === correctOptId };
 }
 
+export function extractOptions(
+    text: string
+): Array<{ id: string; text: string; full: string }> {
+    if (!text) return [];
+    const lines = text.split('\n');
+    const byId = new Map<string, { id: string; text: string; full: string }>();
+    const optionRegex = /^[*_\s]*([a-d])[.):-]\s*(.+)/i;
+
+    lines.forEach((line: string) => {
+        const cleanLine = line.trim();
+        const match = cleanLine.match(optionRegex);
+        if (!match) return;
+        const id = match[1].toLowerCase();
+        const optionText = match[2].replace(/[*_]+$/g, '').trim();
+        if (!optionText || byId.has(id)) return;
+        byId.set(id, { id, text: optionText, full: cleanLine });
+    });
+
+    return [...byId.values()];
+}
+
 const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlug }) => {
     const { messages, loading, sendMessage, initChatIfNeeded, addMessage, closeChat, isTestActive } = useChatStore();
     const [input, setInput] = useState('');
@@ -50,7 +71,7 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
     useEffect(() => {
         initChatIfNeeded({ 
             role: 'assistant', 
-            content: `Hola. Soy Cerebro, tu tutor inteligente de Alquimia. Te acompaño durante toda tu navegación, listo para resolver dudas en cualquier tema.` 
+            content: `Hola. Soy el Profesor Alquimia, tu tutor científico. Te acompaño durante tu estudio para resolver dudas sobre el temario.` 
         });
     }, [initChatIfNeeded]);
 
@@ -99,26 +120,6 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
             .replace(/([^\n])\n(\*\*[^*])/g, '$1\n\n$2')
             .replace(/([^\n])\n(Pregunta\s+\d)/gi, '$1\n\n$2')
             .replace(/([^\n])\n([^\n])/g, '$1\n\n$2');
-    };
-
-    const extractOptions = (text: string) => {
-        if (!text) return [];
-        const lines = text.split('\n');
-        const options: Array<{ id: string; text: string; full: string }> = [];
-        const optionRegex = /^[\*\_\s]*([a-d])[\.\)\:-]\s*(.*)/i;
-        
-        lines.forEach((line: string) => {
-            const cleanLine = line.trim();
-            const match = cleanLine.match(optionRegex);
-            if (match) {
-                options.push({
-                    id: match[1].toLowerCase(),
-                    text: match[2].replace(/[\*\_]+$/g, '').trim(),
-                    full: cleanLine
-                });
-            }
-        });
-        return options;
     };
 
     const handleOptionSelect = (msgIndex: number, option: { id: string; text: string }) => {
@@ -201,7 +202,7 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
                         {isAlerting && <div className="absolute -top-1 -right-1 w-3 h-3 bg-red-500 border-2 border-white rounded-full"></div>}
                     </div>
                     <div className="flex flex-col">
-                        <span className="font-bold text-xs text-medical-green-900 tracking-tight">Agente Alquimia</span>
+                        <span className="font-bold text-xs text-medical-green-900 tracking-tight">Profesor Alquimia</span>
                         <span className="text-[10px] text-medical-green-600 font-medium">Conectado • IA activa</span>
                     </div>
                 </div>
@@ -220,13 +221,22 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
                 {messages.map((msg, i) => {
                     if (msg.role === 'system_info') {
-                        // Si hay un mensaje posterior, es que este proceso ya terminó
-                        const isFinished = i < messages.length - 1;
+                        const status = msg.status ?? (i < messages.length - 1 ? 'done' : 'pending');
+                        const isFinished = status === 'done';
+                        const isError = status === 'error';
 
                         return (
-                            <div key={i} className="flex justify-center p-4 animate-in fade-in zoom-in duration-500">
-                                <div className={`border rounded-2xl px-6 py-4 flex flex-col items-center gap-3 shadow-sm max-w-[80%] transition-all duration-500 ${isFinished ? 'bg-white border-medical-green-200' : 'bg-medical-green-50 border-medical-green-200/50'}`}>
-                                    {isFinished ? (
+                            <div key={msg.id ?? i} className="flex justify-center p-4 animate-in fade-in zoom-in duration-500">
+                                <div className={`border rounded-2xl px-6 py-4 flex flex-col items-center gap-3 shadow-sm max-w-[80%] transition-all duration-500 ${
+                                    isError
+                                        ? 'bg-rose-50 border-rose-200'
+                                        : isFinished
+                                            ? 'bg-white border-medical-green-200'
+                                            : 'bg-medical-green-50 border-medical-green-200/50'
+                                }`}>
+                                    {isError ? (
+                                        <XCircle className="w-7 h-7 text-rose-500" aria-hidden="true" />
+                                    ) : isFinished ? (
                                         <div className="w-8 h-8 bg-medical-green-500 rounded-full flex items-center justify-center text-white animate-in zoom-in duration-300">
                                             <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
@@ -235,8 +245,18 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
                                     ) : (
                                         <div className="w-8 h-8 border-3 border-medical-green-500 border-t-transparent rounded-full animate-spin"></div>
                                     )}
-                                    <span className={`text-[10px] font-black uppercase tracking-widest text-center ${isFinished ? 'text-medical-green-600' : 'text-medical-green-700'}`}>
-                                        {isFinished ? '¡Acción Completada con Éxito!' : msg.content}
+                                    <span className={`text-[10px] font-black uppercase tracking-widest text-center ${
+                                        isError
+                                            ? 'text-rose-700'
+                                            : isFinished
+                                                ? 'text-medical-green-600'
+                                                : 'text-medical-green-700'
+                                    }`}>
+                                        {isError
+                                            ? msg.content
+                                            : isFinished
+                                                ? (msg.content && msg.content !== 'Analizando contenido para subrayar...' ? msg.content : '¡Acción Completada con Éxito!')
+                                                : msg.content}
                                     </span>
                                 </div>
                             </div>
@@ -270,7 +290,7 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
                                         let displayContent = stripInternalTags(msg.content);
                                         if (isInteractive) {
                                             displayContent = displayContent.split('\n')
-                                                .filter(line => !line.trim().match(/^[\*\_\s]*([a-d])[\.\)\:-]\s*(.*)/i))
+                                                .filter(line => !line.trim().match(/^[*_\s]*([a-d])[.):-]\s*(.*)/i))
                                                 .join('\n');
                                         }
 
@@ -295,6 +315,22 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
                                                     </ReactMarkdown>
                                                 </div>
                                                 
+                                                {/* CITAS ESTRUCTURADAS DEL TEMARIO */}
+                                                {Array.isArray(msg.citations) && msg.citations.length > 0 && (
+                                                    <div className="mt-3 pt-2.5 border-t border-slate-200/70 flex flex-wrap gap-1.5" aria-label="Fuentes citadas">
+                                                        {msg.citations.map((cite, citeIdx) => (
+                                                            <span
+                                                                key={`${cite.documento_id || cite.titulo}-${cite.pagina_inicio}-${citeIdx}`}
+                                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-semibold text-slate-600"
+                                                                title={cite.unidad || cite.titulo}
+                                                            >
+                                                                <span className="truncate max-w-[160px]">{cite.titulo || cite.unidad}</span>
+                                                                <span className="text-slate-400">· pág. {cite.pagina_inicio}</span>
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                )}
+
                                                 {/* BOTONES INTERACTIVOS A/B/C/D */}
                                                 {isInteractive && (
                                                     <div className="mt-4 flex flex-col gap-2 animate-in fade-in slide-in-from-bottom-2 duration-500">
@@ -401,15 +437,17 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
                     <input 
                         type="text" 
                         value={input}
+                        disabled={loading}
                         onChange={(e) => setInput(e.target.value)}
                         placeholder="Preguntar al Tutor IA..."
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 pr-12 text-sm focus:outline-none focus:ring-2 focus:ring-medical-green-500/20 focus:border-medical-green-500 transition-all"
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 pr-12 text-sm focus:outline-none focus:ring-2 focus:ring-medical-green-500/20 focus:border-medical-green-500 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                     <button 
                         type="submit"
+                        disabled={loading || !input.trim()}
                         aria-label="Enviar mensaje al Tutor IA"
                         title="Enviar mensaje"
-                        className="absolute right-2 top-1.5 p-1.5 text-medical-green-600 hover:bg-medical-green-50 rounded-lg transition-colors"
+                        className="absolute right-2 top-1.5 p-1.5 text-medical-green-600 hover:bg-medical-green-50 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
                     >
                         <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />

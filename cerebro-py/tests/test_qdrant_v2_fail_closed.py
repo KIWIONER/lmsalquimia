@@ -231,7 +231,8 @@ def test_chat_endpoint_returns_503_and_502_fail_closed_with_correlation_id(monke
         yield  # pragma: no cover
 
     with patch("main.stream_rag_tutor", side_effect=fake_unavailable):
-        res_503 = client.post(
+        # ChatRequest estricto (extra="forbid") rechaza campos privilegiados del cliente
+        res_forged = client.post(
             "/api/chat",
             json={
                 "query": "¿Qué es el ATP?",
@@ -239,6 +240,13 @@ def test_chat_endpoint_returns_503_and_502_fail_closed_with_correlation_id(monke
                 "includeDrafts": True,
                 "estado": "borrador",
             },
+            headers={"X-API-Key": "test-m2m-key", "X-Correlation-Id": "corr-forged"},
+        )
+        assert res_forged.status_code == 422
+
+        res_503 = client.post(
+            "/api/chat",
+            json={"query": "¿Qué es el ATP?", "tenant_id": "default"},
             headers={"X-API-Key": "test-m2m-key", "X-Correlation-Id": "corr-503"},
         )
     assert res_503.status_code == 503
@@ -572,6 +580,9 @@ def test_config_service_role_key_has_no_anon_fallback_and_fails_closed(monkeypat
 
     import config
 
+    import dotenv
+
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *args, **kwargs: False)
     monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
     monkeypatch.delenv("SUPABASE_SECRET_KEY", raising=False)
     monkeypatch.setenv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key-only")
@@ -722,6 +733,9 @@ def test_config_qdrant_url_no_localhost_fallback_in_prod(monkeypatch):
 
     import config
 
+    import dotenv
+
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *args, **kwargs: False)
     monkeypatch.delenv("QDRANT_URL", raising=False)
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
     monkeypatch.setenv("ENVIRONMENT", "production")

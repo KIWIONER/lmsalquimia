@@ -96,13 +96,16 @@ export async function POST(request: NextRequest) {
     if (body.action === "generate_quiz") {
       const topics = body.selectedTopics ?? body.topics ?? [];
       const cacheKey = buildKnowledgeCacheKey({
+        tenantId,
         action: "generate_quiz",
         topics,
         difficulty: body.difficulty,
+        numQuestions: body.numQuestions,
+        mode: body.mode,
         promptVersion: "v2",
       });
 
-      const cached = await getCachedJson<unknown>(cacheKey);
+      const cached = cacheKey ? await getCachedJson<unknown>(cacheKey) : null;
       if (cached) {
         return NextResponse.json(cached, {
           headers: { "X-Cache-Hit": "true" },
@@ -113,6 +116,7 @@ export async function POST(request: NextRequest) {
         method: "POST",
         headers: getCerebroHeaders(traceId),
         body: JSON.stringify({
+          tenant_id: tenantId,
           topics,
           difficulty: body.difficulty,
           numQuestions: body.numQuestions,
@@ -124,26 +128,36 @@ export async function POST(request: NextRequest) {
 
       if (!pyRes.ok) {
         return NextResponse.json(
-          { error: "Error generando evaluación adaptativa en cerebro-py." },
+          { error: "No pudimos generar la evaluación adaptativa en este momento.", correlation_id: traceId },
           { status: pyRes.status, headers: { "X-Trace-Id": traceId } }
         );
       }
 
       const pyData = await pyRes.json();
       const result = pyData.questions || pyData;
-      await setCachedJson(cacheKey, result, 86400);
+      if (cacheKey) {
+        await setCachedJson(cacheKey, result, 86400);
+      }
 
       return NextResponse.json(result, {
         headers: { "X-Cache-Hit": "false", "X-Trace-Id": traceId },
       });
     }
 
-    // 2. Chat del Tutor IA
+    // 2. Chat del Tutor IA (y acciones cerradas de tarjeta)
     const queryText = body.query ?? body.chatInput ?? "";
-    const isBaseQuery = !body.sessionId || body.sessionId === "default";
+    const chatMode = body.mode ?? "chat";
+    const hasHistory = Array.isArray(body.history) && body.history.length > 0;
+    const isBaseQuery =
+      chatMode === "chat" &&
+      !hasHistory &&
+      (!body.sessionId || body.sessionId === "default");
     const chatCacheKey = isBaseQuery
       ? buildKnowledgeCacheKey({
+          tenantId,
           action: "chat",
+          mode: chatMode,
+          cardId: body.card_id,
           topics: body.topics,
           query: queryText,
           promptVersion: "v2",
@@ -167,6 +181,10 @@ export async function POST(request: NextRequest) {
       headers: cerebroHeaders,
       body: JSON.stringify({
         query: queryText,
+        mode: chatMode,
+        ...(body.card_id ? { card_id: body.card_id } : {}),
+        ...(body.card_text !== undefined ? { card_text: body.card_text } : {}),
+        ...(hasHistory ? { history: body.history } : {}),
         sessionId: body.sessionId || "default",
         userId: session.userId,
         tenant_id: tenantId,
@@ -202,7 +220,7 @@ export async function POST(request: NextRequest) {
       });
       return NextResponse.json(
         {
-          error: "El servicio cerebro-py no pudo completar la consulta.",
+          error: "El asistente de estudio no pudo completar la consulta en este momento.",
           correlation_id: traceId,
         },
         { status: pyChatRes.status, headers: { "X-Trace-Id": traceId } }

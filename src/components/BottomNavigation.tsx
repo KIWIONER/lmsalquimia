@@ -5,17 +5,18 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Home, BookOpen, Brain, CalendarDays, User, Lock } from 'lucide-react';
 import { useUIStore } from '@/store/uiStore';
+import { canRoleAccessPath } from '@/lib/auth/routePermissions';
 
 export default function BottomNavigation() {
   const pathname = usePathname();
-  const isFullAdmin = useUIStore((state) => state.isFullAdmin);
+  const userRole = useUIStore((state) => state.userRole);
 
   const navItems = [
-    { name: 'Inicio', href: '/dashboard', icon: Home, locked: false },
-    { name: 'Biblioteca', href: '/biblioteca', icon: BookOpen, locked: false },
-    { name: 'Tests', href: '/evaluacion', icon: Brain, locked: !isFullAdmin },
-    { name: 'Plan', href: '/planificacion', icon: CalendarDays, locked: !isFullAdmin },
-    { name: 'Perfil', href: '/historial', icon: User, locked: !isFullAdmin },
+    { name: 'Inicio', href: '/dashboard', icon: Home },
+    { name: 'Biblioteca', href: '/biblioteca', icon: BookOpen },
+    { name: 'Tests', href: '/evaluacion', icon: Brain },
+    { name: 'Plan', href: '/planificacion', icon: CalendarDays },
+    { name: 'Perfil', href: '/historial', icon: User },
   ];
 
   return (
@@ -24,8 +25,9 @@ export default function BottomNavigation() {
         {navItems.map((item) => {
           const isActive = pathname?.startsWith(item.href) || false;
           const Icon = item.icon;
+          const locked = !canRoleAccessPath(item.href, userRole);
 
-          if (item.locked) {
+          if (locked) {
             return (
               <div
                 key={item.href}

@@ -22,7 +22,13 @@ from typing import Any, Dict, List, Optional, Protocol, Tuple
 import httpx
 from pydantic import BaseModel, Field
 
-from config import EMBEDDING_DIMENSION, QDRANT_API_KEY, QDRANT_COLLECTION, QDRANT_URL
+from config import (
+    EMBEDDING_DIMENSION,
+    QDRANT_API_KEY,
+    QDRANT_COLLECTION,
+    QDRANT_SCORE_THRESHOLD,
+    QDRANT_URL,
+)
 from services.embedding_client import (
     EmbeddingClient,
     EmbeddingDimensionError,
@@ -215,6 +221,7 @@ class VectorRepository(Protocol):
         include_drafts: bool = False,
         tenant_id: Optional[str] = None,
         asignatura_id: Optional[str] = None,
+        score_threshold: Optional[float] = None,
     ) -> List[Dict[str, Any]]:
         ...
 
@@ -413,6 +420,7 @@ class InMemoryVectorRepository:
         include_drafts: bool = False,
         tenant_id: Optional[str] = None,
         asignatura_id: Optional[str] = None,
+        score_threshold: Optional[float] = None,
     ) -> List[Dict[str, Any]]:
         q_dense = compute_deterministic_dense_vector(query_text)
         q_sparse = compute_sparse_terms(query_text)
@@ -423,6 +431,7 @@ class InMemoryVectorRepository:
             asignatura_id=asignatura_id,
         )
 
+        effective_threshold = QDRANT_SCORE_THRESHOLD if score_threshold is None else float(score_threshold)
         scored: List[Tuple[float, HybridVectorRecord]] = []
         for rec in self._store.values():
             if not _matches_filters(rec, effective_filters):
@@ -439,6 +448,8 @@ class InMemoryVectorRepository:
 
             # Combinación híbrida ponderada: semántica + coincidencia exacta científica
             hybrid_score = 0.4 * dense_score + 0.6 * min(1.0, sparse_score * 5.0)
+            if hybrid_score < effective_threshold:
+                continue
             scored.append((hybrid_score, rec))
 
         scored.sort(key=lambda item: item[0], reverse=True)
@@ -455,6 +466,7 @@ class InMemoryVectorRepository:
                 "documento_origen": rec.documento_origen,
                 "documento_id": rec.documento_id,
                 "tarjeta_id": rec.tarjeta_id,
+                "unidad": rec.unidad,
                 "s3_key": rec.s3_key,
                 "content_hash": rec.content_hash,
                 "version": rec.version,
@@ -900,7 +912,9 @@ class QdrantVectorRepository:
         include_drafts: bool = False,
         tenant_id: Optional[str] = None,
         asignatura_id: Optional[str] = None,
+        score_threshold: Optional[float] = None,
     ) -> List[Dict[str, Any]]:
+        effective_threshold = QDRANT_SCORE_THRESHOLD if score_threshold is None else float(score_threshold)
         q_dense = validate_embedding_vector(
             self.embedding_client.embed_query(query_text),
             expected_dim=self.vector_size,
@@ -946,6 +960,8 @@ class QdrantVectorRepository:
             sparse_vec = payload.get("sparse_terms") or {}
             sparse_score = sum(q_sparse.get(k, 0.0) * float(v) for k, v in sparse_vec.items())
             hybrid_score = 0.4 * dense_score + 0.6 * min(1.0, sparse_score * 5.0)
+            if hybrid_score < effective_threshold:
+                continue
             reranked.append(
                 (
                     hybrid_score,
@@ -961,6 +977,7 @@ class QdrantVectorRepository:
                         "documento_origen": payload.get("documento_origen"),
                         "documento_id": payload.get("documento_id"),
                         "tarjeta_id": payload.get("tarjeta_id"),
+                        "unidad": payload.get("unidad"),
                         "s3_key": payload.get("s3_key"),
                         "content_hash": payload.get("content_hash"),
                         "pagina_inicio": payload.get("pagina_inicio"),

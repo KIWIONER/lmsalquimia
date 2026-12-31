@@ -155,11 +155,11 @@ def test_chat_endpoints_reject_missing_tenant_id(api_client: TestClient):
 
     assert (
         api_client.post("/api/chat", headers=headers, json={"query": "glucosa"}).status_code
-        == 400
+        in (400, 422)
     )
     assert (
         api_client.post("/api/chat/stream", headers=headers, json={"query": "glucosa"}).status_code
-        == 400
+        in (400, 422)
     )
 
 

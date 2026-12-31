@@ -79,7 +79,7 @@ export default async function LessonPage({ params }: LessonPageProps) {
   const moduleDisplayName = activeModule?.name || moduleSlug;
 
   return (
-    <div className="flex flex-col h-screen w-full bg-slate-50 overflow-hidden font-sans select-text">
+    <div className="flex flex-col h-full min-h-0 w-full bg-slate-50 overflow-hidden font-sans select-text">
       {/* Top Header Navigation */}
       <nav className="h-14 bg-white border-b border-slate-200/80 px-4 md:px-6 flex items-center justify-between shrink-0 z-30 shadow-2xs">
         {/* Left Side: Breadcrumb & Title */}

@@ -1,14 +1,29 @@
 import { create } from 'zustand';
+import { formatApiErrorForDisplay, parseApiError } from '@/lib/shared/apiError';
 
 export const DEFAULT_TEST_QUESTIONS = 3;
 
+export type ChatMode = 'chat' | 'card_quiz' | 'card_summary' | 'card_highlight';
+
+export interface ChatCitation {
+  documento_id: string;
+  titulo: string;
+  unidad: string;
+  pagina_inicio: number;
+}
+
 export interface ChatMessage {
+  id?: string;
   role: 'user' | 'assistant' | 'system_info';
   content: string;
   isProactive?: boolean;
+  status?: 'pending' | 'done' | 'error';
+  citations?: ChatCitation[];
 }
 
 export interface ChatContext {
+  mode?: ChatMode;
+  displayLabel?: string;
   isTestRequest?: boolean;
   isHighlightRequest?: boolean;
   isTestContinuation?: boolean;
@@ -139,6 +154,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const isTestContinuation = context.isTestContinuation === true;
     const isOptionSelect = context.isOptionSelect === true;
     const totalQuestions = DEFAULT_TEST_QUESTIONS;
+    const effectiveMode: ChatMode =
+      isTestRequest || isOptionSelect || isTestContinuation
+        ? 'card_quiz'
+        : isHighlightRequest
+          ? 'card_highlight'
+          : isSummaryRequest
+            ? 'card_summary'
+            : (context.mode ?? 'chat');
 
     // ── Iniciar sesión nueva para un test fresco ──
     if (isTestRequest) {
@@ -155,6 +178,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     openChat();
 
     // ── Indicador visual en el chat ──
+    let pendingInfoId: string | null = null;
     if (context.isHidden) {
       if (!isOptionSelect) {
         let infoText = 'Procesando...';
@@ -162,11 +186,33 @@ export const useChatStore = create<ChatState>((set, get) => ({
         else if (isSummaryRequest) infoText = 'Generando resumen de la tarjeta...';
         else if (isHighlightRequest) infoText = 'Analizando contenido para subrayar...';
         else if (isTestContinuation) infoText = 'Generando siguiente pregunta...';
-        addMessage({ role: 'system_info', content: infoText });
+        pendingInfoId = `sys-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        addMessage({ id: pendingInfoId, role: 'system_info', content: infoText, status: 'pending' });
       }
     } else {
-      addMessage({ role: 'user', content: text });
+      const visibleText =
+        context.displayLabel?.trim() ||
+        (effectiveMode === 'card_quiz'
+          ? 'Mini-test de la tarjeta'
+          : effectiveMode === 'card_summary'
+            ? 'Resumen de la tarjeta'
+            : effectiveMode === 'card_highlight'
+              ? 'Subrayado clave de la tarjeta'
+              : text);
+      addMessage({ role: 'user', content: visibleText });
     }
+
+    const resolvePendingInfo = (status: 'done' | 'error', finalContent?: string) => {
+      if (!pendingInfoId) return;
+      const targetId = pendingInfoId;
+      set((state) => ({
+        messages: state.messages.map((m) =>
+          m.id === targetId
+            ? { ...m, status, ...(finalContent ? { content: finalContent } : {}) }
+            : m
+        ),
+      }));
+    };
 
     setLoading(true);
 
@@ -176,58 +222,36 @@ export const useChatStore = create<ChatState>((set, get) => ({
       ? freshStateUpdated.testQuestionCount + 1
       : freshStateUpdated.testQuestionCount;
 
-    let aiInput = '';
     let sessionId =
       context.sessionId ||
       (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? `anon-${crypto.randomUUID()}`
         : `anon-${Date.now()}`);
 
+    const cardId = (context.targetBlockId || freshStateUpdated.activeTestingCardId || '').trim() || undefined;
+    const rawCardText =
+      effectiveMode === 'card_quiz' && (isOptionSelect || isTestContinuation)
+        ? freshStateUpdated.activeTestContent || context.blockContent || ''
+        : context.blockContent || '';
+    const cardText = effectiveMode !== 'chat' && rawCardText ? rawCardText.slice(0, 12000) : undefined;
+
+    let aiInput: string;
     if (isTestRequest) {
       sessionId = freshStateUpdated.activeTestSessionId || `test-${Date.now()}`;
-      aiInput = `Genera la pregunta 1 de ${totalQuestions} de opción múltiple en castellano basada únicamente en este contenido de la lección:
-"""
-${context.blockContent}
-"""
-
-Incluye 4 opciones estructuradas a), b), c), d) en líneas separadas.`;
+      aiInput = `Genera la pregunta 1 de ${totalQuestions} del mini-test de esta tarjeta.`;
     } else if (isOptionSelect || isTestContinuation) {
       sessionId = freshStateUpdated.activeTestSessionId || `test-resume-${Date.now()}`;
       const isFinalEvaluation = currentQuestionNum > totalQuestions;
-      const lastAssistantMsg = [...freshStateUpdated.messages].reverse().find(m => m.role === 'assistant');
-      const previousQuestionText = lastAssistantMsg ? lastAssistantMsg.content : 'Pregunta previa no encontrada.';
-
-      aiInput = `Evalúa la respuesta del alumno a la pregunta ${currentQuestionNum - 1} de ${totalQuestions} usando solo este contenido:
-"""
-${freshStateUpdated.activeTestContent}
-"""
-
-Pregunta formulada:
-"""
-${previousQuestionText}
-"""
-
-Respuesta seleccionada: "${text}"
-
-Incluye la etiqueta exacta "[[CORRECTA: X]]" (sustituyendo X por a, b, c o d) en una línea nueva y explica brevemente por qué.
-${
-  isFinalEvaluation
-    ? 'Es la evaluación final: no redactes más preguntas y termina con [[COMPLETADO]].'
-    : `A continuación redacta la pregunta ${currentQuestionNum} de ${totalQuestions} con 4 opciones a), b), c), d) en líneas separadas.`
-}`;
+      const lastAssistantMsg = [...freshStateUpdated.messages].reverse().find((m) => m.role === 'assistant');
+      const previousQuestionSnippet = lastAssistantMsg ? lastAssistantMsg.content.slice(0, 600) : '';
+      aiInput = isFinalEvaluation
+        ? `Evalúa la respuesta final (pregunta ${currentQuestionNum - 1} de ${totalQuestions}). Pregunta: ${previousQuestionSnippet}. Respuesta del alumno: "${text}".`
+        : `Evalúa la pregunta ${currentQuestionNum - 1} de ${totalQuestions} y formula la pregunta ${currentQuestionNum} de ${totalQuestions}. Pregunta previa: ${previousQuestionSnippet}. Respuesta del alumno: "${text}".`;
     } else if (isHighlightRequest) {
-      aiInput = `Analiza el siguiente texto y extrae las 15-20 frases más importantes y representativas:
-"""
-${context.blockContent}
-"""
-Responde solo con: [[REFS: frase literal 1 | frase literal 2 | ... | frase literal 20]]`;
+      aiInput = 'Extrae las frases clave para subrayar esta tarjeta.';
     } else if (isSummaryRequest) {
-      aiInput = `Resume únicamente este texto en máximo 5 frases clave, sin añadir información externa:
-"""
-${context.blockContent}
-"""`;
+      aiInput = 'Resume los puntos clave de esta tarjeta.';
     } else {
-      // Chat normal: enviar solo la pregunta del usuario (el system_prompt reside en cerebro-py)
       aiInput = text;
     }
 
@@ -239,10 +263,28 @@ ${context.blockContent}
       ].filter((t): t is string => t.length > 0);
       const uniqueTopics = [...new Set(topicCandidates)].slice(0, 20);
 
+      const priorHistory = freshStateUpdated.messages
+        .filter(
+          (m): m is ChatMessage & { role: 'user' | 'assistant' } =>
+            (m.role === 'user' || m.role === 'assistant') &&
+            typeof m.content === 'string' &&
+            m.content.trim().length > 0 &&
+            !m.content.startsWith('⚠️')
+        )
+        .slice(-7, -1)
+        .map((m) => ({
+          role: m.role,
+          content: m.content.trim().slice(0, 4000),
+        }));
+
       const payload = {
         action: 'chat' as const,
+        mode: effectiveMode,
         chatInput: aiInput,
         sessionId,
+        ...(cardId ? { card_id: cardId } : {}),
+        ...(cardText !== undefined ? { card_text: cardText } : {}),
+        ...(priorHistory.length > 0 ? { history: priorHistory } : {}),
         ...(uniqueTopics.length > 0 ? { topics: uniqueTopics } : {}),
       };
 
@@ -253,16 +295,19 @@ ${context.blockContent}
       });
 
       if (!response.ok) {
-        const errBody = await response.json().catch(() => null);
-        console.error('Cerebro HTTP error:', response.status, errBody);
-        throw new Error(
-          errBody?.error || `Cerebro no responde (HTTP ${response.status})`
-        );
+        const parsedError = await parseApiError(response);
+        const userMessage = formatApiErrorForDisplay(parsedError);
+        resolvePendingInfo('error', userMessage);
+        addMessage({
+          role: 'assistant',
+          content: `⚠️ ${userMessage}`,
+        });
+        return;
       }
 
       const data = await response.json();
       let aiText =
-        data.output || data.response || data.text || 'Error al procesar la solicitud.';
+        data.output || data.response || data.text || 'No se pudo procesar la solicitud.';
 
       // Solo avanzar el contador cuando la respuesta de evaluación se recibió correctamente
       if (isAdvancingTest) {
@@ -284,8 +329,9 @@ ${context.blockContent}
         aiText = aiText.replace(/\[\[\s*REFS\s*:[\s\S]*?\]\]/gi, '').trim();
       }
 
-      // ── Petición de solo subrayado: no añadir al chat ──
+      // ── Petición de solo subrayado: cerrar estado explícito y no añadir mensaje al chat ──
       if (isHighlightRequest) {
+        resolvePendingInfo('done', 'Subrayado completado.');
         return;
       }
 
@@ -300,13 +346,21 @@ ${context.blockContent}
         aiText = aiText.replace(/\[\[COMPLETADO\]\]/gi, '').trim();
       }
 
-      addMessage({ role: 'assistant', content: aiText });
-    } catch (err) {
-      console.error('AI Agent Error:', err);
+      const citations: ChatCitation[] = Array.isArray(data.citations)
+        ? (data.citations as ChatCitation[])
+        : [];
+      resolvePendingInfo('done');
+      addMessage({
+        role: 'assistant',
+        content: aiText,
+        ...(citations.length > 0 ? { citations } : {}),
+      });
+    } catch {
+      resolvePendingInfo('error', 'No se pudo completar la solicitud.');
       addMessage({
         role: 'assistant',
         content:
-          '⚠️ Lo siento, mi conexión con el servidor se ha interrumpido. Puedes volver a intentarlo.',
+          '⚠️ Lo siento, no se ha podido conectar con el servidor. Puedes volver a intentarlo.',
       });
     } finally {
       setLoading(false);

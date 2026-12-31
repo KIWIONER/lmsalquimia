@@ -5,6 +5,7 @@ import type { Editor } from '@tiptap/react';
 import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
 import { splitIntoBlocks } from '@/lib/domain/content';
 import { getErrorMessage } from '@/lib/shared/errors';
+import { formatApiErrorForDisplay, parseApiError } from '@/lib/shared/apiError';
 import type {
   AdminDocument,
   AdminCard,
@@ -19,10 +20,17 @@ import type {
   AdminApiResponse,
 } from '../types';
 
+export interface EditorNotice {
+  type: 'info' | 'success' | 'warning' | 'error';
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}
+
 export function formatMutationWarnings(res: Pick<AdminApiResponse, 'qdrantWarning' | 's3Warning'>): string[] {
   const warnings: string[] = [];
-  if (res.qdrantWarning) warnings.push(`Qdrant: ${res.qdrantWarning}`);
-  if (res.s3Warning) warnings.push(`S3: ${res.s3Warning}`);
+  if (res.qdrantWarning) warnings.push(`Buscador del curso: ${res.qdrantWarning}`);
+  if (res.s3Warning) warnings.push(`Almacenamiento de archivos: ${res.s3Warning}`);
   return warnings;
 }
 
@@ -48,11 +56,17 @@ export function useDocumentEditor() {
   });
   const [isDatasetModalOpen, setIsDatasetModalOpen] = useState(false);
   const [pdfWidth, setPdfWidth] = useState(45);
-  const [navWidth, setNavWidth] = useState(400);
+  const [navWidth, setNavWidth] = useState(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      return Math.max(260, window.innerWidth - 24);
+    }
+    return 400;
+  });
   const [resizingMode, setResizingMode] = useState<ResizingMode>(null);
   const [navLevel, setNavLevel] = useState<NavLevel>('asignaturas');
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [notice, setNotice] = useState<EditorNotice | null>(null);
   const [promptModal, setPromptModal] = useState<PromptModalState>({
     isOpen: false,
     title: '',
@@ -65,6 +79,15 @@ export function useDocumentEditor() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const activeUploadFolderRef = useRef<string | null>(null);
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
+  const pollingAbortRef = useRef<AbortController | null>(null);
+
+  const dismissNotice = useCallback(() => setNotice(null), []);
+
+  useEffect(() => {
+    return () => {
+      pollingAbortRef.current?.abort();
+    };
+  }, []);
 
   const togglePdfSync = useCallback((val?: boolean) => {
     setPdfSyncEnabled((prev) => {
@@ -236,10 +259,15 @@ export function useDocumentEditor() {
         setSaveStatus('saved');
         const warnings = formatMutationWarnings(res);
         if (warnings.length > 0) {
-          alert(`Unidad eliminada con avisos:\n- ${warnings.join('\n- ')}`);
+          setNotice({
+            type: 'warning',
+            message: `Unidad eliminada con avisos: ${warnings.join(' · ')}`,
+          });
+        } else {
+          setNotice({ type: 'success', message: 'Unidad eliminada correctamente.' });
         }
       } catch {
-        alert('Error eliminando la unidad didáctica.');
+        setNotice({ type: 'error', message: 'Error eliminando la unidad didáctica.' });
         setSaveStatus('error');
       } finally {
         setTimeout(() => setSaveStatus('idle'), 2000);
@@ -268,10 +296,15 @@ export function useDocumentEditor() {
         setSaveStatus('saved');
         const warnings = formatMutationWarnings(res);
         if (warnings.length > 0) {
-          alert(`Asignatura eliminada con avisos:\n- ${warnings.join('\n- ')}`);
+          setNotice({
+            type: 'warning',
+            message: `Asignatura eliminada con avisos: ${warnings.join(' · ')}`,
+          });
+        } else {
+          setNotice({ type: 'success', message: 'Asignatura eliminada correctamente.' });
         }
       } catch {
-        alert('Error eliminando la asignatura.');
+        setNotice({ type: 'error', message: 'Error eliminando la asignatura.' });
         setSaveStatus('error');
       } finally {
         setTimeout(() => setSaveStatus('idle'), 2000);
@@ -326,12 +359,18 @@ export function useDocumentEditor() {
 
   const runAsyncPdfStructureJob = useCallback(
     async (s3Key: string, documentoId: string, asignatura: string, label: string) => {
+      pollingAbortRef.current?.abort();
+      const abortController = new AbortController();
+      pollingAbortRef.current = abortController;
+      const { signal } = abortController;
+
       setIsProcessing(true);
       setActiveJob({ jobId: '', status: 'pending', label });
       try {
         const jobRes = await fetch('/api/jobs', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal,
           body: JSON.stringify({
             jobType: 'pdf_structure',
             payload: {
@@ -349,8 +388,10 @@ export function useDocumentEditor() {
         setActiveJob({ jobId, status: jobData.status || 'pending', label });
 
         for (let attempt = 0; attempt < 120; attempt++) {
+          if (signal.aborted) return;
           await new Promise((r) => setTimeout(r, 1500));
-          const pollRes = await fetch(`/api/jobs/${jobId}`);
+          if (signal.aborted) return;
+          const pollRes = await fetch(`/api/jobs/${jobId}`, { signal });
           if (!pollRes.ok) continue;
           const pollData = (await pollRes.json()) as {
             job?: { status?: string; error_message?: string };
@@ -362,6 +403,7 @@ export function useDocumentEditor() {
             await fetchTarjetas(documentoId);
             await fetchDocuments();
             setSaveStatus('saved');
+            setNotice({ type: 'success', message: `Documento "${label}" estructurado correctamente.` });
             setTimeout(() => setActiveJob(null), 3500);
             return;
           }
@@ -369,12 +411,18 @@ export function useDocumentEditor() {
             throw new Error(pollData?.job?.error_message || 'El procesado del PDF falló');
           }
         }
-        throw new Error('Tiempo de espera agotado consultando el job');
+        throw new Error('Tiempo de espera agotado consultando el procesado');
       } catch (err: unknown) {
+        if (signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+          return;
+        }
         setActiveJob({ jobId: '', status: 'failed', label: `${label}: ${getErrorMessage(err)}` });
+        setNotice({ type: 'error', message: `No se pudo estructurar "${label}".` });
         setSaveStatus('error');
       } finally {
-        setIsProcessing(false);
+        if (pollingAbortRef.current === abortController) {
+          setIsProcessing(false);
+        }
       }
     },
     [fetchDocuments, fetchTarjetas]
@@ -385,7 +433,7 @@ export function useDocumentEditor() {
       const file = e.target.files?.[0];
       if (!file) return;
       if (file.type !== 'application/pdf') {
-        alert('Por favor, selecciona un archivo PDF válido.');
+        setNotice({ type: 'warning', message: 'Por favor, selecciona un archivo PDF válido.' });
         return;
       }
 
@@ -395,6 +443,7 @@ export function useDocumentEditor() {
 
       setIsUploading(true);
       setSaveStatus('saving');
+      setNotice(null);
 
       try {
         const formData = new FormData();
@@ -406,8 +455,35 @@ export function useDocumentEditor() {
           body: formData,
         });
 
+        if (res.status === 409) {
+          const parsedError = await parseApiError(res.clone());
+          const conflictBody = (await res.json().catch(() => null)) as {
+            existingDocument?: AdminDocument;
+          } | null;
+          const existingDoc = conflictBody?.existingDocument;
+          setNotice({
+            type: 'warning',
+            message: formatApiErrorForDisplay(parsedError),
+            ...(existingDoc
+              ? {
+                  actionLabel: 'Abrir existente',
+                  onAction: () => {
+                    handleSelectDoc(existingDoc);
+                    setNotice(null);
+                  },
+                }
+              : {}),
+          });
+          setSaveStatus('idle');
+          return;
+        }
+
+        if (!res.ok) {
+          const parsedError = await parseApiError(res);
+          throw new Error(formatApiErrorForDisplay(parsedError));
+        }
+
         const data = (await res.json()) as AdminApiResponse;
-        if (!res.ok) throw new Error(data.error || 'Error al subir el PDF');
 
         await fetchDocuments();
         if (data.document) {
@@ -421,7 +497,7 @@ export function useDocumentEditor() {
         }
         setSaveStatus('saved');
       } catch (err: unknown) {
-        alert(`Error al subir el PDF: ${getErrorMessage(err)}`);
+        setNotice({ type: 'error', message: getErrorMessage(err) || 'Error al subir el PDF.' });
         setSaveStatus('error');
       } finally {
         setIsUploading(false);
@@ -429,7 +505,7 @@ export function useDocumentEditor() {
         setTimeout(() => setSaveStatus('idle'), 3000);
       }
     },
-    [fetchDocuments, openPrompt, runAsyncPdfStructureJob]
+    [fetchDocuments, handleSelectDoc, openPrompt, runAsyncPdfStructureJob]
   );
 
   const handlePublishDocument = useCallback(async () => {
@@ -446,15 +522,21 @@ export function useDocumentEditor() {
       );
       setTarjetas((prev) => prev.map((t) => ({ ...t, needs_review: false })));
       setSaveStatus('saved');
-      alert(
+      setNotice(
         res.qdrantIndexed
-          ? `¡Unidad publicada para alumnos e indexada en Qdrant (${res.indexedCount} tarjetas)!`
-          : `¡Unidad publicada para alumnos! Aviso de indexación en Qdrant: ${
-              res.qdrantWarning || 'no se pudo confirmar la indexación en Qdrant.'
-            }`
+          ? {
+              type: 'success',
+              message: `Unidad publicada e incorporada al buscador (${res.indexedCount} tarjetas).`,
+            }
+          : {
+              type: 'warning',
+              message: `Unidad publicada. Aviso de sincronización del buscador: ${
+                res.qdrantWarning || 'no se pudo confirmar la actualización del buscador.'
+              }`,
+            }
       );
     } catch (err: unknown) {
-      alert('Error al publicar la unidad: ' + getErrorMessage(err));
+      setNotice({ type: 'error', message: 'Error al publicar la unidad: ' + getErrorMessage(err) });
       setSaveStatus('error');
     } finally {
       setIsPublishing(false);
@@ -465,7 +547,7 @@ export function useDocumentEditor() {
     if (!selectedDoc) return;
     if (
       !confirm(
-        '¿Deseas devolver esta unidad a estado borrador? Dejará de ser visible para alumnos y en el chat RAG.'
+        '¿Deseas devolver esta unidad a estado borrador? Dejará de ser visible para alumnos y en el asistente.'
       )
     ) {
       return;
@@ -483,14 +565,18 @@ export function useDocumentEditor() {
       setSaveStatus('saved');
       const warnings = formatMutationWarnings(res);
       if (warnings.length > 0) {
-        alert(
-          `Unidad devuelta a borrador con avisos:\n- ${warnings.join('\n- ')}`
-        );
+        setNotice({
+          type: 'warning',
+          message: `Unidad devuelta a borrador con avisos: ${warnings.join(' · ')}`,
+        });
       } else {
-        alert('Unidad devuelta a borrador y despublicada en Qdrant.');
+        setNotice({
+          type: 'success',
+          message: 'Unidad devuelta a borrador y retirada del buscador del curso.',
+        });
       }
     } catch (err: unknown) {
-      alert('Error al despublicar la unidad: ' + getErrorMessage(err));
+      setNotice({ type: 'error', message: 'Error al despublicar la unidad: ' + getErrorMessage(err) });
       setSaveStatus('error');
     } finally {
       setIsPublishing(false);
@@ -539,18 +625,20 @@ export function useDocumentEditor() {
       await fetchDocuments();
 
       setSaveStatus('saved');
-      alert(
-        `¡Documento estructurado con éxito! Se han generado ${data.total || data.cards?.length || 0} tarjetas.`
-      );
+      setNotice({
+        type: 'success',
+        message: `Documento estructurado con éxito (${data.total || data.cards?.length || 0} tarjetas).`,
+      });
     } catch (err: unknown) {
-      alert('Error al estructurar el documento: ' + getErrorMessage(err));
+      setNotice({ type: 'error', message: 'Error al estructurar el documento: ' + getErrorMessage(err) });
     } finally {
       setIsProcessing(false);
     }
   }, [fetchDocuments, fetchTarjetas, runAsyncPdfStructureJob, selectedDoc, tarjetas.length]);
 
   const handleStartResizing = useCallback(
-    (mode: Exclude<ResizingMode, null>, e: React.MouseEvent) => {
+    (mode: Exclude<ResizingMode, null>, e: React.MouseEvent | React.PointerEvent) => {
+      if (typeof window !== 'undefined' && window.innerWidth < 768) return;
       e.preventDefault();
       setResizingMode(mode);
     },
@@ -560,7 +648,7 @@ export function useDocumentEditor() {
   useEffect(() => {
     if (!resizingMode) return;
 
-    const handleMouseMove = (e: MouseEvent) => {
+    const handlePointerMove = (e: PointerEvent) => {
       if (resizingMode === 'pdf') {
         const containerWidth = window.innerWidth;
         const newWidth = ((containerWidth - e.clientX) / containerWidth) * 100;
@@ -571,13 +659,13 @@ export function useDocumentEditor() {
       }
     };
 
-    const handleMouseUp = () => setResizingMode(null);
+    const handlePointerUp = () => setResizingMode(null);
 
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
+    document.addEventListener('pointermove', handlePointerMove);
+    document.addEventListener('pointerup', handlePointerUp);
     return () => {
-      document.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseup', handleMouseUp);
+      document.removeEventListener('pointermove', handlePointerMove);
+      document.removeEventListener('pointerup', handlePointerUp);
     };
   }, [resizingMode]);
 
@@ -622,6 +710,8 @@ export function useDocumentEditor() {
     selectedFolder,
     setSelectedFolder,
     isUploading,
+    notice,
+    dismissNotice,
     promptModal,
     isFullAdmin,
     groupedDocs,

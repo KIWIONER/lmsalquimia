@@ -18,7 +18,7 @@ from services.guardrails import (
     validate_bidirectional_numerical_integrity,
 )
 from services.llm_router import LLMRouter, create_router_for_mode
-from services.pdf_cleaner import clean_unicode_artifacts
+from services.pdf_cleaner import assess_ocr_quality, clean_unicode_artifacts
 from services.pdf_service import clean_card_title, extract_cards_from_pdf_bytes
 
 SYSTEM_PROMPT_CARD_STRUCTURER = (
@@ -243,6 +243,18 @@ async def process_pdf_with_4_layers(
                     }
 
         elapsed_s = round(time.perf_counter() - card_t0, 2)
+        ocr_check = assess_ocr_quality(f"{result_card.get('titulo', '')}\n{result_card.get('contenido', '')}")
+        result_card["ocr_quality_score"] = ocr_check["score"]
+        result_card["ocr_needs_review"] = ocr_check["needs_review"]
+        result_card["ocr_reasons"] = ocr_check["reasons"]
+        review_notes = result_card.setdefault("review_notes", {})
+        if isinstance(review_notes, dict):
+            review_notes["ocr_quality_score"] = ocr_check["score"]
+            review_notes["ocr_needs_review"] = ocr_check["needs_review"]
+            review_notes["ocr_reasons"] = ocr_check["reasons"]
+        if ocr_check["needs_review"]:
+            result_card["needs_review"] = True
+
         async with progress_lock:
             completed_counter += 1
             await _notify_progress(
@@ -262,6 +274,7 @@ async def process_pdf_with_4_layers(
 
     verified_count = sum(1 for c in processed_cards if not c.get("needs_review"))
     review_count = sum(1 for c in processed_cards if c.get("needs_review"))
+    ocr_review_count = sum(1 for c in processed_cards if c.get("ocr_needs_review"))
     fast_path_count = sum(
         1 for c in processed_cards if c.get("review_notes", {}).get("reason") == "fast_path_already_spanish"
     )
@@ -273,6 +286,7 @@ async def process_pdf_with_4_layers(
             "total_cards": len(processed_cards),
             "verified_cards": verified_count,
             "needs_review_cards": review_count,
+            "ocr_needs_review_cards": ocr_review_count,
             "fast_path_skipped_llm": fast_path_count,
             "max_concurrency": concurrency,
             "all_numbers_preserved": review_count == 0,

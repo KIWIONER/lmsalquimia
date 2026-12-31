@@ -59,6 +59,7 @@ QDRANT_URL = os.getenv("QDRANT_URL", _DEFAULT_QDRANT_URL).strip()
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", "")
 QDRANT_COLLECTION = os.getenv("QDRANT_COLLECTION", "alquimia_ciencia_v2")
 QDRANT_COLLECTION_ROLLBACK = os.getenv("QDRANT_COLLECTION_ROLLBACK", "alquimia_ciencia")
+QDRANT_SCORE_THRESHOLD = float(os.getenv("QDRANT_SCORE_THRESHOLD", "0.15"))
 
 # Embeddings (Fail-closed: sin fallback a vectores cero, aleatorios o mock)
 EMBEDDING_PROVIDER = os.getenv("EMBEDDING_PROVIDER", "openai_compat").strip().lower()

@@ -827,10 +827,23 @@ def test_main_chat_stream_header_and_exhausted_keeps_quiz_alive(monkeypatch):
     assert res_sse_ex.status_code == 429
     assert res_sse_ex.headers.get("X-LLM-Budget-State") == "exhausted"
 
+    from schemas.quiz import QuizGenerationResponse
+
+    async def _fake_quiz(_req):
+        return QuizGenerationResponse(success=True, count=0, questions=[], source="mock")
+
+    monkeypatch.setattr(main_mod, "generate_adaptive_quiz", _fake_quiz)
+
     res_quiz = client.post(
         "/api/quiz/generate",
         headers={"X-API-Key": "test-key"},
-        json={"topics": ["nutricion"], "numQuestions": 1, "difficulty": 5, "mode": "study"},
+        json={
+            "tenant_id": "default",
+            "topics": ["nutricion"],
+            "numQuestions": 1,
+            "difficulty": 5,
+            "mode": "practice",
+        },
     )
     assert res_quiz.status_code == 200
     assert res_quiz.json()["success"] is True

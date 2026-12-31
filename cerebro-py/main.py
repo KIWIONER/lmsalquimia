@@ -18,6 +18,7 @@ from config import (
     HOST,
     PORT,
 )
+from schemas.chat import ChatRequest
 from schemas.quiz import QuizGenerationRequest, QuizGenerationResponse
 from services.chat_service import (
     close_default_vector_repo,
@@ -26,7 +27,7 @@ from services.chat_service import (
 )
 from services.embedding_client import EmbeddingDimensionError, EmbeddingUnavailableError
 from services.llm_budget import LLMBudgetExceededError, get_default_budget_manager
-from services.quiz_service import generate_adaptive_quiz
+from services.quiz_service import QuizGenerationUnavailableError, generate_adaptive_quiz
 from services.url_security import fetch_safe_pdf_bytes
 from services.vector_repository import QdrantSchemaMismatchError, QdrantVectorRepository
 
@@ -174,6 +175,12 @@ async def generate_quiz_endpoint(request: QuizGenerationRequest):
     try:
         response = await generate_adaptive_quiz(request)
         return response
+    except QuizGenerationUnavailableError as exc:
+        logger.warning("Evaluación no disponible: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="El servicio de generación de evaluaciones no está disponible en este momento.",
+        )
     except Exception:
         logger.exception("Error generando evaluación adaptativa")
         raise HTTPException(status_code=500, detail="Error interno generando evaluación adaptativa")
@@ -579,27 +586,18 @@ async def delete_asignatura_vectors(
 @app.post("/api/chat/stream", dependencies=[Depends(verify_backend_api_key)])
 async def chat_stream_endpoint(
     request: Request,
-    payload: dict,
+    payload: ChatRequest,
     x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
 ):
     """Transmite la respuesta del Profesor en tiempo real vía Server-Sent Events."""
     trace_id = _resolve_request_trace_id(request, x_correlation_id)
-    query = payload.get("query") or payload.get("chatInput") or ""
-    session_id = payload.get("sessionId") or "default"
-    user_id = payload.get("userId") or "anonymous"
-    tenant_id = str(payload.get("tenant_id") or payload.get("tenantId") or "").strip()
-    asignatura_id = str(payload.get("asignatura_id") or payload.get("asignaturaId") or "").strip() or None
-    rama = payload.get("ramaCientifica")
-    raw_topics = payload.get("topics")
-    topics = (
-        [str(t).strip() for t in raw_topics if str(t).strip()][:20]
-        if isinstance(raw_topics, list)
-        else None
-    )
-    if not tenant_id:
-        raise HTTPException(status_code=400, detail="tenant_id es requerido (fail-closed).")
-    if not query:
-        raise HTTPException(status_code=400, detail="Query no proporcionada")
+    query = payload.resolved_query
+    session_id = payload.sessionId or "default"
+    user_id = payload.userId or "anonymous"
+    tenant_id = payload.resolved_tenant_id
+    asignatura_id = payload.resolved_asignatura_id
+    rama = payload.ramaCientifica
+    topics = payload.resolved_topics
 
     # Reserve atomically BEFORE returning StreamingResponse so race exhaustion returns real HTTP 429
     budget_mgr = get_default_budget_manager()
@@ -619,6 +617,11 @@ async def chat_stream_endpoint(
 
     pre_res = reservation if budget_mgr.config.enabled else None
     # Seguridad: nunca aceptar includeDrafts/estado desde el cliente en el chat público
+    history_payload = (
+        [{"role": h.role, "content": h.content} for h in payload.history]
+        if payload.history
+        else None
+    )
     return StreamingResponse(
         stream_rag_tutor(
             query,
@@ -631,6 +634,10 @@ async def chat_stream_endpoint(
             pre_reservation=pre_res,
             tenant_id=tenant_id,
             asignatura_id=asignatura_id,
+            mode=payload.mode,
+            card_id=payload.card_id,
+            card_text=payload.resolved_card_text,
+            history=history_payload,
         ),
         media_type="text/event-stream",
         headers={
@@ -644,28 +651,19 @@ async def chat_stream_endpoint(
 @app.post("/api/chat", dependencies=[Depends(verify_backend_api_key)])
 async def chat_sync_endpoint(
     request: Request,
-    payload: dict,
+    payload: ChatRequest,
     response: Response,
     x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
 ):
     """Endpoint síncrono compatible con /api/cerebro si no se utiliza SSE."""
     trace_id = _resolve_request_trace_id(request, x_correlation_id)
-    query = payload.get("query") or payload.get("chatInput") or ""
-    session_id = payload.get("sessionId") or "default"
-    user_id = payload.get("userId") or "anonymous"
-    tenant_id = str(payload.get("tenant_id") or payload.get("tenantId") or "").strip()
-    asignatura_id = str(payload.get("asignatura_id") or payload.get("asignaturaId") or "").strip() or None
-    rama = payload.get("ramaCientifica")
-    raw_topics = payload.get("topics")
-    topics = (
-        [str(t).strip() for t in raw_topics if str(t).strip()][:20]
-        if isinstance(raw_topics, list)
-        else None
-    )
-    if not tenant_id:
-        raise HTTPException(status_code=400, detail="tenant_id es requerido (fail-closed).")
-    if not query:
-        raise HTTPException(status_code=400, detail="Query no proporcionada")
+    query = payload.resolved_query
+    session_id = payload.sessionId or "default"
+    user_id = payload.userId or "anonymous"
+    tenant_id = payload.resolved_tenant_id
+    asignatura_id = payload.resolved_asignatura_id
+    rama = payload.ramaCientifica
+    topics = payload.resolved_topics
 
     budget_state, retry_after = await get_default_budget_manager().check_state(user_id)
     if budget_state == "exhausted":
@@ -686,6 +684,12 @@ async def chat_sync_endpoint(
     import json
 
     collected = []
+    citations = []
+    history_payload = (
+        [{"role": h.role, "content": h.content} for h in payload.history]
+        if payload.history
+        else None
+    )
     try:
         # Seguridad: nunca aceptar includeDrafts/estado desde el cliente en el chat público
         async for chunk in stream_rag_tutor(
@@ -698,11 +702,18 @@ async def chat_sync_endpoint(
             trace_id=trace_id,
             tenant_id=tenant_id,
             asignatura_id=asignatura_id,
+            mode=payload.mode,
+            card_id=payload.card_id,
+            card_text=payload.resolved_card_text,
+            history=history_payload,
         ):
             if chunk.startswith("data: ") and not chunk.startswith("data: [DONE]"):
                 try:
                     data = json.loads(chunk[6:].strip())
-                    collected.append(data.get("token", ""))
+                    if "citations" in data and isinstance(data["citations"], list):
+                        citations = data["citations"]
+                    elif "token" in data:
+                        collected.append(data.get("token", ""))
                 except Exception:
                     pass
     except LLMBudgetExceededError as exc:
@@ -734,7 +745,7 @@ async def chat_sync_endpoint(
                 "correlation_id": trace_id,
             },
         )
-    return {"response": "".join(collected).strip()}
+    return {"response": "".join(collected).strip(), "citations": citations}
 
 if __name__ == "__main__":
     import uvicorn

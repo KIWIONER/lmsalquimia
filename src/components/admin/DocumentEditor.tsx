@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 import { KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
-import AdminProtectedRoute from './AdminProtectedRoute';
 import AccessRequestsPanel from './AccessRequestsPanel';
 import DatasetViewerModal from './DatasetViewerModal';
 import { useDocumentEditor } from './editor/hooks/useDocumentEditor';
@@ -49,8 +48,7 @@ const DocumentEditor = () => {
   );
 
   return (
-    <AdminProtectedRoute>
-      <div className="flex flex-col h-full w-full bg-[#fcfcfc] overflow-hidden text-slate-900 font-sans">
+    <div className="flex flex-col h-full w-full bg-[#fcfcfc] overflow-hidden text-slate-900 font-sans">
         <DocumentEditorToolbar
           saveStatus={editor.saveStatus}
           isFullAdmin={editor.isFullAdmin}
@@ -68,6 +66,42 @@ const DocumentEditor = () => {
           onOpenDatasets={() => editor.setIsDatasetModalOpen(true)}
           onLogout={editor.handleLogout}
         />
+
+        {editor.notice && (
+          <div
+            role={editor.notice.type === 'error' ? 'alert' : 'status'}
+            className={`px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-3 text-xs font-semibold shrink-0 ${
+              editor.notice.type === 'error'
+                ? 'bg-rose-50 border-rose-200 text-rose-800'
+                : editor.notice.type === 'warning'
+                  ? 'bg-amber-50 border-amber-200 text-amber-900'
+                  : editor.notice.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-sky-50 border-sky-200 text-sky-900'
+            }`}
+          >
+            <span>{editor.notice.message}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              {editor.notice.actionLabel && editor.notice.onAction && (
+                <button
+                  type="button"
+                  onClick={editor.notice.onAction}
+                  className="px-3 py-1 rounded-lg bg-slate-900 text-white hover:bg-slate-800 transition-colors"
+                >
+                  {editor.notice.actionLabel}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={editor.dismissNotice}
+                aria-label="Cerrar aviso"
+                className="px-2 py-1 rounded-lg hover:bg-black/5 transition-colors"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        )}
 
         {editor.isFullAdmin && activeView === 'requests' ? (
           <AccessRequestsPanel />
@@ -108,8 +142,8 @@ const DocumentEditor = () => {
 
           {editor.sidebarOpen && (
             <div
-              onMouseDown={(e) => editor.handleStartResizing('nav', e)}
-              className="w-[6px] h-full cursor-col-resize hover:bg-medical-green-400 bg-slate-100 transition-colors z-[60] active:bg-medical-green-600 shrink-0 relative flex items-center justify-center"
+              onPointerDown={(e) => editor.handleStartResizing('nav', e)}
+              className="hidden md:flex w-[6px] h-full cursor-col-resize hover:bg-medical-green-400 bg-slate-100 transition-colors z-[60] active:bg-medical-green-600 shrink-0 relative items-center justify-center touch-none"
             >
               <div className="w-[1px] h-10 bg-slate-300 rounded-full"></div>
             </div>
@@ -169,7 +203,6 @@ const DocumentEditor = () => {
           unit="UD1"
         />
       </div>
-    </AdminProtectedRoute>
   );
 };
 

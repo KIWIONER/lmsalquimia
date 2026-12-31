@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useQuizStore } from '../../store/quizStore';
 import QuestionCard from './QuestionCard';
 import ProgressBar from './ProgressBar';
@@ -8,6 +9,7 @@ import SubjectSelector, { type QuizModule } from './SubjectSelector';
 import { Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import AIStudyButton from '../AIStudyButton';
+import { formatApiErrorForDisplay, parseApiError } from '@/lib/shared/apiError';
 
 interface NormalizedQuestion {
     id: string;
@@ -86,91 +88,6 @@ const extractAndNormalizeQuestions = (rawOutput: unknown): NormalizedQuestion[] 
     return [];
 };
 
-const generateFallbackQuestions = (topics: string[], difficulty: number, targetCount: number = 10) => {
-    const topicLabels = topics.length > 0
-        ? topics.map(t => t.split('/')[1] || t).join(', ')
-        : 'Nutrición y Dietética';
-
-    const baseQuestions = [
-        {
-            id: 'fb-1',
-            text: `[Nivel ${difficulty}] ¿Cuál es el rol fundamental de los macronutrientes en la intervención nutricional de: ${topicLabels}?`,
-            options: [
-                'Aportar energía y sustratos estructurales para la síntesis y mantenimiento celular.',
-                'Catalizar reacciones enzimáticas sin aportar valor calórico ni estructural.',
-                'Regular únicamente la presión osmótica plasmática en condiciones de deshidratación.',
-                'Inactivar la absorción de micronutrientes hidrosolubles en el tubo digestivo.'
-            ],
-            correctAnswer: 0,
-            rationale: 'Los macronutrientes (proteínas, carbohidratos y lípidos) aportan la energía estructural primaria para el metabolismo tisular.',
-            hint: 'Considera la función metabólica y energética principal.'
-        },
-        {
-            id: 'fb-2',
-            text: `En el contexto clínico de las unidades seleccionadas (${topicLabels}), ¿cuál es un marcador bioquímico prioritario de evaluación proteica?`,
-            options: [
-                'La concentración plasmática de albúmina y la determinación del balance nitrogenado.',
-                'El recuento aislado de plaquetas y hematocrito periférico.',
-                'La excreción salival de nitrógeno ureico.',
-                'La saturación de oxígeno arterial basal.'
-            ],
-            correctAnswer: 0,
-            rationale: 'El balance nitrogenado y la albúmina/prealbúmina son marcadores estándar de la masa proteica visceral y somática.',
-            hint: 'Relacionado con la evaluación del estado nutricional proteico.'
-        },
-        {
-            id: 'fb-3',
-            text: `¿Qué estrategia dietética y preventiva es clave al abordar los contenidos de: ${topicLabels}?`,
-            options: [
-                'Asegurar un aporte hídrico óptimo y un consumo adecuado de fibra dietética.',
-                'Eliminar totalmente los carbohidratos de absorción compleja.',
-                'Restringir los aminoácidos esenciales a menos del 5% del valor calórico total.',
-                'Sustituir los ácidos grasos insaturados por grasas hidrogenadas trans.'
-            ],
-            correctAnswer: 0,
-            rationale: 'La hidratación y la fibra dietética regulan la motilidad intestinal, la microbiota y la absorción de nutrientes.',
-            hint: 'Salud digestiva y prevención de patologías metabólicas.'
-        },
-        {
-            id: 'fb-4',
-            text: `¿Cuál es la recomendación clínica ante un paciente con necesidad de soporte en: ${topicLabels}?`,
-            options: [
-                'Garantizar un plan hiperproteico e hipercalórico adaptado a su gasto metabólico basal.',
-                'Ayuno prolongado intercalado con soluciones glucosadas de baja concentración.',
-                'Suprimir la suplementación micronutricional sin análisis previo.',
-                'Restringir el aporte hídrico basal a menos de 500 ml diarios.'
-            ],
-            correctAnswer: 0,
-            rationale: 'El ajuste calórico-proteico individualizado restablece la masa corporal magra y previene la malnutrición.',
-            hint: 'Estrategias de intervención y soporte clínico.'
-        },
-        {
-            id: 'fb-5',
-            text: `En la personalización dietética para las unidades ${topicLabels}, ¿qué factor es clave para maximizar la adherencia?`,
-            options: [
-                'Adaptar las pautas nutricionales a las preferencias culturales, horarios e historia clínica.',
-                'Prescribir un menú idéntico e inflexible para todos los usuarios.',
-                'Excluir por completo los carbohidratos complejos de bajo índice glucémico.',
-                'Sustituir los alimentos frescos por fórmulas sintéticas de manera indistinta.'
-            ],
-            correctAnswer: 0,
-            rationale: 'La adherencia depende directamente de integrar la prescripción con los hábitos y requerimientos del paciente.',
-            hint: 'Factores de adherencia y variabilidad individual.'
-        }
-    ];
-
-    const result = [];
-    for (let i = 0; i < targetCount; i++) {
-        const base = baseQuestions[i % baseQuestions.length];
-        result.push({
-            ...base,
-            id: `fb-${i + 1}`,
-            text: i >= baseQuestions.length ? `[Pregunta ${i + 1}] ${base.text}` : base.text
-        });
-    }
-    return result;
-};
-
 const QuizEngine = ({ modules }: { modules: QuizModule[] }) => {
     const { 
         questions, 
@@ -189,10 +106,21 @@ const QuizEngine = ({ modules }: { modules: QuizModule[] }) => {
     } = useQuizStore();
 
     const [error, setError] = useState<string | null>(null);
+    const [retryAfter, setRetryAfter] = useState<number | null>(null);
+
+    useEffect(() => {
+        if (!retryAfter || retryAfter <= 0) return;
+        const timer = window.setInterval(() => {
+            setRetryAfter((prev) => (prev && prev > 1 ? prev - 1 : null));
+        }, 1000);
+        return () => window.clearInterval(timer);
+    }, [retryAfter]);
 
     const fetchQuestions = async () => {
+        if (status === 'generating' || (retryAfter && retryAfter > 0)) return;
         setStatus('generating');
         setError(null);
+        setRetryAfter(null);
 
         try {
             const webhookUrl = '/api/cerebro';
@@ -212,28 +140,30 @@ const QuizEngine = ({ modules }: { modules: QuizModule[] }) => {
             });
 
             if (!response.ok) {
-                throw new Error(`Servidor de Cerebro devolvió status HTTP ${response.status}`);
+                const parsedError = await parseApiError(response);
+                setError(formatApiErrorForDisplay(parsedError));
+                setRetryAfter(parsedError.retryAfterSeconds);
+                setStatus('error');
+                return;
             }
             
             const data = await response.json();
             const parsedQuestions = extractAndNormalizeQuestions(data);
             
             if (parsedQuestions.length === 0) {
-                console.warn('Respuesta de IA sin preguntas válidas, aplicando fallback local con la cantidad solicitada.');
-                const fallback = generateFallbackQuestions(selectedTopics, difficulty, numQuestions);
-                setQuestions(fallback);
-            } else {
-                if (parsedQuestions.length < numQuestions) {
-                    const fallbackExtra = generateFallbackQuestions(selectedTopics, difficulty, numQuestions - parsedQuestions.length);
-                    setQuestions([...parsedQuestions, ...fallbackExtra]);
-                } else {
-                    setQuestions(parsedQuestions.slice(0, numQuestions));
-                }
+                setError('No se pudieron generar preguntas válidas para los temas seleccionados. Inténtalo de nuevo.');
+                setStatus('error');
+                return;
             }
-        } catch (err: unknown) {
-            console.error('Error generando examen:', err);
-            const fallback = generateFallbackQuestions(selectedTopics, difficulty, numQuestions);
-            setQuestions(fallback);
+
+            if (parsedQuestions.length < numQuestions) {
+                setQuestions(parsedQuestions);
+            } else {
+                setQuestions(parsedQuestions.slice(0, numQuestions));
+            }
+        } catch {
+            setError('No pudimos conectar con el servicio de evaluación en este momento. Inténtalo de nuevo.');
+            setStatus('error');
         }
     };
 
@@ -254,22 +184,26 @@ const QuizEngine = ({ modules }: { modules: QuizModule[] }) => {
     }
 
     if (error) {
+        const isCooldown = Boolean(retryAfter && retryAfter > 0);
         return (
-            <div className="flex flex-col items-center justify-center h-full p-8 text-center space-y-4 min-h-[400px]">
-                <AlertCircle className="w-12 h-12 text-red-500" />
-                <h3 className="text-lg font-bold text-slate-800">{error}</h3>
-                <div className="flex gap-3">
+            <div role="alert" className="flex flex-col items-center justify-center h-full p-8 text-center space-y-4 min-h-[400px]">
+                <AlertCircle className="w-12 h-12 text-red-500" aria-hidden="true" />
+                <h3 className="text-lg font-bold text-slate-800 max-w-lg">{error}</h3>
+                <div className="flex flex-wrap justify-center gap-3">
                     <button 
-                        onClick={() => { setError(null); setStatus('setup'); }} 
+                        type="button"
+                        onClick={() => { setError(null); setRetryAfter(null); setStatus('setup'); }} 
                         className="px-5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100 transition-all"
                     >
                         Volver a Selección
                     </button>
                     <button 
+                        type="button"
+                        disabled={isCooldown}
                         onClick={fetchQuestions} 
-                        className="px-5 py-2.5 rounded-xl bg-medical-green-600 hover:bg-medical-green-700 text-white text-xs font-bold transition-all shadow-md"
+                        className="px-5 py-2.5 rounded-xl bg-medical-green-600 hover:bg-medical-green-700 text-white text-xs font-bold transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                        Reintentar Generación
+                        {isCooldown ? `Reintentar en ${retryAfter}s` : 'Reintentar Generación'}
                     </button>
                 </div>
             </div>
@@ -390,8 +324,8 @@ const QuizEngine = ({ modules }: { modules: QuizModule[] }) => {
                 )}
 
                 <div className="flex gap-4 pt-4 pb-8">
-                    <button onClick={resetQuiz} className="px-5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100 transition-all uppercase tracking-wider">Reiniciar Examen</button>
-                    <a href="/dashboard" className="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold shadow-md hover:bg-slate-800 transition-all">Volver al Dashboard</a>
+                    <button type="button" onClick={resetQuiz} className="px-5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100 transition-all uppercase tracking-wider">Reiniciar Examen</button>
+                    <Link href="/dashboard" className="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold shadow-md hover:bg-slate-800 transition-all">Volver al Dashboard</Link>
                 </div>
             </motion.div>
         );

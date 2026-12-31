@@ -34,7 +34,10 @@ describe("PR 3: aislamiento de usuario y warnings de mutación", () => {
         qdrantWarning: "timeout indexando",
         s3Warning: "clave no encontrada",
       })
-    ).toEqual(["Qdrant: timeout indexando", "S3: clave no encontrada"]);
+    ).toEqual([
+      "Buscador del curso: timeout indexando",
+      "Almacenamiento de archivos: clave no encontrada",
+    ]);
   });
 
   it("toggleUnitProgress falla cerrado sin userId válido", async () => {

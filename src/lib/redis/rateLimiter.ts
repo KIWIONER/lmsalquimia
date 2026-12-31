@@ -116,17 +116,37 @@ export async function checkRateLimit(
 }
 
 export function buildKnowledgeCacheKey(params: {
+  tenantId?: string | null;
   action: string;
   topics?: string[];
   difficulty?: number;
+  numQuestions?: number;
+  mode?: string;
+  cardId?: string;
   query?: string;
   promptVersion?: string;
-}): string {
+}): string | null {
+  const normalizedTenantId = (params.tenantId ?? "").trim();
+  if (!normalizedTenantId) {
+    return null;
+  }
   const normalizedTopics = [...(params.topics ?? [])].sort().join(",");
   const normalizedQuery = (params.query ?? "").trim().toLowerCase();
-  const raw = `${params.action}|${normalizedTopics}|${params.difficulty ?? ""}|${normalizedQuery}|${params.promptVersion ?? "v1"}`;
+  const normalizedMode = (params.mode ?? "").trim().toLowerCase();
+  const normalizedCardId = (params.cardId ?? "").trim();
+  const raw = [
+    normalizedTenantId,
+    params.action,
+    normalizedTopics,
+    params.difficulty ?? "",
+    params.numQuestions ?? "",
+    normalizedMode,
+    normalizedCardId,
+    normalizedQuery,
+    params.promptVersion ?? "v1",
+  ].join("|");
   const digest = createHash("sha256").update(raw).digest("hex");
-  return `cache:cerebro:${digest}`;
+  return `cache:cerebro:${normalizedTenantId}:${digest}`;
 }
 
 export async function getCachedJson<T>(key: string): Promise<T | null> {

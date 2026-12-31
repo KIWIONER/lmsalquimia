@@ -8,34 +8,34 @@ import ChatDrawer from '@/components/ChatDrawer';
 import SidebarCollapseButton from '@/components/SidebarCollapseButton';
 import BottomNavigation from '@/components/BottomNavigation';
 import { createClient } from '@/lib/supabase/client';
+import { canRoleAccessPath, type AppRole } from '@/lib/auth/routePermissions';
 import { useUIStore } from '@/store/uiStore';
 import { Lock } from 'lucide-react';
 
 interface NavLinkItem {
   name: string;
   href: string;
-  adminOnly?: boolean;
 }
 
 interface ActiveUser {
   email: string;
-  role: 'admin' | 'teacher' | 'student';
+  role: AppRole;
 }
 
 const BASE_NAV_LINKS: NavLinkItem[] = [
   { name: 'Dashboard', href: '/dashboard' },
-  { name: 'Planificación', href: '/planificacion', adminOnly: true },
+  { name: 'Planificación', href: '/planificacion' },
   { name: 'Calendario', href: '/calendario' },
   { name: 'Biblioteca', href: '/biblioteca' },
-  { name: 'Evaluación', href: '/evaluacion', adminOnly: true },
-  { name: 'Historial', href: '/historial', adminOnly: true },
+  { name: 'Evaluación', href: '/evaluacion' },
+  { name: 'Historial', href: '/historial' },
 ];
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/';
   const router = useRouter();
   const [activeUser, setActiveUser] = useState<ActiveUser | null>(null);
-  const setIsFullAdmin = useUIStore((state) => state.setIsFullAdmin);
+  const setUserAuthState = useUIStore((state) => state.setUserAuthState);
 
   const isPublicPage =
     pathname === '/' ||
@@ -46,7 +46,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (isPublicPage) {
       setActiveUser(null);
-      setIsFullAdmin(false);
+      setUserAuthState(null, false);
       return;
     }
 
@@ -64,31 +64,31 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             rawRole === 'admin' || rawRole === 'teacher'
               ? rawRole
               : 'student';
+          const approved = role === 'admin' || user.app_metadata?.approved === true;
           setActiveUser({ email: user.email || '', role });
-          setIsFullAdmin(role === 'admin');
+          setUserAuthState(role, approved);
         } else {
           setActiveUser(null);
-          setIsFullAdmin(false);
+          setUserAuthState(null, false);
         }
       })
       .catch(() => {
         if (cancelled) return;
         setActiveUser(null);
-        setIsFullAdmin(false);
+        setUserAuthState(null, false);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [pathname, isPublicPage, setIsFullAdmin]);
+  }, [pathname, isPublicPage, setUserAuthState]);
 
   if (isPublicPage) {
     return <div className="min-h-screen bg-slate-50 flex flex-col">{children}</div>;
   }
 
   const isFullAdmin = activeUser?.role === 'admin';
-  const hasPanelAccess =
-    activeUser?.role === 'admin' || activeUser?.role === 'teacher';
+  const hasPanelAccess = canRoleAccessPath('/admin', activeUser?.role ?? null);
 
   const navLinks = hasPanelAccess
     ? [...BASE_NAV_LINKS, { name: 'Admin', href: '/admin' }]
@@ -99,7 +99,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     await fetch('/api/admin/auth/logout', { method: 'POST' }).catch(() => {});
     await supabase.auth.signOut().catch(() => {});
     setActiveUser(null);
-    setIsFullAdmin(false);
+    setUserAuthState(null, false);
     router.push('/login');
     router.refresh();
   };
@@ -119,7 +119,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
         <div className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-500">
           {navLinks.map((link) => {
-            const isLocked = Boolean(link.adminOnly && !isFullAdmin);
+            const isLocked = !canRoleAccessPath(link.href, activeUser?.role ?? null);
             return isLocked ? (
               <span
                 key={link.href}
