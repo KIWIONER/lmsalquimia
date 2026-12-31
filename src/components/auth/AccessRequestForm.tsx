@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { CheckCircle2, Send } from 'lucide-react';
+import { formatApiErrorForDisplay, parseApiError } from '@/lib/shared/apiError';
 
 interface AccessRequestFormProps {
   requestedRole: 'student' | 'teacher';
@@ -42,15 +43,16 @@ export default function AccessRequestForm({
           website,
         }),
       });
+      if (!res.ok) {
+        const parsedError = await parseApiError(res);
+        setErrorMsg(formatApiErrorForDisplay(parsedError));
+        return;
+      }
+
       const data = (await res.json().catch(() => ({}))) as {
         message?: string;
         error?: string;
       };
-
-      if (!res.ok) {
-        setErrorMsg(data.error || 'No se pudo enviar la solicitud.');
-        return;
-      }
 
       setSuccessMsg(
         data.message ||
@@ -120,12 +122,13 @@ export default function AccessRequestForm({
         <input
           type="text"
           required
+          disabled={submitting}
           minLength={2}
           maxLength={120}
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
           placeholder={isTeacher ? 'Dra. Laura Gómez' : 'María Pérez'}
-          className="w-full px-4 py-3 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+          className="w-full px-4 py-3 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all disabled:opacity-60"
         />
       </div>
 
@@ -136,11 +139,12 @@ export default function AccessRequestForm({
         <input
           type="email"
           required
+          disabled={submitting}
           maxLength={200}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder={isTeacher ? 'docente@centro.es' : 'tu@email.com'}
-          className="w-full px-4 py-3 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+          className="w-full px-4 py-3 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all disabled:opacity-60"
         />
       </div>
 
@@ -150,11 +154,12 @@ export default function AccessRequestForm({
         </label>
         <input
           type="text"
+          disabled={submitting}
           maxLength={160}
           value={institution}
           onChange={(e) => setInstitution(e.target.value)}
           placeholder="Nombre de tu centro educativo"
-          className="w-full px-4 py-3 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+          className="w-full px-4 py-3 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all disabled:opacity-60"
         />
       </div>
 
@@ -164,6 +169,7 @@ export default function AccessRequestForm({
         </label>
         <textarea
           rows={2}
+          disabled={submitting}
           maxLength={600}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
@@ -172,7 +178,7 @@ export default function AccessRequestForm({
               ? 'Asignaturas o módulos que impartes...'
               : 'Curso o motivo de acceso...'
           }
-          className="w-full px-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all resize-none"
+          className="w-full px-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all resize-none disabled:opacity-60"
         />
       </div>
 

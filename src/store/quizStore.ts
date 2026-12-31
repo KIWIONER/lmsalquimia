@@ -18,7 +18,7 @@ interface QuizState {
     mode: 'practice' | 'exam';
     difficulty: number;
     numQuestions: number;
-    status: 'setup' | 'generating' | 'playing' | 'finished';
+    status: 'setup' | 'generating' | 'playing' | 'finished' | 'error';
     selectedTopics: string[];
     
     // Actions
@@ -32,7 +32,7 @@ interface QuizState {
     setMode: (mode: 'practice' | 'exam') => void;
     setDifficulty: (level: number) => void;
     setNumQuestions: (num: number) => void;
-    setStatus: (status: 'setup' | 'generating' | 'playing' | 'finished') => void;
+    setStatus: (status: 'setup' | 'generating' | 'playing' | 'finished' | 'error') => void;
     toggleTopic: (slug: string) => void;
 }
 

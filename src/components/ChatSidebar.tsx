@@ -220,13 +220,22 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
                 {messages.map((msg, i) => {
                     if (msg.role === 'system_info') {
-                        // Si hay un mensaje posterior, es que este proceso ya terminó
-                        const isFinished = i < messages.length - 1;
+                        const status = msg.status ?? (i < messages.length - 1 ? 'done' : 'pending');
+                        const isFinished = status === 'done';
+                        const isError = status === 'error';
 
                         return (
-                            <div key={i} className="flex justify-center p-4 animate-in fade-in zoom-in duration-500">
-                                <div className={`border rounded-2xl px-6 py-4 flex flex-col items-center gap-3 shadow-sm max-w-[80%] transition-all duration-500 ${isFinished ? 'bg-white border-medical-green-200' : 'bg-medical-green-50 border-medical-green-200/50'}`}>
-                                    {isFinished ? (
+                            <div key={msg.id ?? i} className="flex justify-center p-4 animate-in fade-in zoom-in duration-500">
+                                <div className={`border rounded-2xl px-6 py-4 flex flex-col items-center gap-3 shadow-sm max-w-[80%] transition-all duration-500 ${
+                                    isError
+                                        ? 'bg-rose-50 border-rose-200'
+                                        : isFinished
+                                            ? 'bg-white border-medical-green-200'
+                                            : 'bg-medical-green-50 border-medical-green-200/50'
+                                }`}>
+                                    {isError ? (
+                                        <XCircle className="w-7 h-7 text-rose-500" aria-hidden="true" />
+                                    ) : isFinished ? (
                                         <div className="w-8 h-8 bg-medical-green-500 rounded-full flex items-center justify-center text-white animate-in zoom-in duration-300">
                                             <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
@@ -235,8 +244,18 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
                                     ) : (
                                         <div className="w-8 h-8 border-3 border-medical-green-500 border-t-transparent rounded-full animate-spin"></div>
                                     )}
-                                    <span className={`text-[10px] font-black uppercase tracking-widest text-center ${isFinished ? 'text-medical-green-600' : 'text-medical-green-700'}`}>
-                                        {isFinished ? '¡Acción Completada con Éxito!' : msg.content}
+                                    <span className={`text-[10px] font-black uppercase tracking-widest text-center ${
+                                        isError
+                                            ? 'text-rose-700'
+                                            : isFinished
+                                                ? 'text-medical-green-600'
+                                                : 'text-medical-green-700'
+                                    }`}>
+                                        {isError
+                                            ? msg.content
+                                            : isFinished
+                                                ? (msg.content && msg.content !== 'Analizando contenido para subrayar...' ? msg.content : '¡Acción Completada con Éxito!')
+                                                : msg.content}
                                     </span>
                                 </div>
                             </div>
@@ -401,15 +420,17 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
                     <input 
                         type="text" 
                         value={input}
+                        disabled={loading}
                         onChange={(e) => setInput(e.target.value)}
                         placeholder="Preguntar al Tutor IA..."
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 pr-12 text-sm focus:outline-none focus:ring-2 focus:ring-medical-green-500/20 focus:border-medical-green-500 transition-all"
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 pr-12 text-sm focus:outline-none focus:ring-2 focus:ring-medical-green-500/20 focus:border-medical-green-500 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                     <button 
                         type="submit"
+                        disabled={loading || !input.trim()}
                         aria-label="Enviar mensaje al Tutor IA"
                         title="Enviar mensaje"
-                        className="absolute right-2 top-1.5 p-1.5 text-medical-green-600 hover:bg-medical-green-50 rounded-lg transition-colors"
+                        className="absolute right-2 top-1.5 p-1.5 text-medical-green-600 hover:bg-medical-green-50 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
                     >
                         <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
