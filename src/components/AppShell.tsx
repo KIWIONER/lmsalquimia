@@ -91,7 +91,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const hasPanelAccess = canRoleAccessPath('/admin', activeUser?.role ?? null);
 
   const navLinks = hasPanelAccess
-    ? [...BASE_NAV_LINKS, { name: 'Admin', href: '/admin' }]
+    ? [
+        ...BASE_NAV_LINKS,
+        { name: 'Alumnos', href: '/admin/alumnos' },
+        { name: 'Admin', href: '/admin' },
+      ]
     : BASE_NAV_LINKS;
 
   const handleLogout = async () => {

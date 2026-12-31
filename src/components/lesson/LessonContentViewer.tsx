@@ -7,14 +7,20 @@ import { useLessonCards, LessonBlock } from "./hooks/useLessonCards";
 import { useTextHighlighter } from "./hooks/useTextHighlighter";
 import { LessonTocSidebar } from "./components/LessonTocSidebar";
 import { LessonCard } from "./components/LessonCard";
+import { CardMiniQuiz } from "./components/CardMiniQuiz";
 import { PdfSyncViewerModal } from "../pdf/PdfSyncViewerModal";
 import { createClient } from "@/lib/supabase/client";
 import {
+    canAdvancePastCard,
+    CARD_QUIZ_SOFT_LOCK_MESSAGE,
+    readCompletedCardIds,
     readUnitCompletion,
     resolveUnidadKey,
+    saveCardCompletion,
     saveUnitCompletion,
     UNAUTHENTICATED_PROGRESS_MESSAGE,
     GENERIC_PROGRESS_ERROR_MESSAGE,
+    type CardQuizQuestion,
 } from "@/lib/domain/lessonProgress";
 import { trackEvent } from "@/lib/domain/tracking";
 import { 
@@ -36,9 +42,20 @@ export interface LessonContentViewerProps {
     unitName?: string;
     moduleName?: string;
     pdfUrl?: string;
+    /** Bloqueo blando por completado del minicuestionario (default: true). */
+    requireQuizToAdvance?: boolean;
+    /** Preguntas (1–3) opcionales asociadas por id de tarjeta. */
+    cardQuizzes?: Record<string, CardQuizQuestion[]>;
 }
 
-const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitName, moduleName, pdfUrl }) => {
+const LessonContentViewer: React.FC<LessonContentViewerProps> = ({
+    docId,
+    unitName,
+    moduleName,
+    pdfUrl,
+    requireQuizToAdvance = true,
+    cardQuizzes = {},
+}) => {
     const { isLeftSidebarOpen } = useUIStore();
     const { blocks, loading } = useLessonCards(docId);
     const { highlightModeCardId, handleHighlightToggle, handleContentMouseUp, contentRefs } = useTextHighlighter(blocks);
@@ -48,6 +65,7 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
         clearCardHighlights,
         summarizedCardIds,
         completedCardIds,
+        markCardCompleted,
         activeTestingCardId
     } = useChatStore();
 
@@ -57,6 +75,7 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
     const [isCompletedUnit, setIsCompletedUnit] = useState(false);
     const [isSavingProgress, setIsSavingProgress] = useState(false);
     const [progressNotice, setProgressNotice] = useState<string | null>(null);
+    const [persistedCardIds, setPersistedCardIds] = useState<string[]>([]);
     const [activeIndex, setActiveIndex] = useState(0);
     const [viewMode, setViewMode] = useState<"single" | "all">("single");
     const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
@@ -64,22 +83,50 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
     const cardRefs = useRef<Record<string | number, HTMLElement | null>>({});
     const mainScrollRef = useRef<HTMLElement | null>(null);
 
+    const allCompletedCardIds = useMemo(
+        () => [...new Set([...completedCardIds, ...persistedCardIds])],
+        [completedCardIds, persistedCardIds]
+    );
+
+    const isCardAdvanceAllowed = useCallback(
+        (blockId: string) => {
+            const questions = cardQuizzes[blockId] ?? [];
+            if (questions.length === 0) return true;
+            return canAdvancePastCard({
+                requireQuizToAdvance,
+                isCardCompleted: allCompletedCardIds.includes(blockId),
+                answeredCount: 0,
+                totalQuestions: questions.length,
+            });
+        },
+        [allCompletedCardIds, cardQuizzes, requireQuizToAdvance]
+    );
+
+    const activeBlock = blocks[activeIndex] || blocks[0];
+    const canAdvanceFromCurrent = activeBlock
+        ? isCardAdvanceAllowed(String(activeBlock.id))
+        : true;
+
     // Keyboard navigation between cards (Left/Right arrows)
     const handleKeyDown = useCallback((e: KeyboardEvent) => {
         if (["input", "textarea"].includes((e.target as HTMLElement)?.tagName?.toLowerCase())) return;
         if (e.key === "ArrowRight") {
+            if (!canAdvanceFromCurrent) {
+                setProgressNotice(CARD_QUIZ_SOFT_LOCK_MESSAGE);
+                return;
+            }
             setActiveIndex((prev) => Math.min(blocks.length - 1, prev + 1));
         } else if (e.key === "ArrowLeft") {
             setActiveIndex((prev) => Math.max(0, prev - 1));
         }
-    }, [blocks.length]);
+    }, [blocks.length, canAdvanceFromCurrent]);
 
     useEffect(() => {
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
     }, [handleKeyDown]);
 
-    // Check completion status of unit
+    // Check completion status of unit and persisted card quizzes
     useEffect(() => {
         let cancelled = false;
         const checkUnitCompletion = async () => {
@@ -88,12 +135,19 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
                 const { data: { user } } = await supabase.auth.getUser();
                 if (!user?.id || cancelled) return;
 
-                const completed = await readUnitCompletion(supabase, {
-                    userId: user.id,
-                    unidad: unidadKey,
-                });
+                const [completed, completedCards] = await Promise.all([
+                    readUnitCompletion(supabase, {
+                        userId: user.id,
+                        unidad: unidadKey,
+                    }),
+                    readCompletedCardIds(supabase, {
+                        userId: user.id,
+                        unidad: unidadKey,
+                    }),
+                ]);
                 if (!cancelled) {
                     setIsCompletedUnit(completed);
+                    setPersistedCardIds(completedCards);
                 }
             } catch {
                 // Silencioso en lectura inicial; se avisará si falla al guardar.
@@ -104,6 +158,39 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
             cancelled = true;
         };
     }, [supabase, unidadKey]);
+
+    const handleCardQuizCompleted = useCallback(
+        async (cardId: string) => {
+            if (allCompletedCardIds.includes(cardId)) return;
+
+            setProgressNotice(null);
+            markCardCompleted(cardId);
+            setPersistedCardIds((prev) => (prev.includes(cardId) ? prev : [...prev, cardId]));
+
+            try {
+                const { data: { user } } = await supabase.auth.getUser();
+                if (!user?.id) {
+                    setProgressNotice(UNAUTHENTICATED_PROGRESS_MESSAGE);
+                    return;
+                }
+
+                const result = await saveCardCompletion(supabase, {
+                    userId: user.id,
+                    unidad: unidadKey,
+                    cardId,
+                });
+
+                if (!result.ok) {
+                    setPersistedCardIds((prev) => prev.filter((id) => id !== cardId));
+                    setProgressNotice(result.message);
+                }
+            } catch {
+                setPersistedCardIds((prev) => prev.filter((id) => id !== cardId));
+                setProgressNotice(GENERIC_PROGRESS_ERROR_MESSAGE);
+            }
+        },
+        [allCompletedCardIds, markCardCompleted, supabase, unidadKey]
+    );
 
     const handleSelectBlock = (index: number) => {
         setActiveIndex(index);
@@ -282,8 +369,9 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
                     <button
                         type="button"
                         onClick={handleToggleCompleteUnit}
-                        disabled={isSavingProgress}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-2xs disabled:opacity-60 disabled:cursor-wait ${
+                        disabled={isSavingProgress || (!isCompletedUnit && !canAdvanceFromCurrent)}
+                        title={!isCompletedUnit && !canAdvanceFromCurrent ? CARD_QUIZ_SOFT_LOCK_MESSAGE : undefined}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-2xs disabled:opacity-60 disabled:cursor-not-allowed ${
                             isCompletedUnit
                                 ? "bg-medical-green-500 text-white shadow-medical-green-200"
                                 : "bg-slate-900 hover:bg-slate-800 text-white"
@@ -330,7 +418,7 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
                 <LessonTocSidebar
                     blocks={blocks}
                     activeIndex={activeIndex}
-                    completedCardIds={completedCardIds}
+                    completedCardIds={allCompletedCardIds}
                     activeTestingCardId={activeTestingCardId}
                     summarizedCardIds={summarizedCardIds}
                     onSelectBlock={handleSelectBlock}
@@ -361,7 +449,7 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
                                     key={currentBlock.id}
                                     block={currentBlock}
                                     index={activeIndex}
-                                    isCompleted={completedCardIds.includes(String(currentBlock.id))}
+                                    isCompleted={allCompletedCardIds.includes(String(currentBlock.id))}
                                     isTesting={activeTestingCardId === currentBlock.id}
                                     isSummarized={summarizedCardIds.includes(String(currentBlock.id))}
                                     isHighlightMode={highlightModeCardId === currentBlock.id}
@@ -376,6 +464,23 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
                                     onOpenPdfViewer={() => setIsPdfModalOpen(true)}
                                     hasPdf={!!pdfUrl}
                                 />
+
+                                <CardMiniQuiz
+                                    cardId={String(currentBlock.id)}
+                                    questions={(cardQuizzes[String(currentBlock.id)] ?? []).slice(0, 3)}
+                                    isCompleted={allCompletedCardIds.includes(String(currentBlock.id))}
+                                    requireQuizToAdvance={requireQuizToAdvance}
+                                    onAllAnswered={handleCardQuizCompleted}
+                                />
+
+                                {!canAdvanceFromCurrent && (
+                                    <p
+                                        role="status"
+                                        className="text-center text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2"
+                                    >
+                                        {CARD_QUIZ_SOFT_LOCK_MESSAGE}
+                                    </p>
+                                )}
 
                                 {/* Barra de Navegación Inferior */}
                                 <div className="flex items-center justify-between bg-white border border-slate-200/80 p-3 sm:p-4 rounded-2xl shadow-sm select-none">
@@ -399,7 +504,8 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
 
                                     <button
                                         onClick={() => setActiveIndex((p) => Math.min(blocks.length - 1, p + 1))}
-                                        disabled={activeIndex === blocks.length - 1}
+                                        disabled={activeIndex === blocks.length - 1 || !canAdvanceFromCurrent}
+                                        title={!canAdvanceFromCurrent ? CARD_QUIZ_SOFT_LOCK_MESSAGE : undefined}
                                         className="flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white disabled:opacity-30 disabled:pointer-events-none transition-all shadow-sm"
                                     >
                                         <span>Siguiente</span>
@@ -411,7 +517,7 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({ docId, unitNa
                             /* Modo Continuo */
                             <div>
                                 {blocks.map((block, index) => {
-                                    const isCompleted = completedCardIds.includes(String(block.id));
+                                    const isCompleted = allCompletedCardIds.includes(String(block.id));
                                     const isTesting = activeTestingCardId === block.id;
                                     const isSummarized = summarizedCardIds.includes(String(block.id));
                                     const isHighlightMode = highlightModeCardId === block.id;
