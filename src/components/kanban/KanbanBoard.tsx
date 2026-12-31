@@ -5,19 +5,30 @@ import {
   AlertCircle,
   CheckCircle2,
   ClipboardCheck,
+  Download,
   MessageSquare,
+  Paperclip,
   Plus,
   Send,
   X,
 } from 'lucide-react';
 import {
   formatGradeLabel,
+  type AssignableSubjectOption,
   type GradePassFail,
+  type TaskAttachmentDTO,
+  type TaskAudience,
   type TaskDTO,
   type TaskGradingMode,
   type TaskStatus,
 } from '@/lib/domain/tasks';
 import { formatApiErrorForDisplay, parseApiError } from '@/lib/shared/apiError';
+
+interface StudentOption {
+  id: string;
+  full_name: string;
+  email: string;
+}
 
 interface KanbanBoardProps {
   userRole: 'student' | 'teacher' | 'admin';
@@ -43,8 +54,14 @@ export default function KanbanBoard({ userRole, userId }: KanbanBoardProps) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [subjectSlug, setSubjectSlug] = useState('');
+  const [audience, setAudience] = useState<TaskAudience>('all_subject_students');
+  const [assignedTo, setAssignedTo] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [gradingMode, setGradingMode] = useState<TaskGradingMode>('numeric_10');
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [assignableSubjects, setAssignableSubjects] = useState<AssignableSubjectOption[]>([]);
+  const [tenantStudents, setTenantStudents] = useState<StudentOption[]>([]);
+  const [loadingAssignable, setLoadingAssignable] = useState(false);
   const [creating, setCreating] = useState(false);
 
   // Entregar tarea (alumno)
@@ -84,6 +101,33 @@ export default function KanbanBoard({ userRole, userId }: KanbanBoardProps) {
     void loadTasks();
   }, []);
 
+  useEffect(() => {
+    if (!isStaff) return;
+    let cancelled = false;
+    setLoadingAssignable(true);
+    fetch('/api/tasks/assignable-subjects', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        const subjects: AssignableSubjectOption[] = Array.isArray(data.subjects)
+          ? data.subjects
+          : [];
+        const students: StudentOption[] = Array.isArray(data.students) ? data.students : [];
+        setAssignableSubjects(subjects);
+        setTenantStudents(students);
+        if (subjects.length === 1) {
+          setSubjectSlug(subjects[0].slug);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingAssignable(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isStaff]);
+
   const grouped = useMemo(() => {
     const map: Record<string, TaskDTO[]> = {
       pending: [],
@@ -106,6 +150,14 @@ export default function KanbanBoard({ userRole, userId }: KanbanBoardProps) {
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || creating) return;
+    if (isStaff && (assignableSubjects.length === 0 || !subjectSlug)) {
+      setNotice('Debes tener al menos una asignatura como editor para crear una tarea docente.');
+      return;
+    }
+    if (isStaff && audience === 'specific_student' && !assignedTo) {
+      setNotice('Selecciona un alumno destinatario.');
+      return;
+    }
     setCreating(true);
     setNotice(null);
     try {
@@ -116,6 +168,8 @@ export default function KanbanBoard({ userRole, userId }: KanbanBoardProps) {
           title: title.trim(),
           description: description.trim() || null,
           subject_slug: subjectSlug.trim() || null,
+          audience: isStaff ? audience : 'specific_student',
+          assigned_to: isStaff && audience === 'specific_student' ? assignedTo : null,
           due_at: dueDate ? new Date(`${dueDate}T23:59:00Z`).toISOString() : null,
           ...(isStaff ? { grading_mode: gradingMode } : {}),
         }),
@@ -125,14 +179,55 @@ export default function KanbanBoard({ userRole, userId }: KanbanBoardProps) {
         setNotice(formatApiErrorForDisplay(parsed));
         return;
       }
+
+      const createdData = await response.json();
+      const createdTaskId: string | undefined = createdData?.task?.id;
+
+      if (isStaff && createdTaskId && pendingFiles.length > 0) {
+        const formData = new FormData();
+        for (const file of pendingFiles) {
+          formData.append('files', file);
+        }
+        const uploadRes = await fetch(`/api/tasks/${createdTaskId}/attachments`, {
+          method: 'POST',
+          body: formData,
+        });
+        if (!uploadRes.ok) {
+          const parsedUpload = await parseApiError(uploadRes);
+          setNotice(
+            `Tarea creada, pero no se pudieron subir los adjuntos: ${formatApiErrorForDisplay(parsedUpload)}`
+          );
+        }
+      }
+
       setTitle('');
       setDescription('');
-      setSubjectSlug('');
+      setSubjectSlug(assignableSubjects.length === 1 ? assignableSubjects[0].slug : '');
+      setAudience('all_subject_students');
+      setAssignedTo('');
       setDueDate('');
+      setPendingFiles([]);
       setIsCreateOpen(false);
       await loadTasks();
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleDownloadAttachment = async (taskId: string, attachment: TaskAttachmentDTO) => {
+    setNotice(null);
+    const response = await fetch(
+      `/api/tasks/${taskId}/attachments/download?key=${encodeURIComponent(attachment.key)}`,
+      { cache: 'no-store' }
+    );
+    if (!response.ok) {
+      const parsed = await parseApiError(response);
+      setNotice(formatApiErrorForDisplay(parsed));
+      return;
+    }
+    const data = await response.json();
+    if (typeof data?.url === 'string' && data.url) {
+      window.open(data.url, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -331,6 +426,25 @@ export default function KanbanBoard({ userRole, userId }: KanbanBoardProps) {
                           </p>
                         )}
 
+                        {Array.isArray(task.attachments) && task.attachments.length > 0 && (
+                          <div className="space-y-1 pt-0.5">
+                            {task.attachments.map((att) => (
+                              <button
+                                key={att.key}
+                                type="button"
+                                onClick={() => void handleDownloadAttachment(task.id, att)}
+                                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[11px] font-medium text-slate-700 text-left"
+                              >
+                                <span className="inline-flex items-center gap-1.5 min-w-0">
+                                  <Paperclip size={11} className="shrink-0 text-slate-400" aria-hidden="true" />
+                                  <span className="truncate">{att.filename}</span>
+                                </span>
+                                <Download size={11} className="shrink-0 text-slate-400" aria-hidden="true" />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
                         {/* Tarjeta de feedback docente */}
                         {(gradeLabel || submission?.teacher_feedback) && (
                           <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 space-y-1 text-xs">
@@ -445,13 +559,49 @@ export default function KanbanBoard({ userRole, userId }: KanbanBoardProps) {
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
               />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  value={subjectSlug}
-                  onChange={(e) => setSubjectSlug(e.target.value)}
-                  placeholder="Asignatura (opcional)"
-                  className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
-                />
+                {isStaff ? (
+                  loadingAssignable ? (
+                    <div className="px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-500">
+                      Cargando asignaturas...
+                    </div>
+                  ) : assignableSubjects.length === 0 ? (
+                    <div className="sm:col-span-2 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-medium text-amber-900">
+                      No tienes asignaturas asignadas como editor. Solicita al administrador la
+                      propiedad de una asignatura para crear tareas docentes.
+                    </div>
+                  ) : assignableSubjects.length === 1 ? (
+                    <input
+                      type="text"
+                      readOnly
+                      value={assignableSubjects[0].nombre}
+                      aria-label="Asignatura asignada"
+                      className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium text-slate-700"
+                    />
+                  ) : (
+                    <select
+                      required
+                      value={subjectSlug}
+                      onChange={(e) => setSubjectSlug(e.target.value)}
+                      aria-label="Asignatura"
+                      className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
+                    >
+                      <option value="">Selecciona asignatura...</option>
+                      {assignableSubjects.map((s) => (
+                        <option key={s.id} value={s.slug}>
+                          {s.nombre}
+                        </option>
+                      ))}
+                    </select>
+                  )
+                ) : (
+                  <input
+                    type="text"
+                    value={subjectSlug}
+                    onChange={(e) => setSubjectSlug(e.target.value)}
+                    placeholder="Asignatura (opcional)"
+                    className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  />
+                )}
                 <input
                   type="date"
                   value={dueDate}
@@ -460,14 +610,64 @@ export default function KanbanBoard({ userRole, userId }: KanbanBoardProps) {
                 />
               </div>
               {isStaff && (
-                <select
-                  value={gradingMode}
-                  onChange={(e) => setGradingMode(e.target.value as TaskGradingMode)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
-                >
-                  <option value="numeric_10">Nota numérica (1–10)</option>
-                  <option value="pass_fail">Aprobado / Suspenso</option>
-                </select>
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <select
+                      value={audience}
+                      onChange={(e) => setAudience(e.target.value as TaskAudience)}
+                      aria-label="Destinatarios"
+                      className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
+                    >
+                      <option value="all_subject_students">Todos los alumnos de la asignatura</option>
+                      <option value="specific_student">Alumno específico</option>
+                    </select>
+                    <select
+                      value={gradingMode}
+                      onChange={(e) => setGradingMode(e.target.value as TaskGradingMode)}
+                      aria-label="Modo de calificación"
+                      className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
+                    >
+                      <option value="numeric_10">Nota numérica (1–10)</option>
+                      <option value="pass_fail">Aprobado / Suspenso</option>
+                    </select>
+                  </div>
+
+                  {audience === 'specific_student' && (
+                    <select
+                      required
+                      value={assignedTo}
+                      onChange={(e) => setAssignedTo(e.target.value)}
+                      aria-label="Alumno específico"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
+                    >
+                      <option value="">Selecciona un alumno...</option>
+                      {tenantStudents.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.full_name} ({st.email})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="task-attachments-input"
+                      className="block text-xs font-bold text-slate-700"
+                    >
+                      Adjuntos (PDF, DOCX, PNG, JPG · máx. 10 MB)
+                    </label>
+                    <input
+                      id="task-attachments-input"
+                      type="file"
+                      multiple
+                      accept=".pdf,.docx,.png,.jpg,.jpeg,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg"
+                      onChange={(e) =>
+                        setPendingFiles(e.target.files ? Array.from(e.target.files) : [])
+                      }
+                      className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-slate-100 file:text-slate-800 hover:file:bg-slate-200"
+                    />
+                  </div>
+                </>
               )}
             </div>
 
@@ -481,7 +681,7 @@ export default function KanbanBoard({ userRole, userId }: KanbanBoardProps) {
               </button>
               <button
                 type="submit"
-                disabled={creating}
+                disabled={creating || (isStaff && (assignableSubjects.length === 0 || !subjectSlug))}
                 className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold disabled:opacity-60"
               >
                 {creating ? 'Guardando...' : 'Crear tarea'}
