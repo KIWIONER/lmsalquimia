@@ -148,7 +148,10 @@ def _escape_postgrest_like(value: str) -> str:
     return escaped
 
 
-async def _fetch_supabase_context(query: str) -> str:
+async def _fetch_supabase_context(query: str, *, tenant_id: Optional[str] = None) -> str:
+    clean_tenant = (tenant_id or "").strip()
+    if not clean_tenant:
+        return ""
     headers = _get_supabase_headers()
     try:
         from urllib.parse import quote
@@ -156,13 +159,15 @@ async def _fetch_supabase_context(query: str) -> str:
         words = [w.lower() for w in query.replace("?", "").replace("¿", "").split() if len(w) > 3]
         kw = _escape_postgrest_like(words[0] if words else "ciencia")
         encoded_kw = quote(kw, safe="")
+        encoded_tenant = quote(clean_tenant, safe="")
         async with httpx.AsyncClient(timeout=2.0) as client:
             res = await client.get(
                 (
                     f"{SUPABASE_URL}/rest/v1/tarjetas"
                     f"?contenido=ilike.*{encoded_kw}*"
-                    "&select=titulo,contenido,documentos!inner(estado)"
+                    "&select=titulo,contenido,documentos!inner(estado,tenant_id)"
                     "&documentos.estado=eq.publicado"
+                    f"&documentos.tenant_id=eq.{encoded_tenant}"
                     "&limit=2"
                 ),
                 headers=headers,
@@ -173,6 +178,7 @@ async def _fetch_supabase_context(query: str) -> str:
                     for i in res.json()
                     if isinstance(i.get("documentos"), dict)
                     and i["documentos"].get("estado") == "publicado"
+                    and i["documentos"].get("tenant_id") == clean_tenant
                 ]
                 return " ".join(
                     [_truncate_at_boundary(i.get("contenido", ""), 220) for i in items if i.get("contenido")]
@@ -478,7 +484,7 @@ async def stream_rag_tutor(
             rag_context = "\n".join(h["contenido_markdown"] for h in safe_hits)
 
         if not rag_context and not include_drafts:
-            rag_context = await _fetch_supabase_context(query)
+            rag_context = await _fetch_supabase_context(query, tenant_id=clean_tenant)
 
         full_response = ""
         has_any_provider = bool(

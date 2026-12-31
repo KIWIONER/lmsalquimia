@@ -1,6 +1,7 @@
 import random
 import re
 from typing import Any, Dict, List
+from urllib.parse import quote
 
 import httpx
 
@@ -26,19 +27,42 @@ def clean_markdown_text(text: str) -> str:
     cleaned = re.sub(r'\s+', ' ', cleaned).strip()
     return cleaned
 
-async def fetch_cards_for_topics(topics: List[str], limit: int = 25) -> List[Dict[str, Any]]:
-    """Consulta las tarjetas reales en Supabase vinculadas a los temas seleccionados."""
+async def fetch_cards_for_topics(
+    topics: List[str],
+    limit: int = 25,
+    *,
+    tenant_id: str,
+) -> List[Dict[str, Any]]:
+    """Consulta las tarjetas publicadas en Supabase acotadas estrictamente a tenant_id (fail-closed)."""
+    clean_tenant = (tenant_id or "").strip()
+    if not clean_tenant:
+        raise ValueError("tenant_id es requerido para fetch_cards_for_topics (fail-closed).")
+
     try:
+        encoded_tenant = quote(clean_tenant, safe="")
         async with httpx.AsyncClient(timeout=10.0) as client:
-            # 1. Obtener documentos que coincidan con los temas
+            # 1. Obtener SOLO documentos publicados del tenant activo
             docs_res = await client.get(
-                f"{SUPABASE_URL}/rest/v1/documentos?select=id,nombre,carpeta&limit=50",
+                (
+                    f"{SUPABASE_URL}/rest/v1/documentos"
+                    "?select=id,nombre,carpeta,estado,tenant_id"
+                    "&estado=eq.publicado"
+                    f"&tenant_id=eq.{encoded_tenant}"
+                    "&limit=50"
+                ),
                 headers=HEADERS
             )
             if docs_res.status_code != 200:
                 return []
 
-            all_docs = docs_res.json()
+            raw_docs = docs_res.json()
+            all_docs = [
+                doc
+                for doc in (raw_docs if isinstance(raw_docs, list) else [])
+                if isinstance(doc, dict)
+                and doc.get("tenant_id") == clean_tenant
+                and doc.get("estado") == "publicado"
+            ]
             matched_doc_ids = []
 
             if topics:
@@ -50,14 +74,14 @@ async def fetch_cards_for_topics(topics: List[str], limit: int = 25) -> List[Dic
                         if t_clean in doc_nombre or t_clean in doc_carpeta or doc.get("id") == t:
                             matched_doc_ids.append(doc.get("id"))
 
-            # Si no hubo match específico, usar los primeros documentos disponibles
+            # Si no hubo match específico, usar los primeros documentos publicados del mismo tenant
             if not matched_doc_ids:
-                matched_doc_ids = [d.get("id") for d in all_docs if not d.get("nombre", "").startswith(".empty")][:10]
+                matched_doc_ids = [d.get("id") for d in all_docs if d.get("id") and not d.get("nombre", "").startswith(".empty")][:10]
 
             if not matched_doc_ids:
                 return []
 
-            # 2. Consultar tarjetas de esos documentos
+            # 2. Consultar tarjetas de esos documentos validados
             ids_filter = f"in.({','.join(matched_doc_ids)})"
             cards_res = await client.get(
                 f"{SUPABASE_URL}/rest/v1/tarjetas?documento_id={ids_filter}&select=id,titulo,contenido,orden&order=orden.asc&limit={limit}",
@@ -162,7 +186,11 @@ def synthesize_clinical_question(
 
 async def generate_adaptive_quiz(req: QuizGenerationRequest) -> QuizGenerationResponse:
     """Punto de entrada principal: genera el cuestionario adaptativo con preguntas reales."""
-    cards = await fetch_cards_for_topics(req.topics, limit=max(req.numQuestions * 2, 20))
+    cards = await fetch_cards_for_topics(
+        req.topics,
+        limit=max(req.numQuestions * 2, 20),
+        tenant_id=req.tenant_id,
+    )
 
     facts = []
     if cards:
