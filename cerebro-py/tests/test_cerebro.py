@@ -31,6 +31,7 @@ def test_quiz_schema_validation():
 @pytest.mark.asyncio
 async def test_quiz_generation_service():
     req = QuizGenerationRequest(
+        tenant_id="tenant-test",
         topics=["alimentacion-equilibrada"],
         difficulty=6,
         numQuestions=5,
