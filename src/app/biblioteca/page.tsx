@@ -18,7 +18,7 @@ export default async function BibliotecaPage() {
         <div>
           <h1 className="text-3xl font-bold text-slate-800 tracking-tight">Biblioteca Académica</h1>
           <p className="text-slate-500 text-sm mt-1">
-            Explora tu material de estudio y consulta con el Agente Alquimia.
+            Explora tu material de estudio y consulta con el Profesor Alquimia.
           </p>
         </div>
         <AIStudyButton />

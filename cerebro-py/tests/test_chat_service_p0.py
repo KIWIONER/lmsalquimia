@@ -20,7 +20,8 @@ async def test_stream_rag_tutor_no_prompt_leak_and_marks_fallback_on_llm_failure
     async def always_fail(provider: str, model: str, req: LLMRouterRequest):
         raise RuntimeError(f"{provider} down (simulated)")
 
-    async def fake_supabase_context(_query: str) -> str:
+    async def fake_supabase_context(_query: str, *, tenant_id: str | None = None) -> str:
+        assert tenant_id == "default"
         return ""
 
     monkeypatch.setattr(chat_service, "_fetch_supabase_context", fake_supabase_context)
@@ -38,7 +39,9 @@ async def test_stream_rag_tutor_no_prompt_leak_and_marks_fallback_on_llm_failure
         tenant_id="default",
     ):
         if raw.startswith("data: ") and not raw.startswith("data: [DONE]"):
-            chunks.append(json.loads(raw[6:].strip())["token"])
+            payload = json.loads(raw[6:].strip())
+            if "token" in payload:
+                chunks.append(payload["token"])
 
     full_text = "".join(chunks).strip()
     assert "Gema de Sabiduría" not in full_text

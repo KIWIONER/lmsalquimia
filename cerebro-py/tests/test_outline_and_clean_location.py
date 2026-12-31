@@ -133,7 +133,7 @@ async def test_outline_query_uses_supabase_ordered_cards_and_max_tokens_900(monk
         ]
 
     full_text = "".join(
-        json.loads(c[6:].strip())["token"]
+        json.loads(c[6:].strip()).get("token", "")
         for c in chunks
         if c.startswith("data: ") and not c.startswith("data: [DONE]")
     )
@@ -442,7 +442,7 @@ async def test_stream_rag_tutor_truncates_oversized_context_without_validation_e
         )
     ]
     full_text = "".join(
-        json.loads(c[6:].strip())["token"]
+        json.loads(c[6:].strip()).get("token", "")
         for c in chunks
         if c.startswith("data: ") and not c.startswith("data: [DONE]")
     )

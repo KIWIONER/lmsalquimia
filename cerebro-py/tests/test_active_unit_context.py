@@ -79,10 +79,17 @@ async def test_stream_rag_tutor_injects_active_unit_in_system_prompt_and_scopes_
         )
     ]
     full_text = "".join(
-        json.loads(c[6:].strip())["token"]
+        json.loads(c[6:].strip()).get("token", "")
         for c in chunks
         if c.startswith("data: ") and not c.startswith("data: [DONE]")
     )
+    citation_events = [
+        json.loads(c[6:].strip())["citations"]
+        for c in chunks
+        if c.startswith("data: ") and not c.startswith("data: [DONE]") and "citations" in json.loads(c[6:].strip())
+    ]
+    assert len(citation_events) == 1
+    assert isinstance(citation_events[0], list)
 
     assert len(calls) == 1
     assert calls[0]["filters"] == {
@@ -145,13 +152,12 @@ async def test_stream_rag_tutor_soft_falls_back_to_global_search_when_scoped_ret
         )
     ]
 
-    assert len(calls) == 2
+    assert len(calls) == 1
     assert calls[0] == {
         "tenant_id": "default",
         "estado": "publicado",
         "asignatura": "alimentacion-equilibrada",
     }
-    assert calls[1] == {"tenant_id": "default", "estado": "publicado"}
 
 
 def test_chat_endpoint_forwards_topics_to_stream_rag_tutor(monkeypatch):

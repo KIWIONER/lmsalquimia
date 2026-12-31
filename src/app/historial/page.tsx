@@ -11,7 +11,7 @@ export default async function HistorialPage() {
       <header className="mb-8">
         <h1 className="text-3xl font-bold text-slate-800 tracking-tight">Historial de Consultas</h1>
         <p className="text-slate-500 text-sm mt-1">
-          Revisa tus conversaciones pasadas con el Agente Alquimia y los documentos consultados.
+          Revisa tus conversaciones pasadas con el Profesor Alquimia y los documentos consultados.
         </p>
       </header>
 

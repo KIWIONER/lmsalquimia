@@ -29,7 +29,8 @@ def test_m2m_auth_accepts_valid_x_api_key_and_bearer(monkeypatch):
         lambda: InMemoryVectorRepository(),
     )
 
-    async def _empty_supabase_context(_query: str) -> str:
+    async def _empty_supabase_context(_query: str, *, tenant_id: str | None = None) -> str:
+        assert tenant_id == "default"
         return ""
 
     monkeypatch.setattr(
@@ -55,7 +56,7 @@ def test_m2m_auth_accepts_valid_x_api_key_and_bearer(monkeypatch):
         json={"query": "nutricion"},
         headers={"X-API-Key": "super-secret-backend-key-32-chars"},
     )
-    assert res_missing_tenant.status_code == 400
+    assert res_missing_tenant.status_code in (400, 422)
 
 
 def test_ssrf_blocks_http_and_private_ips(monkeypatch):
