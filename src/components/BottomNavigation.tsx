@@ -3,17 +3,21 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, BookOpen, Brain, CalendarDays, User, Lock } from 'lucide-react';
+import { Home, BookOpen, Brain, CalendarDays, User, Lock, Users } from 'lucide-react';
 import { useUIStore } from '@/store/uiStore';
 import { canRoleAccessPath } from '@/lib/auth/routePermissions';
 
 export default function BottomNavigation() {
   const pathname = usePathname();
   const userRole = useUIStore((state) => state.userRole);
+  const canViewStudents = canRoleAccessPath('/admin/alumnos', userRole);
 
   const navItems = [
     { name: 'Inicio', href: '/dashboard', icon: Home },
     { name: 'Biblioteca', href: '/biblioteca', icon: BookOpen },
+    ...(canViewStudents
+      ? [{ name: 'Alumnos', href: '/admin/alumnos', icon: Users }]
+      : []),
     { name: 'Tests', href: '/evaluacion', icon: Brain },
     { name: 'Plan', href: '/planificacion', icon: CalendarDays },
     { name: 'Perfil', href: '/historial', icon: User },

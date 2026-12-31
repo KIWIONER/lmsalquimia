@@ -190,6 +190,13 @@ export function DocumentEditorToolbar({
           </div>
 
           <a
+            href="/admin/alumnos"
+            className="bg-white text-slate-800 px-4 py-2.5 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-slate-50 shadow-sm active:scale-95 transition-all flex items-center gap-2 border border-slate-200 shrink-0"
+            title="Ver progreso de alumnos"
+          >
+            <span>Alumnos</span>
+          </a>
+          <a
             href="/admin/calendario"
             className="bg-slate-900 text-white px-4 py-2.5 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-slate-800 shadow-md active:scale-95 transition-all flex items-center gap-2 border border-slate-700 shrink-0"
             title="Ir al Calendario Admin"
