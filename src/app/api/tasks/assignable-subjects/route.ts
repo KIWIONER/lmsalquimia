@@ -39,10 +39,10 @@ export async function GET(request: NextRequest) {
       supabaseAdmin
         .schema('lmsalquimia')
         .from('profiles')
-        .select('id, full_name, email, tenant_id')
+        .select('id, display_name, email, tenant_id')
         .eq('tenant_id', tenantId)
         .eq('role', 'student')
-        .order('full_name', { ascending: true }),
+        .order('display_name', { ascending: true }),
     ]);
 
     const students = (studentsRes.data ?? [])
@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
       .map((row) => ({
         id: String(row.id),
         full_name:
-          (typeof row.full_name === 'string' && row.full_name.trim()) ||
+          (typeof row.display_name === 'string' && row.display_name.trim()) ||
           (typeof row.email === 'string' && row.email.trim()) ||
           'Alumno',
         email: typeof row.email === 'string' ? row.email : '',

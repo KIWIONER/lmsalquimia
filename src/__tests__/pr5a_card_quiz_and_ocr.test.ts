@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { NextRequest } from 'next/server';
 import {
-  buildCardPasoId,
+  buildCardDocumentSlug,
   canAdvancePastCard,
   readCompletedCardIds,
   saveCardCompletion,
@@ -31,14 +31,11 @@ import { GET as getStudentsProgress } from '@/app/api/admin/students/progress/ro
 
 function createCardMockSupabase(options?: {
   insertError?: { code?: string; message?: string } | null;
-  selectRows?: Array<{ paso_id: string }>;
+  selectRows?: Array<{ document_slug: string }>;
 }) {
   const insert = vi.fn().mockResolvedValue({ error: options?.insertError ?? null });
-  const eq = vi.fn();
-  const selectResult = Promise.resolve({ data: options?.selectRows ?? [], error: null });
-  const chain = { eq };
-  eq.mockImplementation(() => (eq.mock.calls.length === 2 ? selectResult : chain));
-  const select = vi.fn(() => chain);
+  const eq = vi.fn().mockResolvedValue({ data: options?.selectRows ?? [], error: null });
+  const select = vi.fn(() => ({ eq }));
   const from = vi.fn(() => ({ insert, select }));
   const schema = vi.fn(() => ({ from }));
   return {
@@ -97,7 +94,7 @@ describe('PR 5A · Bloqueo blando de minicuestionario por tarjeta', () => {
     ).toBe(true);
   });
 
-  it('persiste card:<id> de forma idempotente (23505) y filtra en lectura', async () => {
+  it('persiste <unidad>::card:<id> de forma idempotente (23505) y filtra en lectura', async () => {
     const { client, spies } = createCardMockSupabase({
       insertError: { code: '23505', message: 'duplicate' },
     });
@@ -110,15 +107,15 @@ describe('PR 5A · Bloqueo blando de minicuestionario por tarjeta', () => {
     expect(res).toEqual({ ok: true });
     expect(spies.insert).toHaveBeenCalledWith({
       user_id: 'student-1',
-      unidad: 'doc-1',
-      paso_id: buildCardPasoId('card-42'),
+      document_slug: buildCardDocumentSlug('doc-1', 'card-42'),
     });
 
     const reader = createCardMockSupabase({
       selectRows: [
-        { paso_id: 'unit_complete' },
-        { paso_id: 'card:c1' },
-        { paso_id: 'card:c2' },
+        { document_slug: 'doc-1' },
+        { document_slug: 'doc-1::card:c1' },
+        { document_slug: 'doc-1::card:c2' },
+        { document_slug: 'doc-other::card:c9' },
       ],
     });
     expect(
@@ -242,13 +239,13 @@ describe('PR 5A · Aislamiento multi-tenant en GET /api/admin/students/progress'
                       {
                         id: 'stu-a1',
                         email: 'ana@a.test',
-                        full_name: 'Ana A',
+                        display_name: 'Ana A',
                         tenant_id: 'tenant-a',
                       },
                       {
                         id: 'stu-b1',
                         email: 'bob@b.test',
-                        full_name: 'Bob B',
+                        display_name: 'Bob B',
                         tenant_id: 'tenant-b',
                       },
                     ].filter((r) => r.tenant_id === state.tenant),
@@ -291,14 +288,12 @@ describe('PR 5A · Aislamiento multi-tenant en GET /api/admin/students/progress'
                 data: [
                   {
                     user_id: 'stu-a1',
-                    unidad: 'doc-a1',
-                    paso_id: 'unit_complete',
+                    document_slug: 'doc-a1',
                     completed_at: '2026-12-30T10:00:00Z',
                   },
                   {
                     user_id: 'stu-b1',
-                    unidad: 'doc-b1',
-                    paso_id: 'unit_complete',
+                    document_slug: 'doc-b1',
                     completed_at: '2026-12-30T12:00:00Z',
                   },
                 ].filter((r) => requestedIds.includes(r.user_id)),

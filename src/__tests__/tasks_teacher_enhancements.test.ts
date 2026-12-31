@@ -64,7 +64,7 @@ describe('Kanban docente · Asignaturas editables y fail-closed 403', () => {
                     data: [
                       {
                         id: 'stu-1',
-                        full_name: 'Ana',
+                        display_name: 'Ana',
                         email: 'ana@centro.test',
                         tenant_id: 'tenant-a',
                       },

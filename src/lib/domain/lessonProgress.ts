@@ -1,19 +1,18 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 /**
- * Identificador de paso usado para marcar una unidad completa en
- * `nutricionista.pasos_completados` (columna `paso_id TEXT NOT NULL`).
- *
- * Esquema verificado en `supabase/migrations/2026112501_base_tables.sql`:
+ * Esquema real verificado en Supabase para `nutricionista.pasos_completados`:
+ *   - id UUID PRIMARY KEY
  *   - user_id UUID NOT NULL
- *   - unidad TEXT NOT NULL
- *   - paso_id TEXT NOT NULL
+ *   - document_slug TEXT NOT NULL
  *   - completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
- *   - UNIQUE (user_id, unidad, paso_id)
  *
- * Políticas RLS en `supabase/migrations/2026112503_rls_policies.sql`:
- *   - SELECT, INSERT y DELETE propios (`auth.uid() = user_id`).
- *   - Sin política UPDATE, por lo que no se debe usar `upsert`.
+ * Convención de claves en `document_slug`:
+ *   - Unidad completa: `<unidad>` (id del documento o slug)
+ *   - Tarjeta (minicuestionario): `<unidad>::card:<cardId>`
+ *
+ * Políticas RLS: SELECT, INSERT y DELETE propios (`auth.uid() = user_id`),
+ * sin política UPDATE, por lo que no se usa `upsert`.
  */
 export const UNIT_COMPLETE_PASO_ID = 'unit_complete';
 export const CARD_COMPLETE_PASO_PREFIX = 'card:';
@@ -69,6 +68,14 @@ export function buildCardPasoId(cardId: string): string {
   return `${CARD_COMPLETE_PASO_PREFIX}${cardId.trim()}`;
 }
 
+export function buildCardDocumentSlug(unidad: string, cardId: string): string {
+  return `${unidad.trim()}::${CARD_COMPLETE_PASO_PREFIX}${cardId.trim()}`;
+}
+
+export function isCardDocumentSlug(slug: string): boolean {
+  return slug.startsWith(CARD_COMPLETE_PASO_PREFIX) || slug.includes(`::${CARD_COMPLETE_PASO_PREFIX}`);
+}
+
 export function resolveUnidadKey(docId?: string | null, unitName?: string | null): string | null {
   const cleanDocId = typeof docId === 'string' ? docId.trim() : '';
   if (cleanDocId) return cleanDocId;
@@ -89,8 +96,7 @@ export async function readUnitCompletion(
     .from('pasos_completados')
     .select('id')
     .eq('user_id', userId)
-    .eq('unidad', unidad)
-    .eq('paso_id', UNIT_COMPLETE_PASO_ID)
+    .eq('document_slug', unidad)
     .maybeSingle();
 
   if (error) {
@@ -128,11 +134,10 @@ export async function saveCardCompletion(
     .from('pasos_completados')
     .insert({
       user_id: userId,
-      unidad,
-      paso_id: buildCardPasoId(cardId),
+      document_slug: buildCardDocumentSlug(unidad, cardId),
     });
 
-  // Idempotente ante conflicto UNIQUE(user_id, unidad, paso_id).
+  // Idempotente ante conflicto de unicidad (23505).
   if (error && error.code !== '23505') {
     return {
       ok: false,
@@ -155,16 +160,16 @@ export async function readCompletedCardIds(
   const { data, error } = await client
     .schema('nutricionista')
     .from('pasos_completados')
-    .select('paso_id')
-    .eq('user_id', userId)
-    .eq('unidad', unidad);
+    .select('document_slug')
+    .eq('user_id', userId);
 
   if (error || !Array.isArray(data)) return [];
 
+  const unitPrefix = `${unidad}::${CARD_COMPLETE_PASO_PREFIX}`;
   return data
-    .map((row) => (typeof row?.paso_id === 'string' ? row.paso_id : ''))
-    .filter((id) => id.startsWith(CARD_COMPLETE_PASO_PREFIX))
-    .map((id) => id.slice(CARD_COMPLETE_PASO_PREFIX.length))
+    .map((row) => (typeof row?.document_slug === 'string' ? row.document_slug.trim() : ''))
+    .filter((slug) => slug.startsWith(unitPrefix))
+    .map((slug) => slug.slice(unitPrefix.length))
     .filter(Boolean);
 }
 
@@ -196,11 +201,10 @@ export async function saveUnitCompletion(
       .from('pasos_completados')
       .insert({
         user_id: userId,
-        unidad,
-        paso_id: UNIT_COMPLETE_PASO_ID,
+        document_slug: unidad,
       });
 
-    // Si ya existe por UNIQUE(user_id, unidad, paso_id), consideramos el estado sincronizado.
+    // Si ya existe por restricción de unicidad (23505), consideramos el estado sincronizado.
     if (error && error.code !== '23505') {
       return {
         ok: false,
@@ -217,8 +221,7 @@ export async function saveUnitCompletion(
     .from('pasos_completados')
     .delete()
     .eq('user_id', userId)
-    .eq('unidad', unidad)
-    .eq('paso_id', UNIT_COMPLETE_PASO_ID);
+    .eq('document_slug', unidad);
 
   if (error) {
     return {

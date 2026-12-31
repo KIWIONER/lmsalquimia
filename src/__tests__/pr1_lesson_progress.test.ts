@@ -5,7 +5,6 @@ import { resolve } from "node:path";
 import {
   GENERIC_PROGRESS_ERROR_MESSAGE,
   UNAUTHENTICATED_PROGRESS_MESSAGE,
-  UNIT_COMPLETE_PASO_ID,
   readUnitCompletion,
   saveUnitCompletion,
 } from "@/lib/domain/lessonProgress";
@@ -19,7 +18,7 @@ function createMockSupabase(overrides?: {
   const eq = vi.fn();
   const deleteChain = { eq };
   eq.mockImplementation(() => {
-    if (eq.mock.calls.length === 3) {
+    if (eq.mock.calls.length === 2) {
       return Promise.resolve(overrides?.deleteResult ?? { error: null });
     }
     return deleteChain;
@@ -63,7 +62,7 @@ describe("PR 1: progreso de lección alineado a pasos_completados", () => {
     expect(spies.del).not.toHaveBeenCalled();
   });
 
-  it("usa INSERT con user_id, unidad y paso_id TEXT al completar", async () => {
+  it("usa INSERT con user_id y document_slug al completar", async () => {
     const { client, spies } = createMockSupabase();
 
     const result = await saveUnitCompletion(client, {
@@ -77,8 +76,7 @@ describe("PR 1: progreso de lección alineado a pasos_completados", () => {
     expect(spies.from).toHaveBeenCalledWith("pasos_completados");
     expect(spies.insert).toHaveBeenCalledWith({
       user_id: "user-abc",
-      unidad: "doc-123",
-      paso_id: UNIT_COMPLETE_PASO_ID,
+      document_slug: "doc-123",
     });
   });
 
@@ -96,7 +94,7 @@ describe("PR 1: progreso de lección alineado a pasos_completados", () => {
     expect(result).toEqual({ ok: true });
   });
 
-  it("usa DELETE por (user_id, unidad, paso_id) al desmarcar", async () => {
+  it("usa DELETE por (user_id, document_slug) al desmarcar", async () => {
     const { client, spies } = createMockSupabase();
 
     const result = await saveUnitCompletion(client, {
@@ -108,8 +106,7 @@ describe("PR 1: progreso de lección alineado a pasos_completados", () => {
     expect(result).toEqual({ ok: true });
     expect(spies.del).toHaveBeenCalledTimes(1);
     expect(spies.eq).toHaveBeenNthCalledWith(1, "user_id", "user-abc");
-    expect(spies.eq).toHaveBeenNthCalledWith(2, "unidad", "doc-123");
-    expect(spies.eq).toHaveBeenNthCalledWith(3, "paso_id", UNIT_COMPLETE_PASO_ID);
+    expect(spies.eq).toHaveBeenNthCalledWith(2, "document_slug", "doc-123");
   });
 
   it("devuelve error sanitizado sin filtrar detalles internos de BD", async () => {
