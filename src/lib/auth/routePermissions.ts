@@ -23,6 +23,7 @@ export const ROUTE_PERMISSION_RULES: readonly RoutePermissionRule[] = [
   { prefix: '/planificacion', allowedRoles: ALL_AUTHENTICATED_ROLES, defaultLoginPath: '/login/alumno' },
   { prefix: '/evaluacion', allowedRoles: FULL_ADMIN_ONLY_ROLES, defaultLoginPath: '/login/alumno' },
   { prefix: '/historial', allowedRoles: FULL_ADMIN_ONLY_ROLES, defaultLoginPath: '/login/alumno' },
+  { prefix: '/perfil', allowedRoles: ALL_AUTHENTICATED_ROLES, defaultLoginPath: '/login/alumno' },
   { prefix: '/dashboard', allowedRoles: ALL_AUTHENTICATED_ROLES, defaultLoginPath: '/login/alumno' },
   { prefix: '/biblioteca', allowedRoles: ALL_AUTHENTICATED_ROLES, defaultLoginPath: '/login/alumno' },
   { prefix: '/calendario', allowedRoles: ALL_AUTHENTICATED_ROLES, defaultLoginPath: '/login/alumno' },
