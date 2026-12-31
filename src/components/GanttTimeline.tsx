@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { LayoutGrid, Layers, Clock, TrendingUp, CheckCircle2, ChevronRight } from 'lucide-react';
+import { LayoutGrid, Layers, Clock, TrendingUp, CheckCircle2 } from 'lucide-react';
 import AIStudyButton from './AIStudyButton';
 
 const GanttTimeline = () => {
@@ -49,18 +49,18 @@ const GanttTimeline = () => {
   return (
     <div className="flex flex-col h-full bg-slate-50">
       {/* Header */}
-      <div className="p-8 bg-white border-b border-slate-100 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-slate-900 rounded-2xl flex items-center justify-center text-white shadow-lg">
-                <TrendingUp size={24} />
+      <div className="p-4 sm:p-6 lg:p-8 bg-white border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-slate-900 rounded-2xl flex items-center justify-center text-white shadow-lg shrink-0">
+                <TrendingUp size={22} />
             </div>
-            <div>
-                <h1 className="text-2xl font-black text-slate-800 uppercase tracking-tight">Planificación <span className="text-medical-green-500 italic">Gantt</span></h1>
+            <div className="min-w-0">
+                <h1 className="text-xl sm:text-2xl font-black text-slate-800 uppercase tracking-tight">Planificación <span className="text-medical-green-500 italic">Gantt</span></h1>
                 <p className="text-slate-400 text-xs font-bold uppercase tracking-widest mt-1">Cronograma de estudios y metas de aprendizaje</p>
             </div>
         </div>
 
-        <div className="flex gap-3">
+        <div className="flex flex-wrap items-center gap-3">
              <div className="bg-white px-4 py-2 rounded-xl border border-slate-100 shadow-sm flex flex-col items-center">
                 <span className="text-[10px] font-black text-slate-300 uppercase tracking-tighter">Progreso Total</span>
                 <span className="text-sm font-black text-medical-green-600">42%</span>
@@ -70,14 +70,15 @@ const GanttTimeline = () => {
       </div>
 
       {/* Gantt Container */}
-      <div className="flex-1 overflow-hidden flex flex-col p-8">
-        <div className="bg-white rounded-[2rem] border border-slate-100 shadow-xl shadow-slate-200/50 flex flex-col overflow-hidden">
+      <div className="flex-1 overflow-y-auto flex flex-col p-4 sm:p-6 lg:p-8">
+        <div className="bg-white rounded-3xl lg:rounded-[2rem] border border-slate-100 shadow-xl shadow-slate-200/50 flex flex-col overflow-x-auto custom-scrollbar">
+          <div className="min-w-[820px] flex flex-col">
             {/* Timeline Header (Weeks) */}
             <div className="flex border-b border-slate-50 bg-slate-50/50">
-                <div className="w-80 p-4 border-r border-slate-100 shrink-0 text-[10px] font-black uppercase text-slate-400 tracking-widest">Módulos / Unidades</div>
-                <div className="flex-1 flex overflow-x-auto overflow-hidden custom-scrollbar">
+                <div className="w-56 md:w-72 lg:w-80 p-4 border-r border-slate-100 shrink-0 text-[10px] font-black uppercase text-slate-400 tracking-widest">Módulos / Unidades</div>
+                <div className="flex-1 flex">
                     {weeks.map(week => (
-                        <div key={week} className="flex-1 min-w-[100px] p-4 text-center text-[10px] font-black uppercase text-slate-400 tracking-widest border-r border-slate-50 last:border-0 italic">
+                        <div key={week} className="flex-1 min-w-[72px] p-4 text-center text-[10px] font-black uppercase text-slate-400 tracking-widest border-r border-slate-50 last:border-0 italic">
                             {week}
                         </div>
                     ))}
@@ -89,8 +90,8 @@ const GanttTimeline = () => {
                 {units.map((unit) => (
                     <div key={unit.id} className="flex border-b border-slate-50 last:border-0 group hover:bg-slate-50/30 transition-colors">
                         {/* Unit Label */}
-                        <div className="w-80 p-6 border-r border-slate-100 shrink-0 flex items-center gap-4">
-                            <div className={`w-10 h-10 rounded-xl ${unit.color} text-white flex items-center justify-center font-black text-xs shadow-md`}>
+                        <div className="w-56 md:w-72 lg:w-80 p-4 sm:p-6 border-r border-slate-100 shrink-0 flex items-center gap-3 sm:gap-4">
+                            <div className={`w-10 h-10 rounded-xl ${unit.color} text-white flex items-center justify-center font-black text-xs shadow-md shrink-0`}>
                                 {unit.id}
                             </div>
                             <div className="flex-1 min-w-0">
@@ -115,7 +116,7 @@ const GanttTimeline = () => {
 
                             {/* Gantt Bar */}
                             <div 
-                                className={`absolute h-10 rounded-2xl ${unit.color} shadow-lg shadow-current/10 flex items-center px-4 transition-all hover:scale-[1.02] cursor-pointer group-hover:brightness-105`}
+                                className={`absolute h-10 rounded-2xl ${unit.color} shadow-lg shadow-current/10 flex items-center px-4 transition-all group-hover:brightness-105`}
                                 style={{ 
                                     left: `${(unit.start / 84) * 100}%`, // 84 days approx for 12 weeks
                                     width: `${(unit.duration / 84) * 100}%` 
@@ -135,10 +136,11 @@ const GanttTimeline = () => {
                     </div>
                 ))}
             </div>
+          </div>
         </div>
 
         {/* Stats Footer */}
-        <div className="mt-8 grid grid-cols-4 gap-6">
+        <div className="mt-6 sm:mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
             <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4">
                 <div className="w-12 h-12 bg-medical-green-50 text-medical-green-600 rounded-2xl flex items-center justify-center">
                     <CheckCircle2 size={24} />
