@@ -28,6 +28,9 @@ SUPABASE_SERVICE_ROLE_KEY = (
     or ""
 ).strip()
 
+# Esquema PostgreSQL canónico (consolidado en PR-TD-4)
+DB_SCHEMA = os.getenv("DB_SCHEMA", "lmsalquimia").strip() or "lmsalquimia"
+
 
 def require_supabase_service_role_key() -> str:
     """Devuelve SUPABASE_SERVICE_ROLE_KEY (o SUPABASE_SECRET_KEY) o falla cerrado."""

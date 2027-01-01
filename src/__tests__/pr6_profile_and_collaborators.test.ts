@@ -153,7 +153,7 @@ describe('PR 6 · /api/subjects/[subjectId]/collaborators (RBAC + multi-tenant)'
               }),
             };
           }
-          if (s === 'nutricionista' && t === 'asignaturas') {
+          if (s === 'lmsalquimia' && t === 'asignaturas') {
             const chain = {
               eq: () => chain,
               maybeSingle: async () => ({
@@ -196,7 +196,7 @@ describe('PR 6 · /api/subjects/[subjectId]/collaborators (RBAC + multi-tenant)'
               }),
             };
           }
-          if (s === 'nutricionista' && t === 'asignaturas') {
+          if (s === 'lmsalquimia' && t === 'asignaturas') {
             const chain = {
               eq: () => chain,
               maybeSingle: async () => ({ data: null, error: null }),

@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { NextResponse, type NextRequest } from 'next/server';
 import { ADMIN_PANEL_ROLES, requireRole } from '@/lib/auth/sessionAuth';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
@@ -82,7 +83,7 @@ export async function GET(request: NextRequest) {
           .eq('role', 'student')
           .order('display_name', { ascending: true }),
         supabaseAdmin
-          .schema('nutricionista')
+          .schema(DB_SCHEMA)
           .from('documentos')
           .select('id, nombre, carpeta')
           .eq('tenant_id', tenantId)
@@ -110,7 +111,7 @@ export async function GET(request: NextRequest) {
     if (studentIds.length > 0) {
       // Esquema real en Supabase verificado: (id, user_id, document_slug, completed_at).
       const { data: completionRows, error: compError } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('pasos_completados')
         .select('user_id, document_slug, completed_at')
         .in('user_id', studentIds)

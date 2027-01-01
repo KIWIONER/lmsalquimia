@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { NextResponse, type NextRequest } from 'next/server';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -40,7 +41,7 @@ export async function GET(
     }
 
     const { data: task, error: taskError } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('tasks')
       .select('id, tenant_id, created_by, assigned_to, origin, attachments')
       .eq('id', taskId)

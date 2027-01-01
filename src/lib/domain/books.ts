@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
 import { isCardDocumentSlug, saveUnitCompletion } from '@/lib/domain/lessonProgress';
@@ -42,7 +43,7 @@ export async function getLibraryStructure(
 ): Promise<Module[]> {
     const db = client ?? createBrowserSupabase();
     const { data: documents, error: docError } = await db
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('documentos')
         .select('id, nombre, carpeta, url, estado')
         .eq('estado', 'publicado')
@@ -57,7 +58,7 @@ export async function getLibraryStructure(
     const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
     if (cleanUserId) {
         const { data: progress, error: progError } = await db
-            .schema('nutricionista')
+            .schema(DB_SCHEMA)
             .from('pasos_completados')
             .select('document_slug')
             .eq('user_id', cleanUserId);

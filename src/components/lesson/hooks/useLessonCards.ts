@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { splitIntoBlocks } from '@/lib/domain/content';
@@ -33,7 +34,7 @@ export const useLessonCards = (docId?: string) => {
                 // 2. Fallback resiliente: Obtener contenido consolidado de documentos publicados y desfragmentar en bloques
                 const supabase = createClient();
                 const { data: docData, error: docError } = await supabase
-                    .schema('nutricionista')
+                    .schema(DB_SCHEMA)
                     .from('documentos')
                     .select('contenido')
                     .eq('id', docId)

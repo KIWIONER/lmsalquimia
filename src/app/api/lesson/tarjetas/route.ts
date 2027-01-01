@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireRole } from "@/lib/auth/sessionAuth";
@@ -38,7 +39,7 @@ export async function GET(request: NextRequest) {
 
     // Solo devolver tarjetas si el documento está publicado (aislamiento de borradores)
     const { data: doc, error: docErr } = await supabaseAdmin
-      .schema("nutricionista")
+      .schema(DB_SCHEMA)
       .from("documentos")
       .select("id, estado")
       .eq("id", docId)
@@ -51,7 +52,7 @@ export async function GET(request: NextRequest) {
     }
 
     const { data: cards, error: cardsErr } = await supabaseAdmin
-      .schema("nutricionista")
+      .schema(DB_SCHEMA)
       .from("tarjetas")
       .select("id, documento_id, titulo, contenido, orden, created_at, updated_at")
       .eq("documento_id", docId)

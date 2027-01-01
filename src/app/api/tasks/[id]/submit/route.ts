@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getAuthenticatedSession } from '@/lib/auth/sessionAuth';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
@@ -47,7 +48,7 @@ export async function POST(
     }
 
     const { data: task, error: taskError } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('tasks')
       .select('id, tenant_id, created_by, assigned_to, origin')
       .eq('id', taskId)
@@ -72,7 +73,7 @@ export async function POST(
 
     const now = new Date().toISOString();
     const { data: existingSub } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('task_submissions')
       .select('id')
       .eq('task_id', taskId)
@@ -83,7 +84,7 @@ export async function POST(
     let submission;
     if (existingSub?.id) {
       const { data, error } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('task_submissions')
         .update({
           submission_text: parsed.data.submission_text ?? null,
@@ -98,7 +99,7 @@ export async function POST(
       submission = data;
     } else {
       const { data, error } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('task_submissions')
         .insert({
           task_id: taskId,
@@ -115,7 +116,7 @@ export async function POST(
     }
 
     await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('tasks')
       .update({ status: 'submitted', updated_at: now })
       .eq('id', taskId)

@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { NextResponse, type NextRequest } from 'next/server';
 import { ADMIN_PANEL_ROLES, requireRole } from '@/lib/auth/sessionAuth';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
@@ -18,7 +19,7 @@ async function verifyEditorOrAdminAccess(
   params: { userId: string; role: 'teacher' | 'admin'; tenantId: string; subjectId: string }
 ): Promise<{ ok: true; subject: { id: string; owner_id: string; tenant_id: string } } | { ok: false; response: NextResponse }> {
   const { data: subject, error } = await supabaseAdmin
-    .schema('nutricionista')
+    .schema(DB_SCHEMA)
     .from('asignaturas')
     .select('id, owner_id, tenant_id')
     .eq('id', params.subjectId)
@@ -81,7 +82,7 @@ export async function GET(
     if (!access.ok) return access.response;
 
     const { data: rows, error } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('subject_members')
       .select(
         'id, tenant_id, subject_id, user_id, subject_role, can_edit_drafts, can_manage_tasks, can_view_progress, created_at'
@@ -209,7 +210,7 @@ export async function POST(
     }
 
     const { data: inserted, error } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('subject_members')
       .insert({
         tenant_id: tenantId,
@@ -317,7 +318,7 @@ export async function PATCH(
     }
 
     const { data: updated, error } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('subject_members')
       .update(patchFields)
       .eq('tenant_id', tenantId)
@@ -385,7 +386,7 @@ export async function DELETE(
     if (!access.ok) return access.response;
 
     const { error } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('subject_members')
       .delete()
       .eq('tenant_id', tenantId)

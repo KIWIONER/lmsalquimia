@@ -10,6 +10,7 @@ import httpx
 from config import (
     CLOUDFLARE_ACCOUNT_ID,
     CLOUDFLARE_API_TOKEN,
+    DB_SCHEMA,
     EMBEDDING_DIMENSION,
     GEMINI_API_KEY,
     OPENAI_API_KEY,
@@ -157,7 +158,7 @@ def _get_supabase_headers() -> dict[str, str]:
     return {
         "apikey": service_key,
         "Authorization": f"Bearer {service_key}",
-        "Accept-Profile": "nutricionista",
+        "Accept-Profile": DB_SCHEMA,
     }
 
 

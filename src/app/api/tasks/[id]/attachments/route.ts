@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import crypto from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
@@ -47,7 +48,7 @@ export async function POST(
     }
 
     const { data: task, error: taskError } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('tasks')
       .select('id, tenant_id, subject_slug, attachments')
       .eq('id', taskId)
@@ -127,7 +128,7 @@ export async function POST(
     const nextAttachments = [...existingAttachments, ...uploaded];
 
     const { error: updateError } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('tasks')
       .update({
         attachments: nextAttachments,

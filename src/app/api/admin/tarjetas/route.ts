@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { ADMIN_PANEL_ROLES, requireRole } from '@/lib/auth/sessionAuth';
@@ -79,7 +80,7 @@ export async function GET(request: NextRequest) {
     if (!access.ok) return access.response;
 
     const { data, error } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('tarjetas')
       .select('*')
       .eq('documento_id', docId)
@@ -117,7 +118,7 @@ export async function POST(request: NextRequest) {
 
     if (action === 'update_card' && id && fields && typeof fields === 'object') {
       const { data: existingCard, error: lookupErr } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('tarjetas')
         .select('id, documento_id')
         .eq('id', id)
@@ -144,7 +145,7 @@ export async function POST(request: NextRequest) {
       if (fields.needs_review !== undefined) updateData.needs_review = Boolean(fields.needs_review);
 
       const { data, error } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('tarjetas')
         .update(updateData)
         .eq('id', id)
@@ -191,7 +192,7 @@ export async function POST(request: NextRequest) {
         updated_at: now,
       }));
       const { data, error } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('tarjetas')
         .upsert(rows)
         .select();
@@ -252,7 +253,7 @@ export async function POST(request: NextRequest) {
       }
 
       const { data, error } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('tarjetas')
         .insert(row)
         .select()
@@ -276,7 +277,7 @@ export async function POST(request: NextRequest) {
 
     if (action === 'delete_card' && id) {
       const { data: existingCard, error: lookupErr } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('tarjetas')
         .select('id, documento_id')
         .eq('id', id)
@@ -297,7 +298,7 @@ export async function POST(request: NextRequest) {
       if (!access.ok) return access.response;
 
       const { error } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('tarjetas')
         .delete()
         .eq('id', id)
@@ -326,7 +327,7 @@ export async function POST(request: NextRequest) {
 
     if (action === 'bulk_delete' && Array.isArray(ids) && ids.length > 0) {
       const { data: rows, error: lookupErr } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('tarjetas')
         .select('id, documento_id')
         .in('id', ids)
@@ -345,7 +346,7 @@ export async function POST(request: NextRequest) {
       }
 
       const { error } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('tarjetas')
         .delete()
         .in('id', ids)
@@ -373,7 +374,7 @@ export async function POST(request: NextRequest) {
 
     if (action === 'bulk_verify' && Array.isArray(ids) && ids.length > 0) {
       const { data: rows, error: lookupErr } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('tarjetas')
         .select('id, documento_id')
         .in('id', ids)
@@ -390,7 +391,7 @@ export async function POST(request: NextRequest) {
       }
 
       const { error } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('tarjetas')
         .update({ needs_review: Boolean(body.needs_review), updated_at: new Date().toISOString() })
         .in('id', ids)
@@ -481,7 +482,7 @@ export async function POST(request: NextRequest) {
       const docMeta = access.document;
 
       const { data: rpcData, error: rpcError } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .rpc('replace_document_cards', {
           p_documento_id: docId,
           p_cards: sanitizedCards,
@@ -494,7 +495,7 @@ export async function POST(request: NextRequest) {
       if (insertedCards.length > 0) {
         const newIds = insertedCards.map((c) => String(c.id));
         await supabaseAdmin
-          .schema('nutricionista')
+          .schema(DB_SCHEMA)
           .from('tarjetas')
           .update({ tenant_id: docMeta.tenant_id, owner_id: docMeta.owner_id })
           .in('id', newIds);

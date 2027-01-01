@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { NextResponse, type NextRequest } from "next/server";
 import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { createClient } from "@supabase/supabase-js";
@@ -64,7 +65,7 @@ export async function GET(request: NextRequest) {
     const tenantId = await resolveUserTenantId(supabaseAdmin, session.userId);
 
     let query = supabaseAdmin
-      .schema("nutricionista")
+      .schema(DB_SCHEMA)
       .from("documentos")
       .select(
         "id, nombre, carpeta, url, orden, contenido, estado, verification_report, tenant_id, owner_id, asignatura_id, tarjetas(id)"
@@ -208,7 +209,7 @@ export async function POST(request: NextRequest) {
       }
 
       await supabaseAdmin
-        .schema("nutricionista")
+        .schema(DB_SCHEMA)
         .from("documentos")
         .update({ contenido: joinedContent })
         .eq("id", targetDocId);
@@ -224,7 +225,7 @@ export async function POST(request: NextRequest) {
       }));
 
       // Borrar tarjetas viejas
-      await supabaseAdmin.schema("nutricionista").from("tarjetas").delete().eq("documento_id", targetDocId);
+      await supabaseAdmin.schema(DB_SCHEMA).from("tarjetas").delete().eq("documento_id", targetDocId);
 
       // Insertar en lotes de 50 para garantizar estabilidad en bases de datos y red
       const allInsertedCards: Record<string, unknown>[] = [];
@@ -232,7 +233,7 @@ export async function POST(request: NextRequest) {
       for (let i = 0; i < cardsToInsert.length; i += batchSize) {
         const batch = cardsToInsert.slice(i, i + batchSize);
         const { data: batchResult, error: insErr } = await supabaseAdmin
-          .schema("nutricionista")
+          .schema(DB_SCHEMA)
           .from("tarjetas")
           .insert(batch)
           .select();
@@ -253,7 +254,7 @@ export async function POST(request: NextRequest) {
       const folderName = toKebabCase(name.trim());
       const uniqueUrl = "placeholder://" + folderName + "-" + Date.now();
       const { data: asignatura, error: asigErr } = await supabaseAdmin
-        .schema("nutricionista")
+        .schema(DB_SCHEMA)
         .from("asignaturas")
         .insert([{
           tenant_id: tenantId,
@@ -266,7 +267,7 @@ export async function POST(request: NextRequest) {
       if (asigErr || !asignatura) throw asigErr || new Error("No se pudo crear la asignatura");
 
       const { data, error } = await supabaseAdmin
-        .schema("nutricionista")
+        .schema(DB_SCHEMA)
         .from("documentos")
         .insert([{
           nombre: ".emptyFolderPlaceholder",
@@ -296,7 +297,7 @@ export async function POST(request: NextRequest) {
       if (!access.ok) return access.response;
 
       const { error } = await supabaseAdmin
-        .schema("nutricionista")
+        .schema(DB_SCHEMA)
         .from("documentos")
         .update({ nombre: newName })
         .eq("id", id)
@@ -319,13 +320,13 @@ export async function POST(request: NextRequest) {
       const docMeta = access.document;
 
       await supabaseAdmin
-        .schema("nutricionista")
+        .schema(DB_SCHEMA)
         .from("tarjetas")
         .delete()
         .eq("documento_id", id)
         .eq("tenant_id", tenantId);
       const { error } = await supabaseAdmin
-        .schema("nutricionista")
+        .schema(DB_SCHEMA)
         .from("documentos")
         .delete()
         .eq("id", id)
@@ -360,7 +361,7 @@ export async function POST(request: NextRequest) {
     // 5. Borrar Asignatura (Supabase + Qdrant + S3 si existen s3_key)
     if (action === "delete_asignatura" && folder) {
       const { data: asigRow } = await supabaseAdmin
-        .schema("nutricionista")
+        .schema(DB_SCHEMA)
         .from("asignaturas")
         .select("id, tenant_id, slug, owner_id")
         .eq("tenant_id", tenantId)
@@ -378,7 +379,7 @@ export async function POST(request: NextRequest) {
       }
 
       const { data: docs } = await supabaseAdmin
-        .schema("nutricionista")
+        .schema(DB_SCHEMA)
         .from("documentos")
         .select("id, s3_key")
         .eq("tenant_id", tenantId)
@@ -390,7 +391,7 @@ export async function POST(request: NextRequest) {
             s3Keys.push(doc.s3_key);
           }
           await supabaseAdmin
-            .schema("nutricionista")
+            .schema(DB_SCHEMA)
             .from("tarjetas")
             .delete()
             .eq("documento_id", doc.id)
@@ -398,7 +399,7 @@ export async function POST(request: NextRequest) {
         }
       }
       const { error } = await supabaseAdmin
-        .schema("nutricionista")
+        .schema(DB_SCHEMA)
         .from("documentos")
         .delete()
         .eq("tenant_id", tenantId)
@@ -406,7 +407,7 @@ export async function POST(request: NextRequest) {
       if (error) throw error;
 
       await supabaseAdmin
-        .schema("nutricionista")
+        .schema(DB_SCHEMA)
         .from("asignaturas")
         .delete()
         .eq("id", asigRow.id)
@@ -450,7 +451,7 @@ export async function POST(request: NextRequest) {
       const docMeta = access.document;
 
       const { error: unpubErr } = await supabaseAdmin
-        .schema("nutricionista")
+        .schema(DB_SCHEMA)
         .from("documentos")
         .update({ estado: "borrador" })
         .eq("id", id)
@@ -492,7 +493,7 @@ export async function POST(request: NextRequest) {
       const doc = access.document;
 
       const { data: cards, error: cardsErr } = await supabaseAdmin
-        .schema("nutricionista")
+        .schema(DB_SCHEMA)
         .from("tarjetas")
         .select("id, titulo, contenido, orden, needs_review, content_hash")
         .eq("documento_id", id)
@@ -542,7 +543,7 @@ export async function POST(request: NextRequest) {
       const qdrantWarning = vecRes.warning;
 
       const { error: pubErr } = await supabaseAdmin
-        .schema("nutricionista")
+        .schema(DB_SCHEMA)
         .from("documentos")
         .update({ estado: "publicado" })
         .eq("id", id)

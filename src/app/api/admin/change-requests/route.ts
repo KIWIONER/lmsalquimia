@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { ADMIN_PANEL_ROLES, requireRole } from '@/lib/auth/sessionAuth';
@@ -57,7 +58,7 @@ export async function GET(request: NextRequest) {
     const asignaturaId = searchParams.get('asignatura_id');
 
     let query = supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('content_change_requests')
       .select(
         'id, tenant_id, asignatura_id, requester_id, owner_id, action, target_type, target_id, proposed_payload, status, reviewed_by, reviewed_at, created_at'
@@ -132,7 +133,7 @@ export async function POST(request: NextRequest) {
       if (!access.ok) return access.response;
 
       const { data: created, error: insErr } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('content_change_requests')
         .insert([
           {
@@ -159,7 +160,7 @@ export async function POST(request: NextRequest) {
 
     // 2. Aprobar o rechazar propuesta (solo owner_id o admin)
     const { data: reqRow, error: fetchErr } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('content_change_requests')
       .select(
         'id, tenant_id, asignatura_id, requester_id, owner_id, action, target_type, target_id, proposed_payload, status'
@@ -191,7 +192,7 @@ export async function POST(request: NextRequest) {
 
     if (body.action === 'reject') {
       const { data: rejected, error: rejErr } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('content_change_requests')
         .update({
           status: 'rejected',
@@ -239,7 +240,7 @@ export async function POST(request: NextRequest) {
           row.needs_review = payload.needs_review;
         }
         const { data: insertedCard, error: insCardErr } = await supabaseAdmin
-          .schema('nutricionista')
+          .schema(DB_SCHEMA)
           .from('tarjetas')
           .insert(row)
           .select()
@@ -254,7 +255,7 @@ export async function POST(request: NextRequest) {
         if (typeof payload.needs_review === 'boolean') updateData.needs_review = payload.needs_review;
 
         const { data: updatedCard, error: updCardErr } = await supabaseAdmin
-          .schema('nutricionista')
+          .schema(DB_SCHEMA)
           .from('tarjetas')
           .update(updateData)
           .eq('id', reqRow.target_id)
@@ -271,7 +272,7 @@ export async function POST(request: NextRequest) {
           : null;
       if (appliedDocId) {
         const { data: docMeta } = await supabaseAdmin
-          .schema('nutricionista')
+          .schema(DB_SCHEMA)
           .from('documentos')
           .select('id, nombre, carpeta, estado, s3_key, tenant_id, owner_id, asignatura_id')
           .eq('id', appliedDocId)
@@ -303,7 +304,7 @@ export async function POST(request: NextRequest) {
     } else if (reqRow.target_type === 'document') {
       if (reqRow.action === 'create') {
         const { data: asig } = await supabaseAdmin
-          .schema('nutricionista')
+          .schema(DB_SCHEMA)
           .from('asignaturas')
           .select('slug')
           .eq('id', reqRow.asignatura_id)
@@ -320,7 +321,7 @@ export async function POST(request: NextRequest) {
           asignatura_id: reqRow.asignatura_id,
         };
         const { data: insertedDoc, error: insDocErr } = await supabaseAdmin
-          .schema('nutricionista')
+          .schema(DB_SCHEMA)
           .from('documentos')
           .insert(docRow)
           .select()
@@ -334,7 +335,7 @@ export async function POST(request: NextRequest) {
         if (typeof payload.orden === 'number') docUpdate.orden = payload.orden;
 
         const { data: updatedDoc, error: updDocErr } = await supabaseAdmin
-          .schema('nutricionista')
+          .schema(DB_SCHEMA)
           .from('documentos')
           .update(docUpdate)
           .eq('id', reqRow.target_id)
@@ -347,7 +348,7 @@ export async function POST(request: NextRequest) {
     }
 
     const { data: approved, error: appErr } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('content_change_requests')
       .update({
         status: 'approved',

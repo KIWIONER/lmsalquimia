@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from config import (
     CLOUDFLARE_ACCOUNT_ID,
     CLOUDFLARE_API_TOKEN,
+    DB_SCHEMA,
     GEMINI_API_KEY,
     OPENAI_API_KEY,
     SUPABASE_SERVICE_ROLE_KEY,
@@ -27,7 +28,7 @@ _default_quiz_router.observer = default_observer
 HEADERS = {
     "apikey": SUPABASE_SERVICE_ROLE_KEY,
     "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
-    "Accept-Profile": "nutricionista",
+    "Accept-Profile": DB_SCHEMA,
 }
 
 SYSTEM_PROMPT_QUIZ_GENERATOR = (

@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AuthenticatedSession } from '@/lib/auth/sessionAuth';
@@ -64,7 +65,7 @@ export async function getCollaboratorAsignaturaIds(
   userId: string
 ): Promise<string[]> {
   const { data } = await supabaseAdmin
-    .schema('nutricionista')
+    .schema(DB_SCHEMA)
     .from('asignatura_collaborators')
     .select('asignatura_id')
     .eq('tenant_id', tenantId)
@@ -83,7 +84,7 @@ async function isCollaboratorOnAsignatura(
   userId: string
 ): Promise<boolean> {
   const { data } = await supabaseAdmin
-    .schema('nutricionista')
+    .schema(DB_SCHEMA)
     .from('asignatura_collaborators')
     .select('id')
     .eq('tenant_id', tenantId)
@@ -131,7 +132,7 @@ export async function assertAsignaturaAccess(
   required: BolaRequiredAction
 ): Promise<AsignaturaAccessResult> {
   const { data, error } = await supabaseAdmin
-    .schema('nutricionista')
+    .schema(DB_SCHEMA)
     .from('asignaturas')
     .select('id, tenant_id, slug, nombre, owner_id')
     .eq('id', asignaturaId)
@@ -183,7 +184,7 @@ export async function assertDocumentAccess(
   required: BolaRequiredAction
 ): Promise<DocumentAccessResult> {
   const { data, error } = await supabaseAdmin
-    .schema('nutricionista')
+    .schema(DB_SCHEMA)
     .from('documentos')
     .select('id, nombre, carpeta, estado, s3_key, tenant_id, owner_id, asignatura_id')
     .eq('id', documentId)

@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import crypto from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
@@ -45,7 +46,7 @@ export async function GET(request: NextRequest) {
     }
 
     const { data, error } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('calendar_events')
       .select('*')
       .eq('tenant_id', tenantId)
@@ -98,7 +99,7 @@ export async function POST(request: NextRequest) {
 
     const icsUid = `${crypto.randomUUID()}@alquimia-lms`;
     const { data, error } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('calendar_events')
       .insert({
         tenant_id: tenantId,
@@ -159,7 +160,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     const { data: existing, error: fetchError } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('calendar_events')
       .select('*')
       .eq('id', parsed.data.id)
@@ -175,7 +176,7 @@ export async function PATCH(request: NextRequest) {
     const { id: _id, ...fields } = parsed.data;
 
     const { data: updated, error: updateError } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('calendar_events')
       .update({
         ...fields,

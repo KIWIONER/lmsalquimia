@@ -42,11 +42,11 @@ function makeFakeSupabase() {
 
     const getStore = () => {
       if (schema === 'lmsalquimia' && table === 'profiles') return [...mockState.profiles.values()];
-      if (schema === 'nutricionista' && table === 'asignaturas') return [...mockState.asignaturas.values()];
-      if (schema === 'nutricionista' && table === 'asignatura_collaborators') return [...mockState.collaborators];
-      if (schema === 'nutricionista' && table === 'documentos') return [...mockState.documents.values()];
-      if (schema === 'nutricionista' && table === 'tarjetas') return [...mockState.cards.values()];
-      if (schema === 'nutricionista' && table === 'content_change_requests') return [...mockState.changeRequests.values()];
+      if (schema === 'lmsalquimia' && table === 'asignaturas') return [...mockState.asignaturas.values()];
+      if (schema === 'lmsalquimia' && table === 'asignatura_collaborators') return [...mockState.collaborators];
+      if (schema === 'lmsalquimia' && table === 'documentos') return [...mockState.documents.values()];
+      if (schema === 'lmsalquimia' && table === 'tarjetas') return [...mockState.cards.values()];
+      if (schema === 'lmsalquimia' && table === 'content_change_requests') return [...mockState.changeRequests.values()];
       return [];
     };
 
