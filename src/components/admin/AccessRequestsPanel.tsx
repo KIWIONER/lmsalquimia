@@ -160,9 +160,11 @@ export default function AccessRequestsPanel() {
             Cargando solicitudes...
           </div>
         ) : requests.length === 0 ? (
-          <div className="p-10 bg-white rounded-3xl border border-slate-200 text-center text-sm text-slate-500">
-            No hay solicitudes en esta categoría.
-          </div>
+          errorMsg ? null : (
+            <div className="p-10 bg-white rounded-3xl border border-slate-200 text-center text-sm text-slate-500">
+              No hay solicitudes en esta categoría.
+            </div>
+          )
         ) : (
           <div className="space-y-3">
             {requests.map((req) => (
