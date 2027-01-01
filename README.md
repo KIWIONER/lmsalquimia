@@ -223,7 +223,7 @@ Variables de entorno de referencia para habilitar `ais_guard` (sin secretos ni v
 
 ```env
 AIS_APP_ID=lmsalquimia
-AIS_MODE=shadow
+AIS_MODE=enforce
 AIS_REDIS_URL=redis://<host>:<port>
 AIS_REDIS_TIMEOUT_MS=50
 AIS_FAIL_OPEN=true
@@ -234,4 +234,4 @@ AIS_BULKHEAD_ENABLED=true
 ### Validación y estado actual
 
 - **Tests automatizados:** suite completa de backend `cerebro-py` en **224 passed, 15 skipped** (incluyendo tests de `ais_guard`, cuotas Lua, trazabilidad `X-Trace-Id`, aislamiento BOLA y contratos estrictos).
-- **Estado actual:** desplegado en modo **`shadow`** (observabilidad sin bloquear tráfico), con validación operativa vía `GET /health/ais`.
+- **Estado actual:** desplegado en modo **`enforce`** (defensa activa), con validación operativa vía `GET /health/ais`.
