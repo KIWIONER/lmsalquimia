@@ -1,9 +1,28 @@
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MIN_CHUNK_CHARS = 20
 MAX_CHUNK_CHARS = 12000
+MAX_DELETE_CARD_IDS = 500
+
+
+class PdfStructureRequest(BaseModel):
+    """Esquema estricto fail-closed para POST /api/pdf/structure."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: str = Field(..., min_length=1, max_length=120)
+    pdf_url: Optional[str] = Field(default=None, min_length=1, max_length=2048)
+    s3_key: Optional[str] = Field(default=None, min_length=1, max_length=512)
+
+    @model_validator(mode="after")
+    def _validate_required_fields(self) -> "PdfStructureRequest":
+        if not self.tenant_id.strip():
+            raise ValueError("tenant_id es requerido (fail-closed).")
+        if not (self.pdf_url or "").strip() and not (self.s3_key or "").strip():
+            raise ValueError("pdf_url o s3_key es requerido.")
+        return self
 
 
 class PdfStructure4LayersRequest(BaseModel):
@@ -66,4 +85,98 @@ class IndexDocumentVectorsRequest(BaseModel):
             val = getattr(self, field_name)
             if not str(val).strip():
                 raise ValueError(f"{field_name} no puede estar vacío (fail-closed).")
+        return self
+
+
+class SetDocumentEstadoVectorsRequest(BaseModel):
+    """Esquema estricto fail-closed para POST /api/vector/set-estado."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: str = Field(..., min_length=1, max_length=120)
+    documento_id: str = Field(..., min_length=1, max_length=128)
+    estado: Literal["borrador", "publicado"]
+    owner_id: Optional[str] = Field(default=None, max_length=128)
+    asignatura_id: Optional[str] = Field(default=None, max_length=128)
+    actor_user_id: Optional[str] = Field(default=None, max_length=128)
+
+    @field_validator("estado", mode="before")
+    @classmethod
+    def _normalize_estado(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
+
+    @model_validator(mode="after")
+    def _reject_blank_required_ids(self) -> "SetDocumentEstadoVectorsRequest":
+        if not self.tenant_id.strip():
+            raise ValueError("tenant_id es requerido (fail-closed).")
+        if not self.documento_id.strip():
+            raise ValueError("documento_id es requerido.")
+        return self
+
+
+class DeleteDocumentVectorsRequest(BaseModel):
+    """Esquema estricto fail-closed para POST /api/vector/delete-document."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: str = Field(..., min_length=1, max_length=120)
+    documento_id: str = Field(..., min_length=1, max_length=128)
+    owner_id: Optional[str] = Field(default=None, max_length=128)
+    asignatura_id: Optional[str] = Field(default=None, max_length=128)
+    actor_user_id: Optional[str] = Field(default=None, max_length=128)
+
+    @model_validator(mode="after")
+    def _reject_blank_required_ids(self) -> "DeleteDocumentVectorsRequest":
+        if not self.tenant_id.strip():
+            raise ValueError("tenant_id es requerido (fail-closed).")
+        if not self.documento_id.strip():
+            raise ValueError("documento_id es requerido.")
+        return self
+
+
+class DeleteCardsVectorsRequest(BaseModel):
+    """Esquema estricto fail-closed para POST /api/vector/delete-cards."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: str = Field(..., min_length=1, max_length=120)
+    tarjeta_ids: list[Annotated[str, Field(max_length=128)]] = Field(
+        default_factory=list,
+        max_length=MAX_DELETE_CARD_IDS,
+    )
+    documento_id: Optional[str] = Field(default=None, max_length=128)
+    owner_id: Optional[str] = Field(default=None, max_length=128)
+    asignatura_id: Optional[str] = Field(default=None, max_length=128)
+    actor_user_id: Optional[str] = Field(default=None, max_length=128)
+
+    @model_validator(mode="after")
+    def _validate_target(self) -> "DeleteCardsVectorsRequest":
+        if not self.tenant_id.strip():
+            raise ValueError("tenant_id es requerido (fail-closed).")
+        cleaned_ids = [tid.strip() for tid in self.tarjeta_ids if tid.strip()]
+        doc_id = (self.documento_id or "").strip()
+        if not cleaned_ids and not doc_id:
+            raise ValueError("tarjeta_ids o documento_id es requerido.")
+        return self
+
+
+class DeleteAsignaturaVectorsRequest(BaseModel):
+    """Esquema estricto fail-closed para POST /api/vector/delete-asignatura."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: str = Field(..., min_length=1, max_length=120)
+    asignatura_id: str = Field(..., min_length=1, max_length=128)
+    asignatura: Optional[str] = Field(default=None, max_length=120)
+    owner_id: Optional[str] = Field(default=None, max_length=128)
+    actor_user_id: Optional[str] = Field(default=None, max_length=128)
+
+    @model_validator(mode="after")
+    def _reject_blank_required_ids(self) -> "DeleteAsignaturaVectorsRequest":
+        if not self.tenant_id.strip():
+            raise ValueError("tenant_id es requerido (fail-closed).")
+        if not self.asignatura_id.strip():
+            raise ValueError("asignatura_id es requerido (fail-closed).")
         return self

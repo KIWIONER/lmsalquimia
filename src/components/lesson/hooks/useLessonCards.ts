@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { supabase } from '@/lib/shared/supabase';
+import { createClient } from '@/lib/supabase/client';
 import { splitIntoBlocks } from '@/lib/domain/content';
 
 export interface LessonBlock {
@@ -31,6 +31,7 @@ export const useLessonCards = (docId?: string) => {
                 setBlocks(data);
             } else {
                 // 2. Fallback resiliente: Obtener contenido consolidado de documentos publicados y desfragmentar en bloques
+                const supabase = createClient();
                 const { data: docData, error: docError } = await supabase
                     .schema('nutricionista')
                     .from('documentos')

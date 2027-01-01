@@ -157,7 +157,10 @@ export async function POST(request: NextRequest) {
         const pyRes = await fetch(`${cerebroPyUrl}/api/pdf/structure`, {
           method: "POST",
           headers: getCerebroHeaders(),
-          body: JSON.stringify({ pdf_url }),
+          body: JSON.stringify({
+            pdf_url,
+            tenant_id: access.document.tenant_id,
+          }),
         });
         if (!pyRes.ok) {
           const logger = createRequestLogger("/api/admin/documents [POST:structure]");

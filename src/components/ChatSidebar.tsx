@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { supabase } from '@/lib/shared/supabase';
+import { createClient } from '@/lib/supabase/client';
 import { useChatStore } from '../store/chatStore';
 import ReactMarkdown from 'react-markdown';
 import { defaultRemarkPlugins, defaultRehypePlugins } from '@/lib/domain/markdownPlugins';
@@ -94,6 +94,7 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlu
 
     // Subscribirse a notificaciones de fallo (Trigger Proactivo)
     useEffect(() => {
+        const supabase = createClient();
         const channel = supabase
             .channel('lms-triggers')
             .on(

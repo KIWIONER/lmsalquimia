@@ -1,9 +1,10 @@
-import { supabase } from '../shared/supabase';
+import { createClient } from '@/lib/supabase/client';
 
 import { getErrorMessage } from '../shared/errors';
 
 export const trackEvent = async (eventName: string, details: Record<string, unknown> = {}): Promise<void> => {
     try {
+        const supabase = createClient();
         const { error } = await supabase
             .schema('nutricionista')
             .from('tracking')

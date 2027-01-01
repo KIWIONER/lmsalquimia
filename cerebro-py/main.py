@@ -21,10 +21,15 @@ from config import (
 from schemas.chat import ChatRequest
 from schemas.quiz import QuizGenerationRequest, QuizGenerationResponse
 from schemas.vector import (
+    DeleteAsignaturaVectorsRequest,
+    DeleteCardsVectorsRequest,
+    DeleteDocumentVectorsRequest,
     IndexDocumentVectorsRequest,
     MAX_CHUNK_CHARS,
     MIN_CHUNK_CHARS,
     PdfStructure4LayersRequest,
+    PdfStructureRequest,
+    SetDocumentEstadoVectorsRequest,
 )
 from services.chat_service import (
     close_default_vector_repo,
@@ -192,10 +197,13 @@ async def generate_quiz_endpoint(request: QuizGenerationRequest):
         raise HTTPException(status_code=500, detail="Error interno generando evaluación adaptativa")
 
 @app.post("/api/pdf/structure", dependencies=[Depends(verify_backend_api_key)])
-async def structure_pdf_endpoint(payload: dict):
+async def structure_pdf_endpoint(payload: PdfStructureRequest):
     """Procesa un PDF mediante PyMuPDF extrayendo tablas Markdown y metadatos de página."""
-    pdf_url = payload.get("pdf_url")
-    s3_key = payload.get("s3_key")
+    pdf_url = (payload.pdf_url or "").strip() or None
+    s3_key = (payload.s3_key or "").strip() or None
+    tenant_id = payload.tenant_id.strip()
+    if not tenant_id:
+        raise HTTPException(status_code=400, detail="tenant_id es requerido (fail-closed).")
     if not pdf_url and not s3_key:
         raise HTTPException(status_code=400, detail="pdf_url o s3_key es requerido")
     try:
@@ -424,22 +432,20 @@ async def index_document_vectors(
 
 @app.post("/api/vector/set-estado", dependencies=[Depends(verify_backend_api_key)])
 async def set_document_estado_vectors(
-    payload: dict,
+    payload: SetDocumentEstadoVectorsRequest,
     x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
 ):
     """Actualiza el estado ('borrador' | 'publicado') de los puntos de un documento en Qdrant."""
     correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
-    documento_id = str(payload.get("documento_id") or "").strip()
-    tenant_id = str(payload.get("tenant_id") or "").strip()
-    owner_id = str(payload.get("owner_id") or "").strip() or None
-    estado = str(payload.get("estado") or "").strip().lower()
+    documento_id = payload.documento_id.strip()
+    tenant_id = payload.tenant_id.strip()
+    owner_id = (payload.owner_id or "").strip() or None
+    estado = payload.estado
 
     if not tenant_id:
         raise HTTPException(status_code=400, detail="tenant_id es requerido (fail-closed).")
     if not documento_id:
         raise HTTPException(status_code=400, detail="documento_id es requerido")
-    if estado not in ("borrador", "publicado"):
-        raise HTTPException(status_code=400, detail="estado debe ser 'borrador' o 'publicado'")
 
     repo = _get_vector_repo()
     try:
@@ -470,14 +476,14 @@ async def set_document_estado_vectors(
 
 @app.post("/api/vector/delete-document", dependencies=[Depends(verify_backend_api_key)])
 async def delete_document_vectors(
-    payload: dict,
+    payload: DeleteDocumentVectorsRequest,
     x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
 ):
     """Elimina de Qdrant todos los vectores asociados a un documento_id."""
     correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
-    documento_id = str(payload.get("documento_id") or "").strip()
-    tenant_id = str(payload.get("tenant_id") or "").strip()
-    owner_id = str(payload.get("owner_id") or "").strip() or None
+    documento_id = payload.documento_id.strip()
+    tenant_id = payload.tenant_id.strip()
+    owner_id = (payload.owner_id or "").strip() or None
 
     if not tenant_id:
         raise HTTPException(status_code=400, detail="tenant_id es requerido (fail-closed).")
@@ -511,18 +517,15 @@ async def delete_document_vectors(
 
 @app.post("/api/vector/delete-cards", dependencies=[Depends(verify_backend_api_key)])
 async def delete_cards_vectors(
-    payload: dict,
+    payload: DeleteCardsVectorsRequest,
     x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
 ):
     """Elimina de Qdrant los vectores asociados a tarjeta_ids o documento_id."""
     correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
-    documento_id = str(payload.get("documento_id") or "").strip()
-    tenant_id = str(payload.get("tenant_id") or "").strip()
-    owner_id = str(payload.get("owner_id") or "").strip() or None
-    raw_ids = payload.get("tarjeta_ids")
-    tarjeta_ids: list[str] = []
-    if isinstance(raw_ids, list):
-        tarjeta_ids = [str(tid).strip() for tid in raw_ids if str(tid).strip()]
+    documento_id = (payload.documento_id or "").strip()
+    tenant_id = payload.tenant_id.strip()
+    owner_id = (payload.owner_id or "").strip() or None
+    tarjeta_ids = [tid.strip() for tid in payload.tarjeta_ids if tid.strip()]
 
     if not tenant_id:
         raise HTTPException(status_code=400, detail="tenant_id es requerido (fail-closed).")
@@ -567,15 +570,15 @@ async def delete_cards_vectors(
 
 @app.post("/api/vector/delete-asignatura", dependencies=[Depends(verify_backend_api_key)])
 async def delete_asignatura_vectors(
-    payload: dict,
+    payload: DeleteAsignaturaVectorsRequest,
     x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
 ):
     """Elimina de Qdrant todos los vectores asociados a una asignatura."""
     correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
-    tenant_id = str(payload.get("tenant_id") or "").strip()
-    asignatura_id = str(payload.get("asignatura_id") or "").strip()
-    asignatura = str(payload.get("asignatura") or "").strip()
-    owner_id = str(payload.get("owner_id") or "").strip() or None
+    tenant_id = payload.tenant_id.strip()
+    asignatura_id = payload.asignatura_id.strip()
+    asignatura = (payload.asignatura or "").strip()
+    owner_id = (payload.owner_id or "").strip() or None
 
     if not tenant_id or not asignatura_id:
         raise HTTPException(
