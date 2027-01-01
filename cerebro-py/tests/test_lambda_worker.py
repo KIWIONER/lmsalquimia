@@ -129,7 +129,7 @@ def test_real_pdf_extraction_e2e_via_lambda_handler(monkeypatch):
     repo.seed("job-pdf-real", status="pending", attempts=0)
 
     s3 = FakeS3Client()
-    s3_key = "uploads/pdfs/user-1/bioquimica.pdf"
+    s3_key = "tenants/tenant-test/uploads/pdfs/user-1/bioquimica.pdf"
     s3.objects[f"alquimia-test-bucket/{s3_key}"] = _build_scientific_pdf_bytes()
 
     event = {
@@ -139,6 +139,8 @@ def test_real_pdf_extraction_e2e_via_lambda_handler(monkeypatch):
                 {
                     "job_id": "job-pdf-real",
                     "user_id": "user-1",
+                    "tenant_id": "tenant-test",
+                    "owner_id": "owner-1",
                     "job_type": "pdf_structure",
                     "payload": {"s3Key": s3_key},
                     "correlation_id": "corr-pdf-1",
@@ -157,7 +159,7 @@ def test_real_pdf_extraction_e2e_via_lambda_handler(monkeypatch):
     assert job["attempts"] == 1
     assert repo.history == ["job-pdf-real:processing", "job-pdf-real:completed"]
 
-    out_key = "alquimia-test-bucket/generated/reports/user-1/job-pdf-real.json"
+    out_key = "alquimia-test-bucket/tenants/tenant-test/generated/reports/user-1/job-pdf-real.json"
     assert out_key in s3.objects
     stored = json.loads(s3.objects[out_key].decode("utf-8"))
     assert stored["total_cards"] >= 1
@@ -187,6 +189,8 @@ def test_incremental_persistence_observable_mid_execution(monkeypatch):
                 {
                     "job_id": "job-slow-1",
                     "user_id": "user-1",
+                    "tenant_id": "tenant-test",
+                    "owner_id": "owner-1",
                     "job_type": "progress_report",
                     "payload": {"periodDays": 30},
                     "correlation_id": "corr-slow",
@@ -227,6 +231,8 @@ def test_idempotency_skips_already_completed_job(monkeypatch):
                 {
                     "job_id": "job-done-1",
                     "user_id": "user-1",
+                    "tenant_id": "tenant-test",
+                    "owner_id": "owner-1",
                     "job_type": "progress_report",
                     "payload": {"periodDays": 7},
                     "correlation_id": "corr-dup",
@@ -255,6 +261,8 @@ def test_partial_batch_failure_reports_only_malformed_item(monkeypatch):
                 {
                     "job_id": "job-ok-1",
                     "user_id": "user-1",
+                    "tenant_id": "tenant-test",
+                    "owner_id": "owner-1",
                     "job_type": "progress_report",
                     "payload": {"periodDays": 15},
                     "correlation_id": "corr-ok",
@@ -269,6 +277,7 @@ def test_partial_batch_failure_reports_only_malformed_item(monkeypatch):
     }
 
     res = lambda_handler.handler(event, None, repo=repo, s3_client=s3)
-    assert res == {"batchItemFailures": [{"itemIdentifier": "msg-bad-1"}]}
+    # PR 7: errores de contrato son terminales (no se reintentan en bucle SQS/DLQ).
+    assert res == {"batchItemFailures": []}
     assert repo.get_job("job-ok-1")["status"] == "completed"
     assert repo.get_job("job-bad-1")["status"] == "failed"

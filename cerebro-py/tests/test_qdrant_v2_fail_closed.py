@@ -562,7 +562,7 @@ def test_index_document_matches_migrate_qdrant_v2_point_id_and_embed_hash(monkey
             "asignatura": "nutricion",
             "estado": "publicado",
             "cards": [
-                {"id": "card-9", "titulo": "Tema 1", "contenido": "Intro.", "orden": 0},
+                {"id": "card-9", "titulo": "Tema 1", "contenido": "Introducción general al tema.", "orden": 0},
                 {"id": "card-10", "titulo": "Tema 2", "contenido": "Contenido sobre proteínas.", "orden": 1},
             ],
         },
