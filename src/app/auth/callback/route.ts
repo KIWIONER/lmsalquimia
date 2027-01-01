@@ -36,8 +36,20 @@ export async function GET(request: Request) {
       type: typeParam,
     });
     if (!error) {
+      if (typeParam === 'invite' || typeParam === 'recovery') {
+        const setPasswordUrl = new URL('/auth/set-password', origin);
+        setPasswordUrl.searchParams.set('next', next);
+        return NextResponse.redirect(setPasswordUrl.toString());
+      }
       return NextResponse.redirect(`${origin}${next}`);
     }
+
+    // eslint-disable-next-line no-console
+    console.error('auth_callback_verify_otp_failed', {
+      type: typeParam,
+      code: error.code ?? null,
+      status: error.status ?? null,
+    });
   }
 
   return NextResponse.redirect(`${origin}/login?error=auth-failed`);

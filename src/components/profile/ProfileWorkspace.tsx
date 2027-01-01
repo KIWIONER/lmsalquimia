@@ -17,6 +17,7 @@ import {
   User,
 } from 'lucide-react';
 import NotificationEmailCard from '@/components/profile/NotificationEmailCard';
+import SetPasswordForm from '@/components/auth/SetPasswordForm';
 import type { ProfileSubjectItem, SubjectMemberDTO } from '@/lib/domain/subjectMembers';
 import { formatApiErrorForDisplay, parseApiError } from '@/lib/shared/apiError';
 
@@ -293,58 +294,70 @@ export default function ProfileWorkspace({ initialTab = 'cuenta' }: { initialTab
           Cargando perfil...
         </div>
       ) : activeTab === 'cuenta' && profile ? (
-        <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-5">
-          <form onSubmit={handleSaveProfile} className="space-y-4">
-            <div className="space-y-1.5">
-              <label htmlFor="profile-display-name" className="text-xs font-bold text-slate-700">
-                Nombre visible
-              </label>
-              <input
-                id="profile-display-name"
-                type="text"
-                required
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900"
-              />
-            </div>
+        <div className="space-y-4">
+          <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-5">
+            <form onSubmit={handleSaveProfile} className="space-y-4">
+              <div className="space-y-1.5">
+                <label htmlFor="profile-display-name" className="text-xs font-bold text-slate-700">
+                  Nombre visible
+                </label>
+                <input
+                  id="profile-display-name"
+                  type="text"
+                  required
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900"
+                />
+              </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                  Email institucional
-                </p>
-                <p className="text-xs font-semibold text-slate-800 break-all mt-1">
-                  {profile.email}
-                </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                    Email institucional
+                  </p>
+                  <p className="text-xs font-semibold text-slate-800 break-all mt-1">
+                    {profile.email}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                    Rol de centro
+                  </p>
+                  <p className="text-xs font-semibold text-slate-800 mt-1">
+                    {ROLE_BADGE[profile.role].label}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                    Centro (tenant)
+                  </p>
+                  <p className="text-xs font-semibold text-slate-800 mt-1">{profile.tenant_id}</p>
+                </div>
               </div>
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                  Rol de centro
-                </p>
-                <p className="text-xs font-semibold text-slate-800 mt-1">
-                  {ROLE_BADGE[profile.role].label}
-                </p>
-              </div>
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                  Centro (tenant)
-                </p>
-                <p className="text-xs font-semibold text-slate-800 mt-1">{profile.tenant_id}</p>
-              </div>
-            </div>
 
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={saving}
-                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-60"
-              >
-                {saving ? 'Guardando...' : 'Guardar cambios'}
-              </button>
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-60"
+                >
+                  {saving ? 'Guardando...' : 'Guardar cambios'}
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Contraseña</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Establece o actualiza la contraseña para iniciar sesión con tu correo electrónico.
+              </p>
             </div>
-          </form>
-        </section>
+            <SetPasswordForm mode="profile" />
+          </section>
+        </div>
       ) : activeTab === 'notificaciones' ? (
         <div className="space-y-4">
           <NotificationEmailCard />
