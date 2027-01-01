@@ -20,6 +20,12 @@ from config import (
 )
 from schemas.chat import ChatRequest
 from schemas.quiz import QuizGenerationRequest, QuizGenerationResponse
+from schemas.vector import (
+    IndexDocumentVectorsRequest,
+    MAX_CHUNK_CHARS,
+    MIN_CHUNK_CHARS,
+    PdfStructure4LayersRequest,
+)
 from services.chat_service import (
     close_default_vector_repo,
     get_default_vector_repo,
@@ -216,11 +222,11 @@ async def structure_pdf_endpoint(payload: dict):
 
 
 @app.post("/api/pdf/structure-4layers", dependencies=[Depends(verify_backend_api_key)])
-async def structure_pdf_4layers_endpoint(payload: dict):
+async def structure_pdf_4layers_endpoint(payload: PdfStructure4LayersRequest):
     """Procesa un PDF desde S3 o URL validada con el pipeline fiable de 4 capas."""
-    pdf_url = payload.get("pdf_url")
-    s3_key = payload.get("s3_key")
-    mode = payload.get("mode")
+    pdf_url = payload.pdf_url
+    s3_key = payload.s3_key
+    mode = payload.mode
     if not pdf_url and not s3_key:
         raise HTTPException(status_code=400, detail="pdf_url o s3_key es requerido")
     try:
@@ -251,41 +257,32 @@ async def structure_pdf_4layers_endpoint(payload: dict):
 
 @app.post("/api/vector/index-document", dependencies=[Depends(verify_backend_api_key)])
 async def index_document_vectors(
-    payload: dict,
+    payload: IndexDocumentVectorsRequest,
     x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
 ):
-    """Indexa las tarjetas de un documento en Qdrant v2 (fail-closed en embeddings y esquema)."""
+    """Indexa las tarjetas de un documento en Qdrant v2 (fail-closed en embeddings, longitud y cuarentena)."""
     from services.hash_manager import compute_content_hash, compute_embed_hash
     from services.s3_catalog import compute_deterministic_point_id, validate_s3_key
     from services.vector_repository import HybridVectorRecord, VectorVersionConflictError
 
     correlation_id = (x_correlation_id or str(uuid.uuid4())).strip()
-    documento_id = str(payload.get("documento_id") or "").strip()
-    tenant_id = str(payload.get("tenant_id") or "").strip()
-    owner_id = str(payload.get("owner_id") or "").strip()
-    asignatura_id = str(payload.get("asignatura_id") or "").strip()
-    actor_user_id = str(payload.get("actor_user_id") or "").strip() or None
-    asignatura = str(payload.get("asignatura") or "general").strip()
-    rama_cientifica = str(payload.get("rama_cientifica") or "general").strip()
-    documento_origen = str(payload.get("documento_origen") or documento_id).strip()
-    raw_estado = str(payload.get("estado") or "borrador").strip().lower()
-    estado = raw_estado if raw_estado in ("borrador", "publicado") else "borrador"
-    raw_s3_key = payload.get("s3_key")
+    documento_id = payload.documento_id.strip()
+    tenant_id = payload.tenant_id.strip()
+    owner_id = payload.owner_id.strip()
+    asignatura_id = payload.asignatura_id.strip()
+    actor_user_id = (payload.actor_user_id or "").strip() or None
+    asignatura = payload.asignatura.strip()
+    rama_cientifica = payload.rama_cientifica.strip()
+    documento_origen = (payload.documento_origen or documento_id).strip()
+    estado = payload.estado
     s3_key: str | None = None
-    if raw_s3_key:
+    if payload.s3_key:
         try:
-            s3_key = validate_s3_key(str(raw_s3_key))
+            s3_key = validate_s3_key(payload.s3_key)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
-    cards = payload.get("cards") or []
+    cards = payload.cards
 
-    if not tenant_id or not owner_id or not asignatura_id:
-        raise HTTPException(
-            status_code=400,
-            detail="tenant_id, owner_id y asignatura_id son requeridos (fail-closed).",
-        )
-    if not documento_id or not isinstance(cards, list):
-        raise HTTPException(status_code=400, detail="documento_id y cards son requeridos")
     if actor_user_id:
         logger.info(
             "index-document audit [correlation_id=%s tenant_id=%s owner_id=%s actor_user_id=%s documento_id=%s]",
@@ -300,26 +297,49 @@ async def index_document_vectors(
     try:
         repo.ensure_collection()
         indexed = 0
+        quarantined = 0
+        skipped_length = 0
         for idx, c in enumerate(cards):
-            title = str(c.get("titulo") or f"Tema #{idx + 1}")
-            body = str(c.get("contenido") or "")
+            title = (c.titulo or f"Tema #{idx + 1}").strip()
+            body = (c.contenido or "").strip()
             markdown = f"## {title}\n{body}".strip()
-            if not markdown:
+            if len(markdown) < MIN_CHUNK_CHARS or len(markdown) > MAX_CHUNK_CHARS:
+                logger.warning(
+                    "Chunk omitido por longitud (%d chars fuera de [%d, %d]) [correlation_id=%s doc=%s idx=%d]",
+                    len(markdown),
+                    MIN_CHUNK_CHARS,
+                    MAX_CHUNK_CHARS,
+                    correlation_id,
+                    documento_id,
+                    idx,
+                )
+                skipped_length += 1
                 continue
-            card_id = str(c.get("id") or "").strip()
-            chunk_index = int(c.get("chunk_index") or 0) if card_id else idx
+
+            # Cuarentena fail-closed: nunca indexar como 'publicado' un chunk marcado para revisión u OCR.
+            card_estado = estado
+            if estado == "publicado" and (c.ocr_needs_review or c.needs_review):
+                logger.warning(
+                    "Chunk puesto en cuarentena (estado=borrador) por revisión/OCR [correlation_id=%s doc=%s idx=%d]",
+                    correlation_id,
+                    documento_id,
+                    idx,
+                )
+                card_estado = "borrador"
+                quarantined += 1
+
+            card_id = (c.id or "").strip()
+            chunk_index = c.chunk_index if card_id else idx
             point_id = compute_deterministic_point_id(
                 "tarjeta" if card_id else "documento",
                 card_id or documento_id,
                 chunk_index,
             )
-            content_hash = str(c.get("content_hash") or compute_content_hash(markdown)).strip()
+            content_hash = (c.content_hash or compute_content_hash(markdown)).strip()
             hash_model_id = EMBEDDING_HASH_MODEL_ID or EMBEDDING_MODEL
             embed_hash = compute_embed_hash(content_hash, model_id=hash_model_id)
-            raw_ver = c.get("version", payload.get("version", 1))
-            version = max(1, int(raw_ver)) if raw_ver is not None else 1
-            raw_expected = c.get("expected_version", payload.get("expected_version"))
-            expected_version = int(raw_expected) if raw_expected is not None else None
+            version = max(1, int(c.version if c.version is not None else payload.version))
+            expected_version = c.expected_version if c.expected_version is not None else payload.expected_version
             record = HybridVectorRecord(
                 id=point_id,
                 parent_id=documento_id,
@@ -331,16 +351,21 @@ async def index_document_vectors(
                 documento_origen=documento_origen,
                 documento_id=documento_id,
                 tarjeta_id=card_id or None,
-                estado=estado,
+                estado=card_estado,
                 s3_key=s3_key,
                 unidad=title,
-                pagina_inicio=int(c.get("pagina") or 1),
-                pagina_fin=int(c.get("pagina") or 1),
+                pagina_inicio=c.pagina,
+                pagina_fin=c.pagina,
                 contenido_markdown=markdown,
                 content_hash=content_hash,
                 embed_hash=embed_hash,
                 version=version,
-                metadata={"orden": int(c.get("orden") or idx), "titulo": title},
+                metadata={
+                    "orden": c.orden if c.orden is not None else idx,
+                    "titulo": title,
+                    "needs_review": c.needs_review,
+                    "ocr_needs_review": c.ocr_needs_review,
+                },
             )
             if expected_version is not None:
                 upserted = repo.upsert_chunk(record, expected_version=expected_version)
@@ -351,6 +376,8 @@ async def index_document_vectors(
         return {
             "success": True,
             "indexed": indexed,
+            "quarantined": quarantined,
+            "skipped_length": skipped_length,
             "total": len(cards),
             "collection": repo.collection,
         }

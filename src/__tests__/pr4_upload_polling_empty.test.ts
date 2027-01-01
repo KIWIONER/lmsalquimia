@@ -23,20 +23,20 @@ vi.mock("@/lib/aws/clients", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     schema: () => ({
-      from: () => ({
-        select: () => ({
-          eq: () => ({
-            eq: () => ({
-              maybeSingle: mockMaybeSingle,
+      from: () => {
+        const queryChain = {
+          eq: () => queryChain,
+          maybeSingle: mockMaybeSingle,
+        };
+        return {
+          select: () => queryChain,
+          insert: () => ({
+            select: () => ({
+              single: mockInsertSingle,
             }),
           }),
-        }),
-        insert: () => ({
-          select: () => ({
-            single: mockInsertSingle,
-          }),
-        }),
-      }),
+        };
+      },
     }),
   }),
 }));
@@ -53,19 +53,22 @@ describe("PR 4: 409 Conflict idempotente en /api/admin/upload", () => {
   });
 
   it("devuelve 409 y existingDocument sin subir a S3 si ya existe el documento", async () => {
-    mockMaybeSingle.mockResolvedValue({
-      data: {
-        id: "doc-existing-1",
-        nombre: "Tema 1",
-        carpeta: "bioquimica",
-        url: "s3://test-bucket/old.pdf",
-        estado: "borrador",
-      },
-      error: null,
-    });
+    mockMaybeSingle
+      .mockResolvedValueOnce({ data: { tenant_id: "tenant-a" }, error: null })
+      .mockResolvedValueOnce({
+        data: {
+          id: "doc-existing-1",
+          nombre: "Tema 1",
+          carpeta: "bioquimica",
+          url: "s3://test-bucket/old.pdf",
+          estado: "borrador",
+          tenant_id: "tenant-a",
+        },
+        error: null,
+      });
 
     const { POST } = await import("@/app/api/admin/upload/route");
-    const pdfBytes = Buffer.from("%PDF-1.4\n%test content\n");
+    const pdfBytes = Buffer.from("%PDF-1.4\n/Type /Page\n%test content\n");
     const file = new File([pdfBytes], "Tema 1.pdf", { type: "application/pdf" });
     const formData = new FormData();
     formData.append("file", file);

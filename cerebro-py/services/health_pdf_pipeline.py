@@ -15,6 +15,7 @@ from typing import Any, Callable, Dict, Optional
 from schemas.llm import LLMRouterRequest, StructuredCardOutput
 from services.guardrails import (
     detect_prompt_injection,
+    strip_hidden_pdf_markup,
     validate_bidirectional_numerical_integrity,
 )
 from services.llm_router import LLMRouter, create_router_for_mode
@@ -113,8 +114,12 @@ async def process_pdf_with_4_layers(
         nonlocal completed_counter
         card_t0 = time.perf_counter()
 
-        raw_title = clean_card_title(str(raw.get("titulo", f"Sección {idx + 1}")), f"Sección {idx + 1}")
-        raw_body = clean_unicode_artifacts(str(raw.get("contenido", "")).strip())
+        raw_title = strip_hidden_pdf_markup(
+            clean_card_title(str(raw.get("titulo", f"Sección {idx + 1}")), f"Sección {idx + 1}")
+        )
+        raw_body = strip_hidden_pdf_markup(
+            clean_unicode_artifacts(str(raw.get("contenido", "")).strip())
+        )
         source_combined = f"{raw_title}\n{raw_body}"
         page_num = int(raw.get("pagina", 1))
 
