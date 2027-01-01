@@ -36,6 +36,11 @@ export async function GET(request: Request) {
       type: typeParam,
     });
     if (!error) {
+      if (typeParam === 'invite' || typeParam === 'recovery') {
+        const setPasswordUrl = new URL('/auth/set-password', origin);
+        setPasswordUrl.searchParams.set('next', next);
+        return NextResponse.redirect(setPasswordUrl.toString());
+      }
       return NextResponse.redirect(`${origin}${next}`);
     }
   }
