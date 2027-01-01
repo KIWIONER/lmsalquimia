@@ -53,8 +53,7 @@ export const useLessonCards = (docId?: string) => {
                     setBlocks([]);
                 }
             }
-        } catch (err) {
-            console.error('Error fetching tarjetas:', err);
+        } catch {
             setBlocks([]);
         } finally {
             setLoading(false);

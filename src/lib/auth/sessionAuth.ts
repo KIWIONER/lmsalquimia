@@ -129,7 +129,7 @@ export async function requirePageSession(
     id: string;
     email?: string | null;
     app_metadata?: Record<string, unknown> | null;
-  } | null = null;
+  } | null;
 
   try {
     const supabase = await createClient();

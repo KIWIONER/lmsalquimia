@@ -81,8 +81,8 @@ const extractAndNormalizeQuestions = (rawOutput: unknown): NormalizedQuestion[] 
         if (parsed && Array.isArray(parsed.questions)) {
             return parsed.questions.map(normalizeSingleQuestion);
         }
-    } catch (e) {
-        console.warn('Advertencia parseando JSON de IA:', e);
+    } catch {
+        // Ignorar respuestas de IA que no sean JSON válido
     }
 
     return [];

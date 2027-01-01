@@ -61,7 +61,7 @@ export function extractOptions(
     return [...byId.values()];
 }
 
-const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName, unitSlug }) => {
+const ChatSidebar: React.FC<ChatSidebarProps> = ({ unitName, moduleName }) => {
     const { messages, loading, sendMessage, initChatIfNeeded, addMessage, closeChat, isTestActive } = useChatStore();
     const [input, setInput] = useState('');
     const [isAlerting, setIsAlerting] = useState(false);

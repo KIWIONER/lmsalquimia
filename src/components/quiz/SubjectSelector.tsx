@@ -19,7 +19,7 @@ export interface QuizModule {
 }
 
 const SubjectSelector = ({ modules, onGenerate }: { modules: QuizModule[]; onGenerate: () => void }) => {
-    const { selectedTopics, toggleTopic, difficulty, mode, setMode, numQuestions, setNumQuestions } = useQuizStore();
+    const { selectedTopics, toggleTopic, mode, setMode, numQuestions, setNumQuestions } = useQuizStore();
 
     return (
         <div className="flex-1 overflow-y-auto p-4 md:p-8 bg-slate-50 custom-scrollbar">

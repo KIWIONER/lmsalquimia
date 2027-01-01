@@ -33,8 +33,7 @@ const AdminProtectedRoute: React.FC<AdminProtectedRouteProps> = ({ children }) =
             } else {
                 setSession(null);
             }
-        } catch (error) {
-            console.error('Error al verificar sesión admin:', error);
+        } catch {
             setSession(null);
         } finally {
             setLoading(false);

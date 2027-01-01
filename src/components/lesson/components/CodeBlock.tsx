@@ -14,8 +14,8 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({ language = "código", valu
             await navigator.clipboard.writeText(value);
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
-        } catch (e) {
-            console.error("Failed to copy", e);
+        } catch {
+            // Ignorar si el portapapeles no está disponible
         }
     };
 
@@ -35,23 +35,23 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({ language = "código", valu
             // Attributes
             escaped = escaped.replace(/\s([a-zA-Z0-9_-]+)=/g, ' <span class="text-emerald-400">$1</span>=');
             // Strings
-            escaped = escaped.replace(/("[^"]*"|\'[^\']*\')/g, '<span class="text-amber-300">$1</span>');
+            escaped = escaped.replace(/("[^"]*"|'[^']*')/g, '<span class="text-amber-300">$1</span>');
             // Closing brackets
             escaped = escaped.replace(/(&gt;)/g, '<span class="text-slate-400">$1</span>');
         } else if (cleanLang === "css") {
             // CSS comments
             escaped = escaped.replace(/(\/\*[\s\S]*?\*\/)/g, '<span class="text-slate-500 italic">$1</span>');
             // Selectors
-            escaped = escaped.replace(/^([^\{\n]+)\{/gm, '<span class="text-emerald-400 font-bold">$1</span>{');
+            escaped = escaped.replace(/^([^{\n]+)\{/gm, '<span class="text-emerald-400 font-bold">$1</span>{');
             // Properties
             escaped = escaped.replace(/([a-zA-Z-]+)(\s*:)/g, '<span class="text-sky-400">$1</span>$2');
             // Values
-            escaped = escaped.replace(/(:\s*)([^;\}\n]+)/g, '$1<span class="text-amber-300">$2</span>');
+            escaped = escaped.replace(/(:\s*)([^;}\n]+)/g, '$1<span class="text-amber-300">$2</span>');
         } else {
             // JS / TS / Python / Bash
             escaped = escaped.replace(/(\/\/.*$|#.*$)/gm, '<span class="text-slate-500 italic">$1</span>');
             escaped = escaped.replace(/\b(const|let|var|function|return|import|export|from|default|class|if|else|async|await|try|catch|def|for|while|in|is|None|True|False)\b/g, '<span class="text-purple-400 font-bold">$1</span>');
-            escaped = escaped.replace(/("[^"]*"|\'[^\']*\'|\`[^\`]*\`)/g, '<span class="text-amber-300">$1</span>');
+            escaped = escaped.replace(/("[^"]*"|'[^']*'|`[^`]*`)/g, '<span class="text-amber-300">$1</span>');
             escaped = escaped.replace(/\b(\d+)\b/g, '<span class="text-emerald-400">$1</span>');
         }
 

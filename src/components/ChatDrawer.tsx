@@ -3,7 +3,6 @@
 import React from 'react';
 import ChatSidebar from './ChatSidebar';
 import { useChatStore } from '../store/chatStore';
-import { X } from 'lucide-react';
 
 const ChatDrawer = () => {
   const { isOpen } = useChatStore();
