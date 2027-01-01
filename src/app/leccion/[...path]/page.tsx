@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import LessonContentViewer from '@/components/lesson/LessonContentViewer';
@@ -66,7 +67,7 @@ export default async function LessonPage({ params }: LessonPageProps) {
   // Fallback si no venía id
   if (!docId && finalUnit) {
     const { data } = await supabase
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('documentos')
       .select('id')
       .eq('estado', 'publicado')

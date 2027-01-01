@@ -41,19 +41,19 @@ function makeDb() {
       if (schema === 'lmsalquimia' && table === 'profiles') {
         return [...state.profiles.values()] as unknown as Record<string, unknown>[];
       }
-      if (schema === 'nutricionista' && table === 'asignaturas') {
+      if (schema === 'lmsalquimia' && table === 'asignaturas') {
         return [...state.asignaturas.values()] as unknown as Record<string, unknown>[];
       }
-      if (schema === 'nutricionista' && table === 'asignatura_collaborators') {
+      if (schema === 'lmsalquimia' && table === 'asignatura_collaborators') {
         return [...state.collaborators] as unknown as Record<string, unknown>[];
       }
-      if (schema === 'nutricionista' && table === 'documentos') {
+      if (schema === 'lmsalquimia' && table === 'documentos') {
         return [...state.documents.values()];
       }
-      if (schema === 'nutricionista' && table === 'tarjetas') {
+      if (schema === 'lmsalquimia' && table === 'tarjetas') {
         return [...state.cards.values()];
       }
-      if (schema === 'nutricionista' && table === 'content_change_requests') {
+      if (schema === 'lmsalquimia' && table === 'content_change_requests') {
         return [...state.changeRequests.values()];
       }
       return [];

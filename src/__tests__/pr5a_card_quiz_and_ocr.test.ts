@@ -257,7 +257,7 @@ describe('PR 5A · Aislamiento multi-tenant en GET /api/admin/students/progress'
             };
           }
 
-          if (schemaName === 'nutricionista' && table === 'documentos') {
+          if (schemaName === 'lmsalquimia' && table === 'documentos') {
             const chain = {
               eq: (col: string, val: unknown) => {
                 tenantFilters.push({ table, field: col, value: val });
@@ -276,7 +276,7 @@ describe('PR 5A · Aislamiento multi-tenant en GET /api/admin/students/progress'
             return { select: () => chain };
           }
 
-          if (schemaName === 'nutricionista' && table === 'pasos_completados') {
+          if (schemaName === 'lmsalquimia' && table === 'pasos_completados') {
             let requestedIds: string[] = [];
             const chain = {
               in: (_col: string, ids: string[]) => {

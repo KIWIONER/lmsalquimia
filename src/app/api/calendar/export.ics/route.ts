@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getAuthenticatedSession } from '@/lib/auth/sessionAuth';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
     }
 
     const { data, error } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('calendar_events')
       .select('*')
       .eq('tenant_id', tenantId)

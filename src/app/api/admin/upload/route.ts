@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { NextResponse, type NextRequest } from "next/server";
 import { createHash, randomUUID } from "node:crypto";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
@@ -82,7 +83,7 @@ export async function POST(request: NextRequest) {
 
     // 0. Detección idempotente de duplicado acotada estrictamente al tenant_id
     const { data: existingDoc } = await supabaseAdmin
-      .schema("nutricionista")
+      .schema(DB_SCHEMA)
       .from("documentos")
       .select("id, nombre, carpeta, url, estado, tenant_id")
       .eq("tenant_id", tenantId)
@@ -125,7 +126,7 @@ export async function POST(request: NextRequest) {
 
     // 2. Insertar en tabla documentos en estado borrador con tenant_id y owner_id autoritativos
     const { data: docData, error: dbError } = await supabaseAdmin
-      .schema("nutricionista")
+      .schema(DB_SCHEMA)
       .from("documentos")
       .insert([{
         nombre: docName,

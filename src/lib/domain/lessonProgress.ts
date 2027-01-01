@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 /**
@@ -92,7 +93,7 @@ export async function readUnitCompletion(
   if (!userId || !unidad) return false;
 
   const { data, error } = await client
-    .schema('nutricionista')
+    .schema(DB_SCHEMA)
     .from('pasos_completados')
     .select('id')
     .eq('user_id', userId)
@@ -130,7 +131,7 @@ export async function saveCardCompletion(
   }
 
   const { error } = await client
-    .schema('nutricionista')
+    .schema(DB_SCHEMA)
     .from('pasos_completados')
     .insert({
       user_id: userId,
@@ -158,7 +159,7 @@ export async function readCompletedCardIds(
   if (!userId || !unidad) return [];
 
   const { data, error } = await client
-    .schema('nutricionista')
+    .schema(DB_SCHEMA)
     .from('pasos_completados')
     .select('document_slug')
     .eq('user_id', userId);
@@ -197,7 +198,7 @@ export async function saveUnitCompletion(
 
   if (params.completed) {
     const { error } = await client
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('pasos_completados')
       .insert({
         user_id: userId,
@@ -217,7 +218,7 @@ export async function saveUnitCompletion(
   }
 
   const { error } = await client
-    .schema('nutricionista')
+    .schema(DB_SCHEMA)
     .from('pasos_completados')
     .delete()
     .eq('user_id', userId)

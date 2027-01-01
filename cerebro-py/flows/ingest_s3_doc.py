@@ -19,6 +19,7 @@ CEREBRO_DIR = ROOT_DIR / "cerebro-py"
 if str(CEREBRO_DIR) not in sys.path:
     sys.path.insert(0, str(CEREBRO_DIR))
 
+from config import DB_SCHEMA  # noqa: E402
 from services.health_pdf_pipeline import process_pdf_with_4_layers  # noqa: E402
 from services.json_logger import configure_json_logger  # noqa: E402
 from services.pdf_service import extract_cards_from_pdf_bytes  # noqa: E402
@@ -83,8 +84,8 @@ def ingest_s3_pdf_to_admin(
         "apikey": service_key,
         "Authorization": f"Bearer {service_key}",
         "Content-Type": "application/json",
-        "Content-Profile": "nutricionista",
-        "Accept-Profile": "nutricionista",
+        "Content-Profile": DB_SCHEMA,
+        "Accept-Profile": DB_SCHEMA,
         "Prefer": "return=representation",
     }
 

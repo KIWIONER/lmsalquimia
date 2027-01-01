@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { NextResponse, type NextRequest } from "next/server";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
@@ -47,7 +48,7 @@ async function canStudentAccessKey(userId: string, key: string): Promise<boolean
     const bucket = getS3BucketName();
     const s3Uri = `s3://${bucket}/${key}`;
     const { data: pubDoc } = await supabase
-      .schema("nutricionista")
+      .schema(DB_SCHEMA)
       .from("documentos")
       .select("id")
       .eq("estado", "publicado")

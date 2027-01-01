@@ -72,7 +72,7 @@ describe("PR 1: progreso de lección alineado a pasos_completados", () => {
     });
 
     expect(result).toEqual({ ok: true });
-    expect(spies.schema).toHaveBeenCalledWith("nutricionista");
+    expect(spies.schema).toHaveBeenCalledWith("lmsalquimia");
     expect(spies.from).toHaveBeenCalledWith("pasos_completados");
     expect(spies.insert).toHaveBeenCalledWith({
       user_id: "user-abc",

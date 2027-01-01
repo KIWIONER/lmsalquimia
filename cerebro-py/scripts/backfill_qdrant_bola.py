@@ -25,6 +25,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from config import (
+    DB_SCHEMA,
     QDRANT_API_KEY,
     QDRANT_COLLECTION,
     QDRANT_URL,
@@ -64,7 +65,7 @@ def fetch_document_ownership_map(
     headers = {
         "apikey": service_role_key,
         "Authorization": f"Bearer {service_role_key}",
-        "Accept-Profile": "nutricionista",
+        "Accept-Profile": DB_SCHEMA,
     }
 
     doc_map: Dict[str, Dict[str, Optional[str]]] = {}

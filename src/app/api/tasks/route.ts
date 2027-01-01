@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getAuthenticatedSession } from '@/lib/auth/sessionAuth';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
@@ -35,7 +36,7 @@ export async function GET(request: NextRequest) {
     }
 
     let query = supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('tasks')
       .select('*')
       .eq('tenant_id', tenantId)
@@ -56,7 +57,7 @@ export async function GET(request: NextRequest) {
 
     if (taskIds.length > 0) {
       let subQuery = supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('task_submissions')
         .select('*')
         .eq('tenant_id', tenantId)
@@ -184,7 +185,7 @@ export async function POST(request: NextRequest) {
     }
 
     const { data, error } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('tasks')
       .insert({
         tenant_id: tenantId,
@@ -247,7 +248,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     const { data: existing, error: fetchError } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('tasks')
       .select('*')
       .eq('id', parsed.data.id)
@@ -267,7 +268,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     const { data: updated, error: updateError } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('tasks')
       .update({
         status: parsed.data.status,

@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { NextResponse, type NextRequest } from 'next/server';
 import { ADMIN_PANEL_ROLES, requireRole } from '@/lib/auth/sessionAuth';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
@@ -49,7 +50,7 @@ export async function PATCH(
 
     // Fail-closed: la tarea debe pertenecer estrictamente al tenant del docente.
     const { data: task, error: taskError } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('tasks')
       .select('id, tenant_id, grading_mode')
       .eq('id', taskId)
@@ -88,7 +89,7 @@ export async function PATCH(
 
     const now = new Date().toISOString();
     const { data: submission, error: subError } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('task_submissions')
       .update({
         grade_numeric: parsed.data.grade_numeric ?? null,
@@ -112,7 +113,7 @@ export async function PATCH(
     }
 
     const { error: updateTaskError } = await supabaseAdmin
-      .schema('nutricionista')
+      .schema(DB_SCHEMA)
       .from('tasks')
       .update({ status: parsed.data.decision, updated_at: now })
       .eq('id', taskId)

@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 
@@ -144,7 +145,7 @@ export async function getEditableSubjectsForUser(
   params: { userId: string; role: 'admin' | 'teacher'; tenantId: string }
 ): Promise<AssignableSubjectOption[]> {
   let query = supabaseAdmin
-    .schema('nutricionista')
+    .schema(DB_SCHEMA)
     .from('asignaturas')
     .select('id, slug, nombre, tenant_id, owner_id')
     .eq('tenant_id', params.tenantId);

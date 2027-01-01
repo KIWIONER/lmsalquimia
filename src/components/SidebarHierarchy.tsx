@@ -1,4 +1,5 @@
 'use client';
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -71,7 +72,7 @@ export default function SidebarHierarchy() {
         'postgres_changes',
         {
           event: '*',
-          schema: 'nutricionista',
+          schema: DB_SCHEMA,
           table: 'pasos_completados',
           filter: `user_id=eq.${userId}`,
         },

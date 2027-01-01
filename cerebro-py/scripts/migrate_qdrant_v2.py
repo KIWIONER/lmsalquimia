@@ -29,6 +29,7 @@ if str(CEREBRO_DIR) not in sys.path:
     sys.path.insert(0, str(CEREBRO_DIR))
 
 from config import (  # noqa: E402
+    DB_SCHEMA,
     EMBEDDING_DIMENSION,
     EMBEDDING_HASH_MODEL_ID,
     EMBEDDING_MODEL,
@@ -187,7 +188,7 @@ def fetch_supabase_catalog_rows(
     headers = {
         "apikey": service_key,
         "Authorization": f"Bearer {service_key}",
-        "Accept-Profile": "nutricionista",
+        "Accept-Profile": DB_SCHEMA,
     }
     doc_params: Dict[str, str] = {
         "select": "id,nombre,carpeta,estado,s3_key,content_hash",

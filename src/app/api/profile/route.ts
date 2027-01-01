@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getAuthenticatedSession } from '@/lib/auth/sessionAuth';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
@@ -57,7 +58,7 @@ export async function GET(request: NextRequest) {
 
     if (session.role === 'teacher' || session.role === 'admin') {
       const { data: ownedSubjects } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('asignaturas')
         .select('id, slug, nombre, owner_id, tenant_id')
         .eq('tenant_id', tenantId)
@@ -79,7 +80,7 @@ export async function GET(request: NextRequest) {
 
       // Membresías de colaborador (si la tabla aún no está migrada en entorno local, no rompe /perfil)
       const { data: memberships, error: memError } = await supabaseAdmin
-        .schema('nutricionista')
+        .schema(DB_SCHEMA)
         .from('subject_members')
         .select(
           'subject_id, subject_role, can_edit_drafts, can_manage_tasks, can_view_progress, tenant_id'
@@ -91,7 +92,7 @@ export async function GET(request: NextRequest) {
       if (!memError && Array.isArray(memberships) && memberships.length > 0) {
         const subjectIds = memberships.map((m) => String(m.subject_id));
         const { data: collabSubjectsData } = await supabaseAdmin
-          .schema('nutricionista')
+          .schema(DB_SCHEMA)
           .from('asignaturas')
           .select('id, slug, nombre, owner_id, tenant_id')
           .eq('tenant_id', tenantId)

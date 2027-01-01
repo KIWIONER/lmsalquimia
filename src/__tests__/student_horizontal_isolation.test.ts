@@ -65,7 +65,7 @@ function createMockSupabase() {
         return match ?? null;
       }
 
-      if (schemaName === 'nutricionista' && table === 'documentos') {
+      if (schemaName === 'lmsalquimia' && table === 'documentos') {
         const match = DOCUMENTOS_DB.find((doc) => {
           if (filters.estado !== undefined && doc.estado !== filters.estado) return false;
           if (inFilter && inFilter.column === 'url') {

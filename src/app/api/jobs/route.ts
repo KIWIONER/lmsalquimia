@@ -1,3 +1,4 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { NextResponse, type NextRequest } from "next/server";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { SendMessageCommand } from "@aws-sdk/client-sqs";
@@ -91,7 +92,7 @@ async function runLocalPdfJob(params: {
         .map((c: StructuredCardPayload) => `## ${c.titulo || "Tema"}\n${c.contenido || ""}`)
         .join("\n\n");
       await serviceDb
-        .schema("nutricionista")
+        .schema(DB_SCHEMA)
         .from("documentos")
         .update({
           contenido: joinedContent,
@@ -100,7 +101,7 @@ async function runLocalPdfJob(params: {
         .eq("id", documentoId);
 
       await serviceDb
-        .schema("nutricionista")
+        .schema(DB_SCHEMA)
         .from("tarjetas")
         .delete()
         .eq("documento_id", documentoId);
@@ -113,7 +114,7 @@ async function runLocalPdfJob(params: {
         needs_review: true,
         updated_at: new Date().toISOString(),
       }));
-      await serviceDb.schema("nutricionista").from("tarjetas").insert(rows);
+      await serviceDb.schema(DB_SCHEMA).from("tarjetas").insert(rows);
     }
 
     await serviceDb

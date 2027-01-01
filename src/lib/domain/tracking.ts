@@ -1,10 +1,11 @@
+import { DB_SCHEMA } from '@/lib/supabase/schema';
 import { createClient } from '@/lib/supabase/client';
 
 export const trackEvent = async (eventName: string, details: Record<string, unknown> = {}): Promise<void> => {
     try {
         const supabase = createClient();
         const { error } = await supabase
-            .schema('nutricionista')
+            .schema(DB_SCHEMA)
             .from('tracking')
             .insert([
                 {

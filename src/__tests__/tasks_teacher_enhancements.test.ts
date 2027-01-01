@@ -76,7 +76,7 @@ describe('Kanban docente · Asignaturas editables y fail-closed 403', () => {
               },
             };
           }
-          if (s === 'nutricionista' && t === 'asignaturas') {
+          if (s === 'lmsalquimia' && t === 'asignaturas') {
             const chain = {
               eq: () => chain,
               order: async () => ({
@@ -131,7 +131,7 @@ describe('Kanban docente · Asignaturas editables y fail-closed 403', () => {
               }),
             };
           }
-          if (s === 'nutricionista' && t === 'asignaturas') {
+          if (s === 'lmsalquimia' && t === 'asignaturas') {
             const chain = {
               eq: () => chain,
               order: async () => ({
@@ -210,7 +210,7 @@ describe('Kanban docente · Broadcast a todos los alumnos con entregas aisladas'
                 }),
               };
             }
-            if (s === 'nutricionista' && t === 'tasks') {
+            if (s === 'lmsalquimia' && t === 'tasks') {
               const chain = {
                 eq: () => chain,
                 order: () => chain,
@@ -218,7 +218,7 @@ describe('Kanban docente · Broadcast a todos los alumnos con entregas aisladas'
               };
               return { select: () => chain };
             }
-            if (s === 'nutricionista' && t === 'task_submissions') {
+            if (s === 'lmsalquimia' && t === 'task_submissions') {
               let filteredStudent = '';
               const chain = {
                 eq: (col: string, val: string) => {
@@ -303,7 +303,7 @@ describe('Kanban docente · Validación y permisos de adjuntos', () => {
               }),
             };
           }
-          if (s === 'nutricionista' && t === 'tasks') {
+          if (s === 'lmsalquimia' && t === 'tasks') {
             const chain = {
               eq: () => chain,
               maybeSingle: async () => ({
