@@ -71,14 +71,24 @@ export async function POST(
 
       if (inviteError || !inviteData?.user) {
         const msg = inviteError?.message || 'Error enviando invitación';
+        const errStatus = (inviteError as { status?: number } | null)?.status;
+        const logger = createRequestLogger('/api/admin/access-requests/[id]/decision [POST]');
+        logger.error('Supabase inviteUserByEmail failed', {
+          status: errStatus,
+          error: msg,
+        });
         const isConflict = /already|exists|registered/i.test(msg);
+        const isRateLimit = errStatus === 429 || /rate limit|too many|over_email_send_rate_limit/i.test(msg);
         return NextResponse.json(
           {
             error: isConflict
               ? 'Este correo ya existe en Supabase Auth. Gestiona su rol y aprobación manualmente.'
-              : 'No se pudo enviar la invitación por correo.',
+              : isRateLimit
+                ? 'Se alcanzó el límite temporal de envíos de correo de Supabase. Espera unos minutos o configura un SMTP propio.'
+                : 'No se pudo enviar la invitación por correo.',
+            correlation_id: logger.correlationId,
           },
-          { status: isConflict ? 409 : 502 }
+          { status: isConflict ? 409 : isRateLimit ? 429 : 502 }
         );
       }
 
