@@ -58,7 +58,10 @@ export const PdfStructurePayloadSchema = z
     s3Key: z
       .string()
       .min(1)
-      .refine((k) => k.startsWith("uploads/pdfs/"), "s3Key debe iniciar con uploads/pdfs/")
+      .refine(
+        (k) => k.startsWith("tenants/") || k.startsWith("uploads/pdfs/"),
+        "s3Key debe iniciar con tenants/<tenant_id>/ o uploads/pdfs/"
+      )
       .refine((k) => !k.includes(".."), "Path traversal no permitido")
       .refine((k) => k.toLowerCase().endsWith(".pdf"), "s3Key debe apuntar a un .pdf"),
     asignatura: z.string().min(1).max(120).optional(),
@@ -99,6 +102,23 @@ export const AsyncJobEnqueueSchema = z.discriminatedUnion("jobType", [
 
 export type PresignRequest = z.infer<typeof PresignRequestSchema>;
 export type AsyncJobEnqueueRequest = z.infer<typeof AsyncJobEnqueueSchema>;
+
+export function buildTenantS3ObjectKey(
+  tenantId: string,
+  prefix: AllowedS3Prefix,
+  userId: string,
+  fileName: string
+): string {
+  const safeTenant = tenantId.replace(/[^a-zA-Z0-9_-]/g, "");
+  const safeUserId = userId.replace(/[^a-zA-Z0-9_-]/g, "");
+  return `tenants/${safeTenant}/${prefix}/${safeUserId}/${Date.now()}_${fileName}`;
+}
+
+export function isS3KeyScopedToTenant(s3Key: string, tenantId: string): boolean {
+  const safeTenant = tenantId.replace(/[^a-zA-Z0-9_-]/g, "");
+  if (!safeTenant) return false;
+  return s3Key.startsWith(`tenants/${safeTenant}/`) && !s3Key.includes("..");
+}
 
 export function buildS3ObjectKey(
   prefix: AllowedS3Prefix,

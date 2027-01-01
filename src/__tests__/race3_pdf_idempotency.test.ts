@@ -17,7 +17,15 @@ vi.mock('@/lib/auth/sessionAuth', () => ({
 vi.mock('@supabase/supabase-js', () => ({
   createClient: vi.fn(() => ({
     schema: () => ({
-      from: () => ({
+      from: (table: string) => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () =>
+              table === 'profiles'
+                ? { data: { tenant_id: 'tenant-a' }, error: null }
+                : { data: null, error: null },
+          }),
+        }),
         insert: mockInsert,
         update: () => ({ eq: () => ({ eq: () => ({ select: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) }),
       }),
@@ -49,7 +57,7 @@ describe('RACE-3 PDF ingestion idempotency (409 on active duplicate)', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         jobType: 'pdf_structure',
-        payload: { s3Key: 'uploads/pdfs/teacher-race-1/same.pdf' },
+        payload: { s3Key: 'tenants/tenant-a/uploads/pdfs/teacher-race-1/same.pdf' },
       }),
     });
 
@@ -67,7 +75,7 @@ describe('RACE-3 PDF ingestion idempotency (409 on active duplicate)', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         jobType: 'pdf_structure',
-        payload: { s3Key: 'uploads/pdfs/teacher-race-1/unique.pdf' },
+        payload: { s3Key: 'tenants/tenant-a/uploads/pdfs/teacher-race-1/unique.pdf' },
       }),
     });
 

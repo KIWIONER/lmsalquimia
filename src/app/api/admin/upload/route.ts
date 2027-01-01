@@ -3,8 +3,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { createClient } from "@supabase/supabase-js";
 import { ADMIN_PANEL_ROLES, requireRole } from "@/lib/auth/sessionAuth";
+import { resolveStrictTenantId } from "@/lib/domain/tasks";
 import { getS3BucketName, getS3Client } from "@/lib/aws/clients";
-import { hasPdfMagicBytes, validatePdfUploadMetadata } from "@/lib/security/pdfUploadValidation";
+import {
+  hasPdfMagicBytes,
+  validatePdfStructureAndPages,
+  validatePdfUploadMetadata,
+} from "@/lib/security/pdfUploadValidation";
 import { toKebabCase } from "@/lib/domain/content";
 import { createRequestLogger } from "@/lib/shared/logger";
 import { getErrorMessage } from "@/lib/shared/errors";
@@ -15,6 +20,11 @@ export async function POST(request: NextRequest) {
       unauthorizedMessage: "No autorizado. Sesión docente o de administrador requerida.",
     });
     if (!auth.ok) return auth.response;
+
+    const ownerId = (auth.session.userId || "").trim();
+    if (!ownerId) {
+      return NextResponse.json({ error: "Identidad de usuario no válida." }, { status: 403 });
+    }
 
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
@@ -43,6 +53,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const structureError = validatePdfStructureAndPages(buffer);
+    if (structureError) {
+      return NextResponse.json({ error: structureError }, { status: 400 });
+    }
+
     const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
     if (!supabaseUrl || !serviceRoleKey) {
@@ -53,15 +68,24 @@ export async function POST(request: NextRequest) {
     }
     const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
 
+    const tenantId = await resolveStrictTenantId(supabaseAdmin, ownerId);
+    if (!tenantId) {
+      return NextResponse.json(
+        { error: "Tu cuenta no tiene un centro asignado válido." },
+        { status: 403 }
+      );
+    }
+
     const folderName = toKebabCase(asignatura.trim()) || "general";
     const docName = file.name.replace(/\.[^/.]+$/, "");
     const contentSha256 = createHash("sha256").update(buffer).digest("hex");
 
-    // 0. Detección idempotente de duplicado por carpeta + nombre antes de subir bytes
+    // 0. Detección idempotente de duplicado acotada estrictamente al tenant_id
     const { data: existingDoc } = await supabaseAdmin
       .schema("nutricionista")
       .from("documentos")
-      .select("id, nombre, carpeta, url, estado")
+      .select("id, nombre, carpeta, url, estado, tenant_id")
+      .eq("tenant_id", tenantId)
       .eq("carpeta", folderName)
       .eq("nombre", docName)
       .maybeSingle();
@@ -78,9 +102,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const s3Key = `uploads/pdfs/biblioteca/dietetica-nutricion/${folderName}/${Date.now()}_${randomUUID()}.pdf`;
+    const safeTenant = tenantId.replace(/[^a-zA-Z0-9_-]/g, "");
+    const s3Key = `tenants/${safeTenant}/uploads/pdfs/${folderName}/${Date.now()}_${randomUUID()}.pdf`;
 
-    // 1. Subir a almacenamiento seguro
+    // 1. Subir a almacenamiento seguro aislado por tenant
     const bucket = getS3BucketName();
     const s3 = getS3Client();
     await s3.send(
@@ -91,13 +116,14 @@ export async function POST(request: NextRequest) {
         ContentType: file.type || "application/pdf",
         Metadata: {
           "content-sha256": contentSha256,
+          "tenant-id": safeTenant,
         },
       })
     );
 
     const s3Url = `s3://${bucket}/${s3Key}`;
 
-    // 2. Insertar en tabla documentos en estado borrador (Flujo Docente Fase B)
+    // 2. Insertar en tabla documentos en estado borrador con tenant_id y owner_id autoritativos
     const { data: docData, error: dbError } = await supabaseAdmin
       .schema("nutricionista")
       .from("documentos")
@@ -107,6 +133,8 @@ export async function POST(request: NextRequest) {
         url: s3Url,
         orden: 99,
         estado: "borrador",
+        tenant_id: tenantId,
+        owner_id: ownerId,
       }])
       .select()
       .single();
@@ -120,6 +148,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       document: docData,
+      tenantId,
+      ownerId,
       s3Key,
       s3Url,
       publicUrl: s3Url,

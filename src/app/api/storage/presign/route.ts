@@ -1,32 +1,27 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { getAuthenticatedSession } from "@/lib/auth/sessionAuth";
+import { ADMIN_PANEL_ROLES, requireRole } from "@/lib/auth/sessionAuth";
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { resolveStrictTenantId } from "@/lib/domain/tasks";
 import { getS3BucketName, getS3Client } from "@/lib/aws/clients";
 import {
   PRESIGN_EXPIRES_SECONDS,
   PresignRequestSchema,
-  buildS3ObjectKey,
+  buildTenantS3ObjectKey,
 } from "@/lib/aws/jobContracts";
 import { createRequestLogger } from "@/lib/shared/logger";
 import { getErrorMessage } from "@/lib/shared/errors";
 
 export const dynamic = "force-dynamic";
 
-async function resolveAuthenticatedActorId(request: NextRequest): Promise<string | null> {
-  const session = await getAuthenticatedSession(request);
-  return session?.userId ?? null;
-}
-
 export async function POST(request: NextRequest) {
   try {
-    const actorId = await resolveAuthenticatedActorId(request);
-    if (!actorId) {
-      return NextResponse.json(
-        { error: "No autorizado. Se requiere sesión autenticada." },
-        { status: 401 }
-      );
-    }
+    const auth = await requireRole(request, ADMIN_PANEL_ROLES, {
+      unauthorizedMessage: "No autorizado. Se requiere sesión docente o de administrador.",
+      forbiddenMessage: "Solo docentes aprobados o administradores pueden solicitar URLs de almacenamiento.",
+    });
+    if (!auth.ok) return auth.response;
 
     const rawBody = await request.json().catch(() => null);
     const parsed = PresignRequestSchema.safeParse(rawBody);
@@ -41,10 +36,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const supabaseAdmin = getSupabaseAdminClient();
+    const tenantId = await resolveStrictTenantId(supabaseAdmin, auth.session.userId);
+    if (!tenantId) {
+      return NextResponse.json(
+        { error: "Tu cuenta no tiene un centro asignado válido." },
+        { status: 403 }
+      );
+    }
+
     const { operation, prefix, fileName, contentType } = parsed.data;
     const bucket = getS3BucketName();
     const s3 = getS3Client();
-    const key = buildS3ObjectKey(prefix, actorId, fileName);
+    const key = buildTenantS3ObjectKey(tenantId, prefix, auth.session.userId, fileName);
 
     const command =
       operation === "upload"
@@ -65,6 +69,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       url: signedUrl,
       key,
+      tenantId,
       operation,
       expiresIn: PRESIGN_EXPIRES_SECONDS,
     });

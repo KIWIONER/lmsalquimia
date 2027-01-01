@@ -5,8 +5,9 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createClient as createSupabaseAdminClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
 import { ADMIN_PANEL_ROLES, getAuthenticatedSession } from "@/lib/auth/sessionAuth";
+import { resolveStrictTenantId } from "@/lib/domain/tasks";
 import { getS3BucketName, getS3Client, getSQSClient, getSQSQueueUrl } from "@/lib/aws/clients";
-import { AsyncJobEnqueueSchema } from "@/lib/aws/jobContracts";
+import { AsyncJobEnqueueSchema, isS3KeyScopedToTenant } from "@/lib/aws/jobContracts";
 import { getCerebroHeaders, getCerebroPyUrl } from "@/lib/shared/cerebroClient";
 import { createRequestLogger } from "@/lib/shared/logger";
 import { getErrorMessage } from "@/lib/shared/errors";
@@ -177,6 +178,20 @@ export async function POST(request: NextRequest) {
     }
 
     const jobUserId = resolveJobUserId(session.userId);
+    const tenantId = await resolveStrictTenantId(serviceDb, jobUserId);
+    if (!tenantId) {
+      return NextResponse.json(
+        { error: "Tu cuenta no tiene un centro asignado válido." },
+        { status: 403 }
+      );
+    }
+
+    if ("s3Key" in payload && !isS3KeyScopedToTenant(payload.s3Key, tenantId)) {
+      return NextResponse.json(
+        { error: "La clave de archivo S3 no pertenece a tu centro." },
+        { status: 403 }
+      );
+    }
     const contentHash =
       rawBody && typeof rawBody === "object"
         ? typeof (rawBody as Record<string, unknown>).contentHash === "string"
@@ -262,6 +277,8 @@ export async function POST(request: NextRequest) {
           MessageBody: JSON.stringify({
             job_id: jobId,
             user_id: jobUserId,
+            tenant_id: tenantId,
+            owner_id: jobUserId,
             job_type: jobType,
             payload,
             correlation_id: correlationId,

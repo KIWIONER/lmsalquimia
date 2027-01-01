@@ -21,7 +21,7 @@ from config import (
 )
 from schemas.llm import LLMRouterRequest
 from services.embedding_client import EmbeddingUnavailableError
-from services.guardrails import detect_prompt_injection
+from services.guardrails import detect_prompt_injection, sanitize_llm_output
 from services.llm_budget import BudgetReservation, LLMBudgetExceededError, get_default_budget_manager
 from services.llm_router import LLMRouter, create_router_for_mode
 from services.observability import default_observer, hash_telemetry_id
@@ -683,6 +683,14 @@ async def stream_rag_tutor(
                 "schema_valid": True,
                 "guardrail_passed": True,
             }
+        )
+
+    full_response, output_flags = sanitize_llm_output(full_response)
+    if output_flags:
+        logger.warning(
+            "Salida LLM sanitizada en stream_rag_tutor [trace_id=%s flags=%s]",
+            trace_id or "none",
+            ",".join(output_flags),
         )
 
     words = full_response.split(" ")

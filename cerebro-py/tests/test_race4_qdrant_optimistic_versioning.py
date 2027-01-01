@@ -144,7 +144,7 @@ def test_index_document_returns_409_on_version_conflict(monkeypatch: pytest.Monk
             "asignatura_id": "asig-1",
             "version": 2,
             "expected_version": 1,
-            "cards": [{"id": "c1", "titulo": "T1", "contenido": "Texto"}],
+            "cards": [{"id": "c1", "titulo": "T1", "contenido": "Contenido científico válido para prueba de conflicto."}],
         },
     )
     assert res.status_code == 409
