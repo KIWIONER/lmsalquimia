@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { EmailOtpType } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
 import { sanitizeCallbackNextPath } from '@/lib/auth/redirect';
+import { createRequestLogger } from '@/lib/shared/logger';
 
 const ALLOWED_OTP_TYPES = new Set<EmailOtpType>([
   'invite',
@@ -44,8 +45,8 @@ export async function GET(request: Request) {
       return NextResponse.redirect(`${origin}${next}`);
     }
 
-    // eslint-disable-next-line no-console
-    console.error('auth_callback_verify_otp_failed', {
+    const logger = createRequestLogger('/auth/callback [GET]');
+    logger.error('auth_callback_verify_otp_failed', {
       type: typeParam,
       code: error.code ?? null,
       status: error.status ?? null,

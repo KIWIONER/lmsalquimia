@@ -50,7 +50,6 @@ export async function getLibraryStructure(
         .order('nombre', { ascending: true });
 
     if (docError) {
-        console.warn('Aviso Supabase: No se pudo conectar con la base de datos (credenciales por defecto o servidor no alcanzable).', docError.message || docError);
         return [];
     }
 
@@ -63,9 +62,7 @@ export async function getLibraryStructure(
             .select('document_slug')
             .eq('user_id', cleanUserId);
 
-        if (progError) {
-            console.warn('Student progress not found or table missing. Defaulting to unread.', progError.message);
-        } else {
+        if (!progError) {
             for (const p of progress || []) {
                 if (typeof p.document_slug === 'string') {
                     const slug = p.document_slug.trim();

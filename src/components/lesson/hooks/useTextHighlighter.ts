@@ -35,8 +35,8 @@ export const useTextHighlighter = (blocks: LessonBlock[]) => {
                 occurrence++;
                 pos = found + 1;
             }
-        } catch (err) {
-            console.warn('Could not calculate selection occurrence offset:', err);
+        } catch {
+            // Si el cálculo de rango falla, mantenemos occurrence = 0
         }
 
         const existing: (string | HighlightItem)[] = cardHighlights[block.id] || [];

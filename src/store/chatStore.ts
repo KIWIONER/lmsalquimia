@@ -319,7 +319,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (refsMatch) {
         if (context.targetBlockId) {
           const phrases = refsMatch[1]
-            .split(/[|\|]/)
+            .split('|')
             .map((p: string) => p.trim())
             .filter((p: string) => p.length > 5);
           if (phrases.length > 0) {

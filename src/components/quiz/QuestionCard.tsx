@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useQuizStore } from '../../store/quizStore';
 import { motion, AnimatePresence } from 'framer-motion';
-import { HelpCircle, ChevronRight, ChevronLeft, Lightbulb } from 'lucide-react';
+import { ChevronRight, ChevronLeft, Lightbulb } from 'lucide-react';
 
 const QuestionCard = () => {
     const { 

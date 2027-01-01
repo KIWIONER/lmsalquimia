@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { useUIStore } from "../../store/uiStore";
 import { useChatStore } from "../../store/chatStore";
 import { useLessonCards, LessonBlock } from "./hooks/useLessonCards";
 import { useTextHighlighter } from "./hooks/useTextHighlighter";
@@ -31,7 +30,6 @@ import {
     ChevronRight, 
     LayoutList, 
     Square, 
-    Sparkles,
     FileText,
     AlertCircle,
     X
@@ -56,7 +54,6 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({
     requireQuizToAdvance = true,
     cardQuizzes = {},
 }) => {
-    const { isLeftSidebarOpen } = useUIStore();
     const { blocks, loading } = useLessonCards(docId);
     const { highlightModeCardId, handleHighlightToggle, handleContentMouseUp, contentRefs } = useTextHighlighter(blocks);
     const {

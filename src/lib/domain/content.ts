@@ -38,7 +38,7 @@ export const isSectionHeader = (line: string): boolean => {
     if (/^(?:UNIDADE|UNIDAD|CAPÍTULO|CAPITULO|TEMA|MÓDULO|MODULO|BLOQUE|SECCIÓN|SECCION|PARTE|LECCIÓN|LECCION|UD\s*\d*|UD\.\s*\d*)\b/i.test(t)) return true;
 
     // Numbered headings: 1. Title, 1.1 Title, 01 - Title, 1) Title, I. Title
-    if (/^(?:\d{1,2}(?:\.\d{1,2}){0,3}[.)\-]?|\d{1,2}\s*[-–—]|\b[IVXLCDM]+\.)\s+[A-ZÁÉÍÓÚÑ]/.test(t)) return true;
+    if (/^(?:\d{1,2}(?:\.\d{1,2}){0,3}[.)-]?|\d{1,2}\s*[-–—]|\b[IVXLCDM]+\.)\s+[A-ZÁÉÍÓÚÑ]/.test(t)) return true;
 
     // Standalone bold header: **Titulo**
     if (/^\*\*[A-ZÁÉÍÓÚÑ][^*]{2,60}\*\*$/.test(t)) return true;
@@ -78,8 +78,8 @@ export function preprocessPdfText(raw: string): string {
     // 1. Separate inline numbered headers merged with text like:
     // "- *2.1. Alteraciones físicas de los alimentos **Las alteraciones..."
     // "- *2. ALTERACIONES DE LOS ALIMENTOS**"
-    text = text.replace(/(?:^|\n)\s*(?:[-*#_>\s]*)\*?(\d{1,2}(?:\.\d{1,2}){0,3}[.)\-]?\s+[A-ZÁÉÍÓÚÑ][^*\n]{2,70}?)\*?\*\*\s*([A-ZÁÉÍÓÚÑa-zá-ÿ])/g, "\n\n## $1\n$2");
-    text = text.replace(/(?:^|\n)\s*(?:[-*#_>\s]*)\*?(\d{1,2}(?:\.\d{1,2}){0,3}[.)\-]?\s+[A-ZÁÉÍÓÚÑ][^*\n]{2,70}?)\*?\*\*\s*(?=\n|$)/g, "\n\n## $1\n");
+    text = text.replace(/(?:^|\n)\s*(?:[-*#_>\s]*)\*?(\d{1,2}(?:\.\d{1,2}){0,3}[.)-]?\s+[A-ZÁÉÍÓÚÑ][^*\n]{2,70}?)\*?\*\*\s*([A-ZÁÉÍÓÚÑa-zá-ÿ])/g, "\n\n## $1\n$2");
+    text = text.replace(/(?:^|\n)\s*(?:[-*#_>\s]*)\*?(\d{1,2}(?:\.\d{1,2}){0,3}[.)-]?\s+[A-ZÁÉÍÓÚÑ][^*\n]{2,70}?)\*?\*\*\s*(?=\n|$)/g, "\n\n## $1\n");
 
     // 2. Standalone topic with bold asterisk: "- *Luz**" -> "### Luz"
     text = text.replace(/(?:^|\n)\s*(?:[-*#_>\s]*)\*([A-ZÁÉÍÓÚÑ][A-Za-z0-9Á-ÿ\s,._/-]{2,40}?)\*\*\s*([A-ZÁÉÍÓÚÑa-zá-ÿ])/g, "\n\n### $1\n$2");
@@ -156,7 +156,7 @@ export const splitIntoBlocks = (rawText: string): ContentBlock[] => {
     if (!rawText || !rawText.trim()) return [{ id: 1, title: 'Inicio', content: '' }];
 
     const text = preprocessPdfText(rawText);
-    let rawBlocks: Array<{ title: string; content: string }> = [];
+    const rawBlocks: Array<{ title: string; content: string }> = [];
 
     if (text.includes('## ') || text.includes('### ')) {
         const parts = text.split(/^#{2,3}\s+/m);
