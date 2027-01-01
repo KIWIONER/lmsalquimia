@@ -114,7 +114,7 @@ def test_vector_endpoints_reject_missing_tenant_id(api_client: TestClient):
             headers=headers,
             json={"documento_id": "d1", "estado": "borrador"},
         ).status_code
-        == 400
+        == 422
     )
     assert (
         api_client.post(
@@ -122,7 +122,7 @@ def test_vector_endpoints_reject_missing_tenant_id(api_client: TestClient):
             headers=headers,
             json={"documento_id": "d1"},
         ).status_code
-        == 400
+        == 422
     )
     assert (
         api_client.post(
@@ -130,7 +130,7 @@ def test_vector_endpoints_reject_missing_tenant_id(api_client: TestClient):
             headers=headers,
             json={"tarjeta_ids": ["c1"]},
         ).status_code
-        == 400
+        == 422
     )
     assert (
         api_client.post(
@@ -138,7 +138,7 @@ def test_vector_endpoints_reject_missing_tenant_id(api_client: TestClient):
             headers=headers,
             json={"asignatura": "nutricion"},
         ).status_code
-        == 400
+        == 422
     )
     assert (
         api_client.post(
@@ -146,7 +146,7 @@ def test_vector_endpoints_reject_missing_tenant_id(api_client: TestClient):
             headers=headers,
             json={"tenant_id": "t1", "asignatura": "nutricion"},
         ).status_code
-        == 400
+        == 422
     )
 
 

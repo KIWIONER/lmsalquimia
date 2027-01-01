@@ -313,12 +313,12 @@ def test_vector_mutation_endpoints_validation_and_success(monkeypatch):
     headers = {"X-API-Key": "test-m2m-key"}
     client = TestClient(app)
 
-    # Validación 400
-    assert client.post("/api/vector/set-estado", headers=headers, json={"tenant_id": "default", "documento_id": "", "estado": "borrador"}).status_code == 400
-    assert client.post("/api/vector/set-estado", headers=headers, json={"tenant_id": "default", "documento_id": "doc-1", "estado": "invalid"}).status_code == 400
-    assert client.post("/api/vector/delete-document", headers=headers, json={"tenant_id": "default"}).status_code == 400
-    assert client.post("/api/vector/delete-cards", headers=headers, json={"tenant_id": "default"}).status_code == 400
-    assert client.post("/api/vector/delete-asignatura", headers=headers, json={"tenant_id": "default"}).status_code == 400
+    # Validación Pydantic estricta (422)
+    assert client.post("/api/vector/set-estado", headers=headers, json={"tenant_id": "default", "documento_id": "", "estado": "borrador"}).status_code == 422
+    assert client.post("/api/vector/set-estado", headers=headers, json={"tenant_id": "default", "documento_id": "doc-1", "estado": "invalid"}).status_code == 422
+    assert client.post("/api/vector/delete-document", headers=headers, json={"tenant_id": "default"}).status_code == 422
+    assert client.post("/api/vector/delete-cards", headers=headers, json={"tenant_id": "default"}).status_code == 422
+    assert client.post("/api/vector/delete-asignatura", headers=headers, json={"tenant_id": "default"}).status_code == 422
 
     # Mutaciones válidas
     assert client.post("/api/vector/set-estado", headers=headers, json={"tenant_id": "default", "documento_id": "doc-1", "estado": "borrador"}).status_code == 200
