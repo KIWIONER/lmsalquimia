@@ -9,13 +9,11 @@ import {
   Download,
   List,
   Plus,
-  X,
 } from 'lucide-react';
 import type { CalendarEventRecord } from '@/lib/calendar/icsGenerator';
 import {
   addDaysToDateKey,
   buildMonthGrid,
-  formatDayHeadingEs,
   formatMonthYearEs,
   formatWeekRangeEs,
   getWeekDays,
@@ -23,45 +21,19 @@ import {
   parseLocalDateKey,
   toDateTimeLocalInputValue,
   toLocalDateKey,
-  WEEKDAY_LABELS_ES,
 } from '@/lib/calendar/monthGrid';
 import { formatApiErrorForDisplay, parseApiError } from '@/lib/shared/apiError';
+import { CalendarDayDetail } from './CalendarDayDetail';
+import { CalendarEventModal } from './CalendarEventModal';
+import { CalendarListView } from './CalendarListView';
+import { CalendarMonthView } from './CalendarMonthView';
+import { CalendarWeekView } from './CalendarWeekView';
 
 interface CalendarWorkspaceProps {
   canManage: boolean;
   heading?: string;
   subheading?: string;
 }
-
-const TYPE_META: Record<
-  CalendarEventRecord['event_type'],
-  { label: string; chipCls: string; dotCls: string; badgeCls: string }
-> = {
-  exam: {
-    label: 'Examen',
-    chipCls: 'bg-rose-100 text-rose-900 border-rose-200',
-    dotCls: 'bg-rose-500',
-    badgeCls: 'bg-rose-50 text-rose-800 border-rose-200',
-  },
-  deadline: {
-    label: 'Entrega',
-    chipCls: 'bg-amber-100 text-amber-900 border-amber-200',
-    dotCls: 'bg-amber-500',
-    badgeCls: 'bg-amber-50 text-amber-800 border-amber-200',
-  },
-  class: {
-    label: 'Clase',
-    chipCls: 'bg-sky-100 text-sky-900 border-sky-200',
-    dotCls: 'bg-sky-500',
-    badgeCls: 'bg-sky-50 text-sky-800 border-sky-200',
-  },
-  study: {
-    label: 'Estudio',
-    chipCls: 'bg-emerald-100 text-emerald-900 border-emerald-200',
-    dotCls: 'bg-emerald-500',
-    badgeCls: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  },
-};
 
 export default function CalendarWorkspace({
   canManage,
@@ -357,409 +329,54 @@ export default function CalendarWorkspace({
       ) : viewMode === 'month' || viewMode === 'week' ? (
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-4 items-start">
           {viewMode === 'month' ? (
-            /* Cuadrícula mensual */
-            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-              <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50">
-                {WEEKDAY_LABELS_ES.map((label) => (
-                  <div
-                    key={label}
-                    className="py-2 text-center text-[10px] sm:text-xs font-black uppercase tracking-wider text-slate-500"
-                  >
-                    {label}
-                  </div>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-7 divide-x divide-y divide-slate-100">
-                {gridCells.map((cell) => {
-                  const dayEvents = eventsByDate[cell.dateKey] ?? [];
-                  const isToday = cell.dateKey === todayKey;
-                  const isSelected = cell.dateKey === selectedDateKey;
-                  const overflowCount = Math.max(0, dayEvents.length - 3);
-
-                  return (
-                    <button
-                      key={cell.dateKey}
-                      type="button"
-                      onClick={() => setSelectedDateKey(cell.dateKey)}
-                      aria-label={`${formatDayHeadingEs(cell.dateKey)}, ${dayEvents.length} evento(s)`}
-                      aria-pressed={isSelected}
-                      className={`min-h-[56px] sm:min-h-[96px] lg:min-h-[112px] p-1 sm:p-2 text-left flex flex-col gap-1 transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-medical-green-500 ${
-                        isSelected
-                          ? 'bg-emerald-50/70'
-                          : cell.isCurrentMonth
-                            ? 'bg-white hover:bg-slate-50'
-                            : 'bg-slate-50/60 text-slate-400 hover:bg-slate-100/70'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between w-full">
-                        <span
-                          className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-[11px] font-bold ${
-                            isToday
-                              ? 'bg-medical-green-600 text-white'
-                              : cell.isCurrentMonth
-                                ? 'text-slate-800'
-                                : 'text-slate-400'
-                          }`}
-                        >
-                          {cell.dayNumber}
-                        </span>
-                        {dayEvents.length > 0 && (
-                          <span className="sm:hidden text-[10px] font-bold text-slate-500">
-                            {dayEvents.length}
-                          </span>
-                        )}
-                      </div>
-
-                      {dayEvents.length > 0 && (
-                        <div className="flex flex-wrap gap-1 sm:hidden">
-                          {dayEvents.slice(0, 4).map((evt) => {
-                            const meta = TYPE_META[evt.event_type] ?? TYPE_META.study;
-                            return (
-                              <span
-                                key={evt.id}
-                                className={`w-1.5 h-1.5 rounded-full ${
-                                  evt.is_cancelled ? 'bg-slate-300' : meta.dotCls
-                                }`}
-                              />
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      <div className="hidden sm:flex flex-col gap-1 w-full min-w-0">
-                        {dayEvents.slice(0, 3).map((evt) => {
-                          const meta = TYPE_META[evt.event_type] ?? TYPE_META.study;
-                          return (
-                            <span
-                              key={evt.id}
-                              className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold truncate w-full ${
-                                evt.is_cancelled
-                                  ? 'bg-slate-100 text-slate-400 border-slate-200 line-through'
-                                  : meta.chipCls
-                              }`}
-                            >
-                              {evt.title}
-                            </span>
-                          );
-                        })}
-                        {overflowCount > 0 && (
-                          <span className="text-[10px] font-bold text-slate-500 px-1">
-                            +{overflowCount} más
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <CalendarMonthView
+              gridCells={gridCells}
+              eventsByDate={eventsByDate}
+              todayKey={todayKey}
+              selectedDateKey={selectedDateKey}
+              onSelectDate={setSelectedDateKey}
+            />
           ) : (
-            /* Cuadrícula semanal (7 columnas en desktop, lista vertical por días en móvil) */
-            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-              <div className="grid grid-cols-1 md:grid-cols-7 divide-y md:divide-y-0 md:divide-x divide-slate-100">
-                {weekDays.map((cell, idx) => {
-                  const dayEvents = eventsByDate[cell.dateKey] ?? [];
-                  const isToday = cell.dateKey === todayKey;
-                  const isSelected = cell.dateKey === selectedDateKey;
-                  const weekdayLabel = WEEKDAY_LABELS_ES[idx] ?? '';
-
-                  return (
-                    <div
-                      key={cell.dateKey}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => setSelectedDateKey(cell.dateKey)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setSelectedDateKey(cell.dateKey);
-                        }
-                      }}
-                      aria-label={`${formatDayHeadingEs(cell.dateKey)}, ${dayEvents.length} evento(s)`}
-                      aria-pressed={isSelected}
-                      className={`p-3 md:p-2 md:min-h-[260px] flex flex-col gap-2 cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-medical-green-500 ${
-                        isSelected ? 'bg-emerald-50/70' : 'bg-white hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="flex md:flex-col items-center md:items-start justify-between gap-1 border-b border-slate-100 pb-2">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                          {weekdayLabel}
-                        </span>
-                        <span
-                          className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-xs font-bold ${
-                            isToday ? 'bg-medical-green-600 text-white' : 'text-slate-900'
-                          }`}
-                        >
-                          {cell.dayNumber}
-                        </span>
-                      </div>
-
-                      {dayEvents.length === 0 ? (
-                        <p className="text-[11px] text-slate-400">Sin eventos</p>
-                      ) : (
-                        <div className="flex flex-col gap-1.5 min-w-0">
-                          {dayEvents.map((evt) => {
-                            const meta = TYPE_META[evt.event_type] ?? TYPE_META.study;
-                            const timeLabel = new Date(evt.starts_at).toLocaleTimeString('es-ES', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            });
-                            return (
-                              <div
-                                key={evt.id}
-                                className={`rounded-lg border px-2 py-1.5 text-[11px] space-y-0.5 ${
-                                  evt.is_cancelled
-                                    ? 'bg-slate-100 text-slate-400 border-slate-200 line-through'
-                                    : meta.chipCls
-                                }`}
-                              >
-                                <div className="font-bold text-[10px] opacity-80">
-                                  {timeLabel}
-                                  {evt.is_cancelled ? ' · Cancelado' : ''}
-                                </div>
-                                <div className="font-semibold break-words leading-tight">
-                                  {evt.title}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <CalendarWeekView
+              weekDays={weekDays}
+              eventsByDate={eventsByDate}
+              todayKey={todayKey}
+              selectedDateKey={selectedDateKey}
+              onSelectDate={setSelectedDateKey}
+            />
           )}
 
-          {/* Panel de detalle del día seleccionado */}
-          <aside
-            aria-label="Detalle del día seleccionado"
-            className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                  Día seleccionado
-                </p>
-                <h3 className="text-sm font-black text-slate-900 mt-0.5 break-words">
-                  {formatDayHeadingEs(selectedDateKey)}
-                </h3>
-              </div>
-              {canManage && (
-                <button
-                  type="button"
-                  onClick={() => openCreateModalForDate(selectedDateKey)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] font-bold hover:bg-slate-800 shrink-0"
-                >
-                  <Plus size={12} aria-hidden="true" />
-                  Evento este día
-                </button>
-              )}
-            </div>
-
-            {selectedDayEvents.length === 0 ? (
-              <p className="text-xs text-slate-500 py-4 text-center border border-dashed border-slate-200 rounded-xl">
-                No hay eventos programados para esta fecha.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {selectedDayEvents.map((event) => {
-                  const meta = TYPE_META[event.event_type] ?? TYPE_META.study;
-                  return (
-                    <article
-                      key={event.id}
-                      className="rounded-xl border border-slate-200 p-3 space-y-2"
-                    >
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${meta.badgeCls}`}
-                        >
-                          {meta.label}
-                        </span>
-                        {event.is_cancelled && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">
-                            Cancelado
-                          </span>
-                        )}
-                      </div>
-                      <h4
-                        className={`text-sm font-bold break-words ${
-                          event.is_cancelled ? 'line-through text-slate-400' : 'text-slate-900'
-                        }`}
-                      >
-                        {event.title}
-                      </h4>
-                      <p className="text-[11px] font-semibold text-slate-500">
-                        {new Date(event.starts_at).toLocaleTimeString('es-ES', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </p>
-                      {event.description && (
-                        <p className="text-xs text-slate-600 break-words">{event.description}</p>
-                      )}
-                      {canManage && (
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleCancel(event)}
-                          className="px-3 py-1 rounded-lg border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
-                        >
-                          {event.is_cancelled ? 'Reactivar' : 'Cancelar'}
-                        </button>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </aside>
-        </div>
-      ) : events.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
-          <CalendarDays size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-          <h2 className="text-sm font-bold text-slate-800">Sin eventos programados</h2>
-          <p className="text-xs text-slate-500">
-            {canManage
-              ? 'Añade el primer examen, entrega o clase desde "Añadir Evento".'
-              : 'Cuando tu centro publique fechas aparecerán aquí.'}
-          </p>
+          <CalendarDayDetail
+            selectedDateKey={selectedDateKey}
+            selectedDayEvents={selectedDayEvents}
+            canManage={canManage}
+            onAddEventForDate={openCreateModalForDate}
+            onToggleCancel={(event) => void handleToggleCancel(event)}
+          />
         </div>
       ) : (
-        <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden">
-          {events.map((event) => {
-            const meta = TYPE_META[event.event_type] ?? TYPE_META.study;
-            return (
-              <div
-                key={event.id}
-                onClick={() => setSelectedDateKey(toLocalDateKey(event.starts_at))}
-                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-slate-50"
-              >
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${meta.badgeCls}`}
-                    >
-                      {meta.label}
-                    </span>
-                    {event.is_cancelled && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">
-                        Cancelado
-                      </span>
-                    )}
-                    <h3
-                      className={`text-sm font-bold break-words ${
-                        event.is_cancelled ? 'line-through text-slate-400' : 'text-slate-900'
-                      }`}
-                    >
-                      {event.title}
-                    </h3>
-                  </div>
-                  {event.description && (
-                    <p className="text-xs text-slate-500 break-words">{event.description}</p>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3 shrink-0">
-                  <span className="text-xs font-semibold text-slate-700">
-                    {new Date(event.starts_at).toLocaleString('es-ES', {
-                      day: '2-digit',
-                      month: 'short',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                  {canManage && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleToggleCancel(event);
-                      }}
-                      className="px-3 py-1 rounded-lg border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
-                    >
-                      {event.is_cancelled ? 'Reactivar' : 'Cancelar'}
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <CalendarListView
+          events={events}
+          canManage={canManage}
+          onSelectDate={setSelectedDateKey}
+          onToggleCancel={(event) => void handleToggleCancel(event)}
+        />
       )}
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleCreateEvent}
-            className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-black text-slate-900">Añadir evento</h2>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                aria-label="Cerrar modal"
-                className="p-1 rounded-lg hover:bg-slate-100"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="space-y-3">
-              <input
-                type="text"
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Título del evento"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-              />
-              <textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                rows={2}
-                placeholder="Descripción opcional"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-              />
-              <select
-                value={eventType}
-                onChange={(e) =>
-                  setEventType(e.target.value as CalendarEventRecord['event_type'])
-                }
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
-              >
-                <option value="exam">Examen</option>
-                <option value="deadline">Entrega</option>
-                <option value="class">Clase</option>
-                <option value="study">Estudio</option>
-              </select>
-              <input
-                type="datetime-local"
-                required
-                value={startsAt}
-                onChange={(e) => setStartsAt(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold disabled:opacity-60"
-              >
-                {saving ? 'Guardando...' : 'Guardar evento'}
-              </button>
-            </div>
-          </form>
-        </div>
+        <CalendarEventModal
+          title={title}
+          description={description}
+          eventType={eventType}
+          startsAt={startsAt}
+          saving={saving}
+          onClose={() => setIsModalOpen(false)}
+          onSubmit={handleCreateEvent}
+          onTitleChange={setTitle}
+          onDescriptionChange={setDescription}
+          onEventTypeChange={setEventType}
+          onStartsAtChange={setStartsAt}
+        />
       )}
     </div>
   );
