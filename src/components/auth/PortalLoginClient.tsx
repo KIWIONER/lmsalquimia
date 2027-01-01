@@ -216,12 +216,20 @@ export default function PortalLoginClient({ role }: PortalLoginClientProps) {
               </div>
 
               <div>
-                <label
-                  htmlFor={passwordInputId}
-                  className="block text-xs font-bold text-slate-500 mb-1 uppercase tracking-wider"
-                >
-                  Contraseña
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label
+                    htmlFor={passwordInputId}
+                    className="block text-xs font-bold text-slate-500 uppercase tracking-wider"
+                  >
+                    Contraseña
+                  </label>
+                  <Link
+                    href="/auth/forgot-password"
+                    className="text-xs font-semibold text-slate-500 hover:text-emerald-700 transition-colors"
+                  >
+                    ¿Olvidaste tu contraseña?
+                  </Link>
+                </div>
                 <input
                   id={passwordInputId}
                   type="password"
