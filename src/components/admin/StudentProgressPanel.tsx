@@ -224,7 +224,7 @@ export default function StudentProgressPanel() {
         <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center text-xs font-bold text-slate-500 uppercase tracking-wider">
           Cargando avance...
         </div>
-      ) : filteredStudents.length === 0 ? (
+      ) : error ? null : filteredStudents.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
           <Users size={28} className="mx-auto text-slate-300" aria-hidden="true" />
           <h2 className="text-sm font-bold text-slate-800">No hay alumnos para mostrar</h2>

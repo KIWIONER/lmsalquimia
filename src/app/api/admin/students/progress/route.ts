@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { ADMIN_PANEL_ROLES, requireRole } from '@/lib/auth/sessionAuth';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
-import { UNIT_COMPLETE_PASO_ID } from '@/lib/domain/lessonProgress';
+import { isCardDocumentSlug } from '@/lib/domain/lessonProgress';
 import { createRequestLogger } from '@/lib/shared/logger';
 import { getErrorMessage } from '@/lib/shared/errors';
 
@@ -77,10 +77,10 @@ export async function GET(request: NextRequest) {
         supabaseAdmin
           .schema('lmsalquimia')
           .from('profiles')
-          .select('id, email, full_name, tenant_id')
+          .select('id, email, display_name, tenant_id')
           .eq('tenant_id', tenantId)
           .eq('role', 'student')
-          .order('full_name', { ascending: true }),
+          .order('display_name', { ascending: true }),
         supabaseAdmin
           .schema('nutricionista')
           .from('documentos')
@@ -108,24 +108,26 @@ export async function GET(request: NextRequest) {
     const progressByUser = new Map<string, CompletedUnitItem[]>();
 
     if (studentIds.length > 0) {
+      // Esquema real en Supabase verificado: (id, user_id, document_slug, completed_at).
       const { data: completionRows, error: compError } = await supabaseAdmin
         .schema('nutricionista')
         .from('pasos_completados')
-        .select('user_id, unidad, paso_id, completed_at')
+        .select('user_id, document_slug, completed_at')
         .in('user_id', studentIds)
-        .eq('paso_id', UNIT_COMPLETE_PASO_ID)
         .order('completed_at', { ascending: false });
 
       if (compError) throw compError;
 
       for (const row of completionRows ?? []) {
-        if (!row || typeof row.user_id !== 'string' || typeof row.unidad !== 'string') continue;
+        if (!row || typeof row.user_id !== 'string' || typeof row.document_slug !== 'string') continue;
         if (!studentIds.includes(row.user_id)) continue;
+        const unitKey = row.document_slug.trim();
+        if (!unitKey || isCardDocumentSlug(unitKey)) continue;
         const list = progressByUser.get(row.user_id) ?? [];
-        if (!list.some((item) => item.unidad === row.unidad)) {
+        if (!list.some((item) => item.unidad === unitKey)) {
           list.push({
-            unidad: row.unidad,
-            title: docTitleMap.get(row.unidad) ?? row.unidad,
+            unidad: unitKey,
+            title: docTitleMap.get(unitKey) ?? unitKey,
             completed_at: typeof row.completed_at === 'string' ? row.completed_at : '',
           });
         }
@@ -148,7 +150,7 @@ export async function GET(request: NextRequest) {
       return {
         user_id: userId,
         full_name:
-          (typeof student.full_name === 'string' && student.full_name.trim()) ||
+          (typeof student.display_name === 'string' && student.display_name.trim()) ||
           (typeof student.email === 'string' && student.email.trim()) ||
           'Alumno',
         email: typeof student.email === 'string' ? student.email : '',

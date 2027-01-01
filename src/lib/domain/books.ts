@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
-import { UNIT_COMPLETE_PASO_ID, saveUnitCompletion } from '@/lib/domain/lessonProgress';
+import { isCardDocumentSlug, saveUnitCompletion } from '@/lib/domain/lessonProgress';
 
 export interface Unit {
     id?: string;
@@ -60,16 +60,18 @@ export async function getLibraryStructure(
         const { data: progress, error: progError } = await db
             .schema('nutricionista')
             .from('pasos_completados')
-            .select('unidad')
-            .eq('user_id', cleanUserId)
-            .eq('paso_id', UNIT_COMPLETE_PASO_ID);
+            .select('document_slug')
+            .eq('user_id', cleanUserId);
 
         if (progError) {
             console.warn('Student progress not found or table missing. Defaulting to unread.', progError.message);
         } else {
             for (const p of progress || []) {
-                if (typeof p.unidad === 'string' && p.unidad.trim()) {
-                    completedUnidades.add(p.unidad.trim());
+                if (typeof p.document_slug === 'string') {
+                    const slug = p.document_slug.trim();
+                    if (slug && !isCardDocumentSlug(slug)) {
+                        completedUnidades.add(slug);
+                    }
                 }
             }
         }

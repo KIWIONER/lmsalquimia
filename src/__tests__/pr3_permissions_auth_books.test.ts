@@ -9,7 +9,6 @@ import {
 } from "@/lib/auth/routePermissions";
 import { mapAuthErrorToSpanish } from "@/lib/auth/authErrorMessages";
 import { getLibraryStructure } from "@/lib/domain/books";
-import { UNIT_COMPLETE_PASO_ID } from "@/lib/domain/lessonProgress";
 
 describe("PR 3: routePermissions matriz única por rol", () => {
   it("permite rutas públicas a cualquiera y clasifica rutas protegidas", () => {
@@ -30,8 +29,13 @@ describe("PR 3: routePermissions matriz única por rol", () => {
     }
   });
 
-  it("restringe /planificacion, /evaluacion e /historial solo a admin", () => {
-    for (const path of ["/planificacion", "/evaluacion", "/historial"]) {
+  it("permite /planificacion a roles aprobados y restringe /evaluacion e /historial solo a admin", () => {
+    expect(canRoleAccessPath("/planificacion", null)).toBe(false);
+    expect(canRoleAccessPath("/planificacion", "student")).toBe(true);
+    expect(canRoleAccessPath("/planificacion", "teacher")).toBe(true);
+    expect(canRoleAccessPath("/planificacion", "admin")).toBe(true);
+
+    for (const path of ["/evaluacion", "/historial"]) {
       expect(canRoleAccessPath(path, "student")).toBe(false);
       expect(canRoleAccessPath(path, "teacher")).toBe(false);
       expect(canRoleAccessPath(path, "admin")).toBe(true);
@@ -73,8 +77,8 @@ describe("PR 3: mapeo de errores de Supabase Auth a español", () => {
   });
 });
 
-describe("PR 3: books.ts alineado con pasos_completados (unidad + paso_id)", () => {
-  it("consulta pasos_completados por unidad y paso_id='unit_complete'", async () => {
+describe("PR 3: books.ts alineado con pasos_completados (document_slug)", () => {
+  it("consulta pasos_completados por user_id y document_slug", async () => {
     const eqCalls: Array<[string, string]> = [];
     const schemaMock = vi.fn(() => ({
       from: vi.fn((table: string) => {
@@ -110,17 +114,17 @@ describe("PR 3: books.ts alineado con pasos_completados (unidad + paso_id)", () 
 
         return {
           select: vi.fn((cols: string) => {
-            expect(cols).toBe("unidad");
+            expect(cols).toBe("document_slug");
             const chain = {
               eq: vi.fn((col: string, val: string) => {
                 eqCalls.push([col, val]);
-                if (eqCalls.length === 2) {
-                  return Promise.resolve({
-                    data: [{ unidad: "doc-1" }],
-                    error: null,
-                  });
-                }
-                return chain;
+                return Promise.resolve({
+                  data: [
+                    { document_slug: "doc-1" },
+                    { document_slug: "doc-2::card:c1" },
+                  ],
+                  error: null,
+                });
               }),
             };
             return chain;
@@ -133,10 +137,7 @@ describe("PR 3: books.ts alineado con pasos_completados (unidad + paso_id)", () 
       schema: schemaMock,
     } as unknown as SupabaseClient);
 
-    expect(eqCalls).toEqual([
-      ["user_id", "user-123"],
-      ["paso_id", UNIT_COMPLETE_PASO_ID],
-    ]);
+    expect(eqCalls).toEqual([["user_id", "user-123"]]);
     expect(modules).toHaveLength(1);
     expect(modules[0].units[0].completado).toBe(true);
     expect(modules[0].units[1].completado).toBe(false);
