@@ -75,10 +75,15 @@ describe('Calendario mensual · monthGrid (lunes primero)', () => {
   });
 
   it('CalendarWorkspace expone conmutador Mes/Semana/Lista, detalle del día y accesibilidad', () => {
-    const source = readFileSync(
+    const workspaceSource = readFileSync(
       resolve(process.cwd(), 'src/components/calendar/CalendarWorkspace.tsx'),
       'utf8'
     );
+    const dayDetailSource = readFileSync(
+      resolve(process.cwd(), 'src/components/calendar/CalendarDayDetail.tsx'),
+      'utf8'
+    );
+    const source = `${workspaceSource}\n${dayDetailSource}`;
     expect(source).toContain("useState<'month' | 'week' | 'list'>('month')");
     expect(source).toContain('Semana anterior');
     expect(source).toContain('Semana siguiente');

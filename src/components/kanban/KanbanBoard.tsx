@@ -1,46 +1,26 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-  AlertCircle,
-  CheckCircle2,
-  ClipboardCheck,
-  Download,
-  MessageSquare,
-  Paperclip,
-  Plus,
-  Send,
-  X,
-} from 'lucide-react';
-import {
-  formatGradeLabel,
-  type AssignableSubjectOption,
-  type GradePassFail,
-  type TaskAttachmentDTO,
-  type TaskAudience,
-  type TaskDTO,
-  type TaskGradingMode,
-  type TaskStatus,
+import { AlertCircle, Plus, X } from 'lucide-react';
+import type {
+  AssignableSubjectOption,
+  GradePassFail,
+  TaskAttachmentDTO,
+  TaskAudience,
+  TaskDTO,
+  TaskGradingMode,
 } from '@/lib/domain/tasks';
 import { formatApiErrorForDisplay, parseApiError } from '@/lib/shared/apiError';
-
-interface StudentOption {
-  id: string;
-  full_name: string;
-  email: string;
-}
+import { KanbanCreateModal } from './KanbanCreateModal';
+import { KanbanGradeModal } from './KanbanGradeModal';
+import { KanbanSubmitModal } from './KanbanSubmitModal';
+import { KanbanTaskCard } from './KanbanTaskCard';
+import { KANBAN_COLUMNS, type StudentOption } from './kanbanTypes';
 
 interface KanbanBoardProps {
   userRole: 'student' | 'teacher' | 'admin';
   userId: string;
 }
-
-const COLUMNS: Array<{ id: TaskStatus; label: string; accent: string }> = [
-  { id: 'pending', label: 'Pendiente', accent: 'border-t-slate-400' },
-  { id: 'in_progress', label: 'En curso', accent: 'border-t-sky-500' },
-  { id: 'submitted', label: 'Entregada', accent: 'border-t-amber-500' },
-  { id: 'graded', label: 'Corregida', accent: 'border-t-emerald-500' },
-];
 
 export default function KanbanBoard({ userRole, userId }: KanbanBoardProps) {
   const isStaff = userRole === 'teacher' || userRole === 'admin';
@@ -360,7 +340,7 @@ export default function KanbanBoard({ userRole, userId }: KanbanBoardProps) {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
-          {COLUMNS.map((column) => {
+          {KANBAN_COLUMNS.map((column) => {
             const items = grouped[column.id] ?? [];
             return (
               <section
@@ -380,140 +360,22 @@ export default function KanbanBoard({ userRole, userId }: KanbanBoardProps) {
                 {items.length === 0 ? (
                   <p className="text-xs text-slate-400 text-center py-6">Sin tareas en esta columna.</p>
                 ) : (
-                  items.map((task) => {
-                    const submission =
-                      task.submissions?.find((s) => s.student_id === userId) ??
-                      task.submissions?.[0] ??
-                      null;
-                    const gradeLabel = formatGradeLabel(task.grading_mode, submission);
-                    const needsRevision = task.status === 'needs_revision';
-
-                    return (
-                      <article
-                        key={task.id}
-                        className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs space-y-2.5"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                              task.origin === 'teacher'
-                                ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
-                                : 'bg-slate-50 text-slate-600 border-slate-200'
-                            }`}
-                          >
-                            {task.origin === 'teacher' ? 'Profesor' : 'Propia'}
-                          </span>
-                          {needsRevision && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                              Revisar
-                            </span>
-                          )}
-                        </div>
-
-                        <h3 className="text-sm font-bold text-slate-900 leading-snug break-words">
-                          {task.title}
-                        </h3>
-                        {task.description && (
-                          <p className="text-xs text-slate-600 break-words">{task.description}</p>
-                        )}
-                        {task.due_at && (
-                          <p className="text-[11px] font-medium text-slate-400">
-                            Entrega:{' '}
-                            {new Date(task.due_at).toLocaleDateString('es-ES', {
-                              day: '2-digit',
-                              month: 'short',
-                            })}
-                          </p>
-                        )}
-
-                        {Array.isArray(task.attachments) && task.attachments.length > 0 && (
-                          <div className="space-y-1 pt-0.5">
-                            {task.attachments.map((att) => (
-                              <button
-                                key={att.key}
-                                type="button"
-                                onClick={() => void handleDownloadAttachment(task.id, att)}
-                                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[11px] font-medium text-slate-700 text-left"
-                              >
-                                <span className="inline-flex items-center gap-1.5 min-w-0">
-                                  <Paperclip size={11} className="shrink-0 text-slate-400" aria-hidden="true" />
-                                  <span className="truncate">{att.filename}</span>
-                                </span>
-                                <Download size={11} className="shrink-0 text-slate-400" aria-hidden="true" />
-                              </button>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* Tarjeta de feedback docente */}
-                        {(gradeLabel || submission?.teacher_feedback) && (
-                          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 space-y-1 text-xs">
-                            <div className="flex items-center justify-between gap-2 font-bold text-emerald-900">
-                              <span className="inline-flex items-center gap-1">
-                                <CheckCircle2 size={13} aria-hidden="true" />
-                                Corrección
-                              </span>
-                              {gradeLabel && <span>{gradeLabel}</span>}
-                            </div>
-                            {submission?.teacher_feedback && (
-                              <p className="text-emerald-800 flex items-start gap-1">
-                                <MessageSquare size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
-                                <span>{submission.teacher_feedback}</span>
-                              </p>
-                            )}
-                          </div>
-                        )}
-
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {task.status === 'pending' && (
-                            <button
-                              type="button"
-                              onClick={() => void handleMoveStatus(task.id, 'in_progress')}
-                              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold"
-                            >
-                              Empezar
-                            </button>
-                          )}
-                          {task.status === 'in_progress' && (
-                            <button
-                              type="button"
-                              onClick={() => void handleMoveStatus(task.id, 'pending')}
-                              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold"
-                            >
-                              Volver
-                            </button>
-                          )}
-                          {!isStaff &&
-                            (task.status === 'pending' ||
-                              task.status === 'in_progress' ||
-                              needsRevision) && (
-                              <button
-                                type="button"
-                                onClick={() => setSubmitTask(task)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold hover:bg-slate-800"
-                              >
-                                <Send size={11} aria-hidden="true" />
-                                Entregar
-                              </button>
-                            )}
-                          {isStaff && task.submissions && task.submissions.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setGradeTask(task);
-                                setGradeDecision('graded');
-                                setTeacherFeedback(task.submissions?.[0]?.teacher_feedback ?? '');
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-700"
-                            >
-                              <ClipboardCheck size={12} aria-hidden="true" />
-                              Corregir
-                            </button>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })
+                  items.map((task) => (
+                    <KanbanTaskCard
+                      key={task.id}
+                      task={task}
+                      userId={userId}
+                      isStaff={isStaff}
+                      onDownloadAttachment={(taskId, att) => void handleDownloadAttachment(taskId, att)}
+                      onMoveStatus={(taskId, nextStatus) => void handleMoveStatus(taskId, nextStatus)}
+                      onOpenSubmit={setSubmitTask}
+                      onOpenGrade={(target) => {
+                        setGradeTask(target);
+                        setGradeDecision('graded');
+                        setTeacherFeedback(target.submissions?.[0]?.teacher_feedback ?? '');
+                      }}
+                    />
+                  ))
                 )}
               </section>
             );
@@ -521,305 +383,61 @@ export default function KanbanBoard({ userRole, userId }: KanbanBoardProps) {
         </div>
       )}
 
-      {/* Modal crear tarea */}
       {isCreateOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleCreateTask}
-            className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-black text-slate-900">
-                {isStaff ? 'Crear tarea docente' : 'Nueva tarea propia'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setIsCreateOpen(false)}
-                aria-label="Cerrar modal"
-                className="p-1 rounded-lg hover:bg-slate-100"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <input
-                type="text"
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Título de la tarea"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-              />
-              <textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                rows={3}
-                placeholder="Instrucciones o notas..."
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-              />
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {isStaff ? (
-                  loadingAssignable ? (
-                    <div className="px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-500">
-                      Cargando asignaturas...
-                    </div>
-                  ) : assignableSubjects.length === 0 ? (
-                    <div className="sm:col-span-2 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-medium text-amber-900">
-                      No tienes asignaturas asignadas como editor. Solicita al administrador la
-                      propiedad de una asignatura para crear tareas docentes.
-                    </div>
-                  ) : assignableSubjects.length === 1 ? (
-                    <input
-                      type="text"
-                      readOnly
-                      value={assignableSubjects[0].nombre}
-                      aria-label="Asignatura asignada"
-                      className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium text-slate-700"
-                    />
-                  ) : (
-                    <select
-                      required
-                      value={subjectSlug}
-                      onChange={(e) => setSubjectSlug(e.target.value)}
-                      aria-label="Asignatura"
-                      className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
-                    >
-                      <option value="">Selecciona asignatura...</option>
-                      {assignableSubjects.map((s) => (
-                        <option key={s.id} value={s.slug}>
-                          {s.nombre}
-                        </option>
-                      ))}
-                    </select>
-                  )
-                ) : (
-                  <input
-                    type="text"
-                    value={subjectSlug}
-                    onChange={(e) => setSubjectSlug(e.target.value)}
-                    placeholder="Asignatura (opcional)"
-                    className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
-                  />
-                )}
-                <input
-                  type="date"
-                  value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
-                  className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
-                />
-              </div>
-              {isStaff && (
-                <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <select
-                      value={audience}
-                      onChange={(e) => setAudience(e.target.value as TaskAudience)}
-                      aria-label="Destinatarios"
-                      className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
-                    >
-                      <option value="all_subject_students">Todos los alumnos de la asignatura</option>
-                      <option value="specific_student">Alumno específico</option>
-                    </select>
-                    <select
-                      value={gradingMode}
-                      onChange={(e) => setGradingMode(e.target.value as TaskGradingMode)}
-                      aria-label="Modo de calificación"
-                      className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
-                    >
-                      <option value="numeric_10">Nota numérica (1–10)</option>
-                      <option value="pass_fail">Aprobado / Suspenso</option>
-                    </select>
-                  </div>
-
-                  {audience === 'specific_student' && (
-                    <select
-                      required
-                      value={assignedTo}
-                      onChange={(e) => setAssignedTo(e.target.value)}
-                      aria-label="Alumno específico"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
-                    >
-                      <option value="">Selecciona un alumno...</option>
-                      {tenantStudents.map((st) => (
-                        <option key={st.id} value={st.id}>
-                          {st.full_name} ({st.email})
-                        </option>
-                      ))}
-                    </select>
-                  )}
-
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="task-attachments-input"
-                      className="block text-xs font-bold text-slate-700"
-                    >
-                      Adjuntos (PDF, DOCX, PNG, JPG · máx. 10 MB)
-                    </label>
-                    <input
-                      id="task-attachments-input"
-                      type="file"
-                      multiple
-                      accept=".pdf,.docx,.png,.jpg,.jpeg,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg"
-                      onChange={(e) =>
-                        setPendingFiles(e.target.files ? Array.from(e.target.files) : [])
-                      }
-                      className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-slate-100 file:text-slate-800 hover:file:bg-slate-200"
-                    />
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsCreateOpen(false)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={creating || (isStaff && (assignableSubjects.length === 0 || !subjectSlug))}
-                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold disabled:opacity-60"
-              >
-                {creating ? 'Guardando...' : 'Crear tarea'}
-              </button>
-            </div>
-          </form>
-        </div>
+        <KanbanCreateModal
+          isStaff={isStaff}
+          title={title}
+          description={description}
+          subjectSlug={subjectSlug}
+          audience={audience}
+          assignedTo={assignedTo}
+          dueDate={dueDate}
+          gradingMode={gradingMode}
+          assignableSubjects={assignableSubjects}
+          tenantStudents={tenantStudents}
+          loadingAssignable={loadingAssignable}
+          creating={creating}
+          onClose={() => setIsCreateOpen(false)}
+          onSubmit={handleCreateTask}
+          onTitleChange={setTitle}
+          onDescriptionChange={setDescription}
+          onSubjectSlugChange={setSubjectSlug}
+          onAudienceChange={setAudience}
+          onAssignedToChange={setAssignedTo}
+          onDueDateChange={setDueDate}
+          onGradingModeChange={setGradingMode}
+          onPendingFilesChange={setPendingFiles}
+        />
       )}
 
-      {/* Modal entregar tarea */}
       {submitTask && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSubmitTask}
-            className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-black text-slate-900">Entregar tarea</h2>
-              <button
-                type="button"
-                onClick={() => setSubmitTask(null)}
-                aria-label="Cerrar modal"
-                className="p-1 rounded-lg hover:bg-slate-100"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <p className="text-xs font-semibold text-slate-600">{submitTask.title}</p>
-            <textarea
-              value={submissionText}
-              onChange={(e) => setSubmissionText(e.target.value)}
-              rows={4}
-              placeholder="Escribe tu respuesta o comentario de entrega..."
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-            />
-            <input
-              type="url"
-              value={submissionUrl}
-              onChange={(e) => setSubmissionUrl(e.target.value)}
-              placeholder="https://enlace-a-tu-documento (opcional)"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setSubmitTask(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={submitting || (!submissionText.trim() && !submissionUrl.trim())}
-                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold disabled:opacity-60"
-              >
-                {submitting ? 'Enviando...' : 'Confirmar entrega'}
-              </button>
-            </div>
-          </form>
-        </div>
+        <KanbanSubmitModal
+          task={submitTask}
+          submissionText={submissionText}
+          submissionUrl={submissionUrl}
+          submitting={submitting}
+          onClose={() => setSubmitTask(null)}
+          onSubmit={handleSubmitTask}
+          onTextChange={setSubmissionText}
+          onUrlChange={setSubmissionUrl}
+        />
       )}
 
-      {/* Modal calificar tarea */}
       {gradeTask && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleGradeTask}
-            className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-black text-slate-900">Corregir entrega</h2>
-              <button
-                type="button"
-                onClick={() => setGradeTask(null)}
-                aria-label="Cerrar modal"
-                className="p-1 rounded-lg hover:bg-slate-100"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <p className="text-xs font-semibold text-slate-600">{gradeTask.title}</p>
-            <div className="space-y-3">
-              <select
-                value={gradeDecision}
-                onChange={(e) => setGradeDecision(e.target.value as 'graded' | 'needs_revision')}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
-              >
-                <option value="graded">Corregida</option>
-                <option value="needs_revision">Necesita revisión</option>
-              </select>
-
-              {gradeTask.grading_mode === 'numeric_10' ? (
-                <input
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={gradeNumeric}
-                  onChange={(e) => setGradeNumeric(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-                />
-              ) : (
-                <select
-                  value={gradePassFail}
-                  onChange={(e) => setGradePassFail(e.target.value as GradePassFail)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
-                >
-                  <option value="passed">Aprobado</option>
-                  <option value="failed">Suspenso</option>
-                </select>
-              )}
-
-              <textarea
-                value={teacherFeedback}
-                onChange={(e) => setTeacherFeedback(e.target.value)}
-                rows={3}
-                placeholder="Comentarios y feedback para el alumno..."
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setGradeTask(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={grading}
-                className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold disabled:opacity-60"
-              >
-                {grading ? 'Guardando...' : 'Guardar corrección'}
-              </button>
-            </div>
-          </form>
-        </div>
+        <KanbanGradeModal
+          task={gradeTask}
+          gradeDecision={gradeDecision}
+          gradeNumeric={gradeNumeric}
+          gradePassFail={gradePassFail}
+          teacherFeedback={teacherFeedback}
+          grading={grading}
+          onClose={() => setGradeTask(null)}
+          onSubmit={handleGradeTask}
+          onDecisionChange={setGradeDecision}
+          onNumericChange={setGradeNumeric}
+          onPassFailChange={setGradePassFail}
+          onFeedbackChange={setTeacherFeedback}
+        />
       )}
     </div>
   );
