@@ -21,7 +21,6 @@ import {
     GENERIC_PROGRESS_ERROR_MESSAGE,
     type CardQuizQuestion,
 } from "@/lib/domain/lessonProgress";
-import { trackEvent } from "@/lib/domain/tracking";
 import { 
     CheckCircle, 
     PanelLeftClose, 
@@ -229,12 +228,6 @@ const LessonContentViewer: React.FC<LessonContentViewerProps> = ({
                 setProgressNotice(result.message);
                 return;
             }
-
-            trackEvent(newStatus ? "unit_completed" : "unit_uncompleted", {
-                category: "Progreso",
-                docId,
-                unitName
-            });
         } catch {
             setIsCompletedUnit(previousStatus);
             setProgressNotice(GENERIC_PROGRESS_ERROR_MESSAGE);

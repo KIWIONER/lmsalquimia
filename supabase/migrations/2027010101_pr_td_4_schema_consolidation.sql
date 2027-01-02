@@ -48,18 +48,40 @@ RETURNS VOID
 LANGUAGE plpgsql
 AS $$
 DECLARE
+    v_target_schema TEXT;
     v_relid OID;
     v_attnum SMALLINT;
+    v_attnotnull BOOLEAN;
     v_conname TEXT;
     v_constraint_name TEXT := format('fk_%s_%s_auth_users', p_table, p_column);
 BEGIN
-    v_relid := to_regclass(format('%I.%I', p_schema, p_table));
+    -- Idempotencia real: buscar primero la tabla física ('r'/'p') en lmsalquimia
+    -- (por si una ejecución previa ya movió la tabla y dejó una vista en nutricionista).
+    SELECT n.nspname, c.oid
+    INTO v_target_schema, v_relid
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'lmsalquimia'
+      AND c.relname = p_table
+      AND c.relkind IN ('r', 'p');
+
+    IF v_relid IS NULL AND p_schema <> 'lmsalquimia' THEN
+        SELECT n.nspname, c.oid
+        INTO v_target_schema, v_relid
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = p_schema
+          AND c.relname = p_table
+          AND c.relkind IN ('r', 'p');
+    END IF;
+
+    -- Ignorar si no existe o si es una vista ('v')
     IF v_relid IS NULL THEN
         RETURN;
     END IF;
 
-    SELECT a.attnum
-    INTO v_attnum
+    SELECT a.attnum, a.attnotnull
+    INTO v_attnum, v_attnotnull
     FROM pg_attribute a
     WHERE a.attrelid = v_relid
       AND a.attname = p_column
@@ -69,8 +91,21 @@ BEGIN
         RETURN;
     END IF;
 
-    IF p_drop_not_null THEN
-        EXECUTE format('ALTER TABLE %I.%I ALTER COLUMN %I DROP NOT NULL', p_schema, p_table, p_column);
+    IF p_drop_not_null AND v_attnotnull THEN
+        EXECUTE format('ALTER TABLE %I.%I ALTER COLUMN %I DROP NOT NULL', v_target_schema, p_table, p_column);
+    END IF;
+
+    -- Si ya existe una FK a auth.users(id) con ON DELETE SET NULL ('n'), no recrear
+    IF EXISTS (
+        SELECT 1
+        FROM pg_constraint c
+        WHERE c.conrelid = v_relid
+          AND c.contype = 'f'
+          AND c.confrelid = to_regclass('auth.users')
+          AND c.conkey = ARRAY[v_attnum]
+          AND c.confdeltype = 'n'
+    ) THEN
+        RETURN;
     END IF;
 
     FOR v_conname IN
@@ -81,12 +116,12 @@ BEGIN
           AND c.confrelid = to_regclass('auth.users')
           AND c.conkey = ARRAY[v_attnum]
     LOOP
-        EXECUTE format('ALTER TABLE %I.%I DROP CONSTRAINT %I', p_schema, p_table, v_conname);
+        EXECUTE format('ALTER TABLE %I.%I DROP CONSTRAINT %I', v_target_schema, p_table, v_conname);
     END LOOP;
 
     EXECUTE format(
         'ALTER TABLE %I.%I ADD CONSTRAINT %I FOREIGN KEY (%I) REFERENCES auth.users(id) ON DELETE SET NULL',
-        p_schema,
+        v_target_schema,
         p_table,
         v_constraint_name,
         p_column
