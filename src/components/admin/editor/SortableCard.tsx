@@ -17,7 +17,7 @@ export interface SortableCardProps {
   setSelectedCardId: (id: string) => void;
   updateLocalTarjeta: (id: string, fields: Partial<AdminCard>) => void;
   deleteTarjeta: (id: string) => void;
-  onSplitIA: (id: string) => void;
+  onRefineCardWithIA: (id: string) => void;
   previewModes: Record<string, PreviewMode>;
   setPreviewModes: React.Dispatch<React.SetStateAction<Record<string, PreviewMode>>>;
   activeEditorRef: React.MutableRefObject<Editor | null>;
@@ -35,7 +35,7 @@ export const SortableCard = React.forwardRef<HTMLDivElement, SortableCardProps>(
       setSelectedCardId,
       updateLocalTarjeta,
       deleteTarjeta,
-      onSplitIA,
+      onRefineCardWithIA,
       previewModes,
       setPreviewModes,
       activeEditorRef,
@@ -147,7 +147,7 @@ export const SortableCard = React.forwardRef<HTMLDivElement, SortableCardProps>(
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    onSplitIA(t.id);
+                    onRefineCardWithIA(t.id);
                   }}
                   className="p-2 rounded-xl border border-slate-100 bg-slate-50 text-medical-green-600 hover:bg-medical-green-500 hover:text-white transition-all shadow-sm"
                   title="Perfeccionar con IA"

@@ -14,6 +14,7 @@ from config import (
     HOST,
     PORT,
 )
+from routers import cards as cards_router
 from routers import chat as chat_router
 from routers import health as health_router
 from routers import pdf as pdf_router
@@ -24,6 +25,7 @@ from routers.deps import (
     resolve_request_trace_id as _resolve_request_trace_id,
     verify_backend_api_key,
 )
+from services.card_refine_service import refine_single_card
 from services.chat_service import close_default_vector_repo, stream_rag_tutor
 from services.llm_budget import get_default_budget_manager
 from services.quiz_service import generate_adaptive_quiz
@@ -61,6 +63,7 @@ app.include_router(health_router.router)
 app.include_router(quiz_router.router)
 app.include_router(pdf_router.router)
 app.include_router(vector_router.router)
+app.include_router(cards_router.router)
 app.include_router(chat_router.router)
 
 __all__ = [
@@ -71,6 +74,7 @@ __all__ = [
     "_resolve_request_trace_id",
     "generate_adaptive_quiz",
     "get_default_budget_manager",
+    "refine_single_card",
     "stream_rag_tutor",
     "verify_backend_api_key",
 ]

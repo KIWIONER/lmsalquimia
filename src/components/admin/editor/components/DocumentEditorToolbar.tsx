@@ -225,16 +225,31 @@ export function DocumentEditorToolbar({
 
           <div className="flex flex-col items-center justify-center border-l border-slate-100 pl-3">
             <span
+              title={
+                saveStatus === 'unsaved'
+                  ? 'Cambios pendientes de guardar'
+                  : saveStatus === 'saving'
+                    ? 'Guardando...'
+                    : saveStatus === 'saved'
+                      ? 'Guardado'
+                      : saveStatus === 'error'
+                        ? 'Error al guardar'
+                        : 'Sincronizado'
+              }
               className={`w-2.5 h-2.5 rounded-full ${
                 saveStatus === 'saving'
                   ? 'bg-orange-500 animate-pulse'
-                  : saveStatus === 'saved'
-                    ? 'bg-medical-green-500'
-                    : 'bg-slate-200 shadow-inner'
+                  : saveStatus === 'unsaved'
+                    ? 'bg-amber-400 ring-2 ring-amber-200'
+                    : saveStatus === 'saved'
+                      ? 'bg-medical-green-500'
+                      : saveStatus === 'error'
+                        ? 'bg-rose-500'
+                        : 'bg-slate-200 shadow-inner'
               }`}
             />
             <span className="text-[7px] font-bold uppercase text-slate-400 tracking-[0.2em] mt-0.5">
-              Sync
+              {saveStatus === 'unsaved' ? 'Pendiente' : 'Sync'}
             </span>
           </div>
         </div>

@@ -10,6 +10,7 @@ import { useCardActions } from './editor/hooks/useCardActions';
 import { DocumentEditorToolbar } from './editor/components/DocumentEditorToolbar';
 import { DocumentListSidebar } from './editor/components/DocumentListSidebar';
 import { CardPreviewPane } from './editor/components/CardPreviewPane';
+import { RefineCardModal } from './editor/components/RefineCardModal';
 import { PromptModal } from './editor/components/PromptModal';
 
 const EDITOR_STYLES = `
@@ -32,6 +33,10 @@ const EDITOR_STYLES = `
 const DocumentEditor = () => {
   const editor = useDocumentEditor();
   const [activeView, setActiveView] = useState<'editor' | 'requests'>('editor');
+  const [refineCardId, setRefineCardId] = useState<string | null>(null);
+  const refineCard = refineCardId
+    ? editor.tarjetas.find((t) => t.id === refineCardId) ?? null
+    : null;
   const actions = useCardActions({
     selectedDoc: editor.selectedDoc,
     tarjetas: editor.tarjetas,
@@ -186,7 +191,7 @@ const DocumentEditor = () => {
             onSelectCard={editor.handleSelectCard}
             onUpdateLocalTarjeta={actions.updateLocalTarjeta}
             onDeleteCard={actions.handleDeleteCard}
-            onPerfectCardWithIA={actions.handlePerfectCardWithIA}
+            onRefineCardWithIA={(id) => setRefineCardId(id)}
             onPersistCardOrder={actions.persistCardOrder}
           />
         </div>
@@ -195,6 +200,14 @@ const DocumentEditor = () => {
         <style dangerouslySetInnerHTML={{ __html: EDITOR_STYLES }} />
 
         <PromptModal promptModal={editor.promptModal} />
+
+        <RefineCardModal
+          isOpen={Boolean(refineCard)}
+          documentoId={editor.selectedDoc?.id ?? null}
+          card={refineCard}
+          onClose={() => setRefineCardId(null)}
+          onApply={actions.applyCardRefinementLocal}
+        />
 
         <DatasetViewerModal
           isOpen={editor.isDatasetModalOpen}
