@@ -212,9 +212,11 @@ def assess_ocr_quality(text: str) -> dict:
     # 2. Secuencias raras de MAYÚSCULAS cortas incrustadas en mitad de frase (ej. "como LEO conjunto")
     mid_sentence_caps = re.findall(r"(?<=[a-záéíóúñ]\s)[A-ZÁÉÍÓÚÑ]{2,5}(?=\s+[a-záéíóúñ])", raw)
     allowed_acronyms = {
-        "ATP", "ADN", "ARN", "IMC", "GET", "GEB", "OMS", "FDA", "UE", "PH",
-        "HTST", "UHT", "LDL", "HDL", "VLDL", "DHA", "EPA", "UI", "IV", "II", "III",
-        "DE", "LA", "EL", "EN", "NO", "SI", "UN",
+        "ATP", "ADN", "ARN", "DNA", "RNA", "IMC", "BMI", "GET", "GEB", "TMB",
+        "OMS", "WHO", "FAO", "EFSA", "FDA", "RDA", "KCAL", "UE", "EU", "PH", "UV",
+        "HTST", "UHT", "LDL", "HDL", "VLDL", "DHA", "EPA", "UI", "B12",
+        "ISO", "HACCP", "APPCC", "CODEX", "BOE", "MAP",
+        "IV", "II", "III", "VI", "DE", "LA", "EL", "EN", "NO", "SI", "UN",
     }
     suspicious_caps = [tok for tok in mid_sentence_caps if tok not in allowed_acronyms]
     if suspicious_caps:
@@ -242,7 +244,7 @@ def assess_ocr_quality(text: str) -> dict:
         reasons.append("corrupt_ocr_phrase")
 
     score = round(max(0.0, 1.0 - penalty), 2)
-    needs_review = score < 0.75 or bool(reasons)
+    needs_review = score < 0.75
     return {
         "score": score,
         "needs_review": needs_review,
