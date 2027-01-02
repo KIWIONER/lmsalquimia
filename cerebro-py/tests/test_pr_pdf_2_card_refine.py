@@ -233,3 +233,38 @@ def test_refine_endpoint_propagates_400_on_injection_and_429_on_budget(
     )
     assert res_429.status_code == 429
     assert res_429.headers.get("Retry-After") == "60"
+
+
+def test_refine_single_card_works_without_pymupdf():
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    cerebro_dir = Path(__file__).resolve().parents[1]
+    script = (
+        "import asyncio, json, sys\n"
+        f"sys.path.insert(0, r'{cerebro_dir}')\n"
+        "sys.modules['pymupdf'] = None\n"
+        "from schemas.card_refine import CardRefineRequest\n"
+        "from services.card_refine_service import refine_single_card\n"
+        "from services.llm_router import create_router_for_mode\n"
+        "async def fake_llm(provider, model, req):\n"
+        "    return {'text': json.dumps({'titulo': 'Nutrición base', 'contenido_markdown': 'La glucosa aporta 4 kcal/g.'}), 'input_tokens': 10, 'output_tokens': 10}\n"
+        "class FakeRes:\n"
+        "    allowed = True; state = 'normal'; retry_after_s = 0; reserved_tokens = 1; day_key = '20270102'; user_key = 'u'; global_key = 'g'; ttl_s = 60; user_incremented = False; global_incremented = False\n"
+        "class FakeCfg:\n"
+        "    enabled = False\n"
+        "class FakeMgr:\n"
+        "    config = FakeCfg()\n"
+        "    async def reserve(self, *a, **kw): return FakeRes()\n"
+        "    async def reconcile(self, *a, **kw): return None\n"
+        "res = asyncio.run(refine_single_card(\n"
+        "    CardRefineRequest(tenant_id='t1', titulo='1.1 Nutrición', contenido='La glucosa aporta 4 kcal/g.', action='fix_ocr'),\n"
+        "    router=create_router_for_mode(mode='prod_api', provider_caller=fake_llm),\n"
+        "    budget_manager=FakeMgr(),\n"
+        "))\n"
+        "assert res.success is True\n"
+        "assert 'pymupdf' not in sys.modules or sys.modules['pymupdf'] is None\n"
+    )
+    probe = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
+    assert probe.returncode == 0, f"stderr={probe.stderr}\nstdout={probe.stdout}"
