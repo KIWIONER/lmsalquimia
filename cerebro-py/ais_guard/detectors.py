@@ -18,6 +18,15 @@ BEARER_SCRUB_RE = re.compile(r"(?i)bearer\s+[A-Za-z0-9._~+/=-]+")
 SECRET_KV_SCRUB_RE = re.compile(
     r"(?i)(['\"]?(?:x-api-key|api_key|apikey|token|secret)['\"]?\s*[:=]\s*['\"]?)([^'\"&\s,;}]+)"
 )
+try:
+    from services.guardrails import (
+        _EMAIL_PII_RE as EMAIL_PII_RE,
+        _PHONE_PII_RE as PHONE_PII_RE,
+    )
+except ImportError:
+    EMAIL_PII_RE = re.compile(r"\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b")
+    PHONE_PII_RE = re.compile(r"(?<!\w)(?:\+\d{1,3}[\s-]?)?(?:\d[\s-]?){9,13}(?!\w)")
+
 _UUID_RE = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
@@ -75,9 +84,11 @@ def sanitize_edge_request_id(raw_value: str | None) -> str:
 
 
 def scrub_payload(value: str, max_len: int = 512) -> str:
-    """Remove Bearer tokens and secret query/payload values, collapse newlines, and truncate."""
+    """Remove Bearer tokens, secrets, obvious PII (emails/phones), collapse newlines, and truncate."""
     cleaned = BEARER_SCRUB_RE.sub("Bearer [REDACTED]", value or "")
     cleaned = SECRET_KV_SCRUB_RE.sub(r"\1[REDACTED]", cleaned)
+    cleaned = EMAIL_PII_RE.sub("[EMAIL_REDACTED]", cleaned)
+    cleaned = PHONE_PII_RE.sub("[PHONE_REDACTED]", cleaned)
     cleaned = cleaned.replace("\r", " ").replace("\n", " ")
     if len(cleaned) > max_len:
         return cleaned[:max_len]
