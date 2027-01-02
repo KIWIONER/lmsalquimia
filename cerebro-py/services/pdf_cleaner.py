@@ -2,9 +2,13 @@
 Módulo de Limpieza Geométrica y Normalización Textual de PDFs.
 LMS Alquimia - Fase 2: Extracción y Limpieza de Ruido Editorial.
 """
-import re
+from __future__ import annotations
 
-import pymupdf
+import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import pymupdf
 
 
 def clean_unicode_artifacts(text: str) -> str:
@@ -118,6 +122,8 @@ def crop_page_margins(page: pymupdf.Page, top_margin_pct: float = 0.08, bottom_m
     :param bottom_margin_pct: Porcentaje inferior a ignorar (default: 8%).
     :return: Texto extraído del área útil (rectángulo central).
     """
+    import pymupdf
+
     rect = page.rect
     total_height = rect.height
 

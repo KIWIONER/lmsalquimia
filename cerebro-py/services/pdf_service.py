@@ -1,9 +1,12 @@
+from __future__ import annotations
+
 import re
 from collections import Counter
 from statistics import median
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
-import pymupdf
+if TYPE_CHECKING:
+    import pymupdf
 
 from services.pdf_cleaner import clean_unicode_artifacts, is_non_pedagogical_page
 from services.translator import translate_gl_to_es
@@ -464,6 +467,8 @@ def extract_cards_from_pdf_bytes(
     - Elimina cabeceras/pies repetidos y números de página.
     - Opcionalmente normaliza gallego -> castellano mediante translator.py.
     """
+    import pymupdf
+
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     try:
         body_size = _compute_document_body_size(doc)
