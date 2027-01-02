@@ -22,7 +22,11 @@ from config import (
 )
 from schemas.llm import LLMRouterRequest
 from services.embedding_client import EmbeddingUnavailableError
-from services.guardrails import detect_prompt_injection, sanitize_llm_output
+from services.guardrails import (
+    detect_prompt_injection,
+    sanitize_llm_output,
+    strip_hidden_pdf_markup,
+)
 from services.llm_budget import BudgetReservation, LLMBudgetExceededError, get_default_budget_manager
 from services.llm_router import LLMRouter, create_router_for_mode
 from services.observability import default_observer, hash_telemetry_id
@@ -204,7 +208,32 @@ def _escape_postgrest_like(value: str) -> str:
     return escaped
 
 
-async def _fetch_supabase_context(query: str, *, tenant_id: Optional[str] = None) -> str:
+def _sanitize_rag_chunk(
+    text: str,
+    *,
+    source: str,
+    trace_id: Optional[str] = None,
+) -> str:
+    """Elimina markup oculto/invisible y descarta chunks con prompt injection indirecto."""
+    cleaned = strip_hidden_pdf_markup(text or "")
+    if not cleaned:
+        return ""
+    if detect_prompt_injection(cleaned):
+        logger.warning(
+            "RAG chunk descartado por prompt injection indirecto (source=%s trace_id=%s)",
+            source,
+            trace_id or "none",
+        )
+        return ""
+    return cleaned
+
+
+async def _fetch_supabase_context(
+    query: str,
+    *,
+    tenant_id: Optional[str] = None,
+    trace_id: Optional[str] = None,
+) -> str:
     clean_tenant = (tenant_id or "").strip()
     if not clean_tenant:
         return ""
@@ -236,9 +265,20 @@ async def _fetch_supabase_context(query: str, *, tenant_id: Optional[str] = None
                     and i["documentos"].get("estado") == "publicado"
                     and i["documentos"].get("tenant_id") == clean_tenant
                 ]
-                return " ".join(
-                    [_truncate_at_boundary(i.get("contenido", ""), 220) for i in items if i.get("contenido")]
-                )
+                sanitized_chunks = [
+                    chunk
+                    for chunk in (
+                        _sanitize_rag_chunk(
+                            i.get("contenido", ""),
+                            source="supabase_fallback",
+                            trace_id=trace_id,
+                        )
+                        for i in items
+                        if i.get("contenido")
+                    )
+                    if chunk
+                ]
+                return " ".join(_truncate_at_boundary(chunk, 220) for chunk in sanitized_chunks)
     except Exception:
         pass
     return ""
@@ -410,8 +450,17 @@ async def _fetch_unit_outline_from_supabase(
         lines: list[str] = []
         total_chars = 0
         for idx, item in enumerate(published, start=1):
-            titulo = str(item.get("titulo") or f"Apartado {idx}").strip()
-            resumen = _truncate_at_boundary(str(item.get("contenido") or ""), 120)
+            titulo = _sanitize_rag_chunk(
+                str(item.get("titulo") or f"Apartado {idx}").strip(),
+                source="supabase_outline_title",
+            )
+            if not titulo:
+                continue
+            raw_contenido = _sanitize_rag_chunk(
+                str(item.get("contenido") or ""),
+                source="supabase_outline_body",
+            )
+            resumen = _truncate_at_boundary(raw_contenido, 120) if raw_contenido else ""
             line = f"{idx}. {titulo}: {resumen}" if resumen else f"{idx}. {titulo}"
             if total_chars + len(line) > 6000:
                 # Si se alcanza el límite de resumen, seguir incluyendo solo los títulos para no perder tarjetas
@@ -511,7 +560,22 @@ async def stream_rag_tutor(
                 yield f"data: {json.dumps({'citations': []})}\n\n"
                 yield "data: [DONE]\n\n"
                 return
-            rag_context = clean_card_text
+            sanitized_card = _sanitize_rag_chunk(
+                clean_card_text,
+                source="card_text",
+                trace_id=trace_id,
+            )
+            if not sanitized_card:
+                await _release_pending_reservation()
+                msg = (
+                    "El contenido de la tarjeta contiene instrucciones no permitidas y no puede procesarse "
+                    "de forma segura. Revisa el texto de la tarjeta e inténtalo de nuevo."
+                )
+                yield f"data: {json.dumps({'token': msg})}\n\n"
+                yield f"data: {json.dumps({'citations': []})}\n\n"
+                yield "data: [DONE]\n\n"
+                return
+            rag_context = sanitized_card
         else:
             repo = vector_repo if vector_repo is not None else get_default_vector_repo()
             filters: dict[str, str] = {"tenant_id": clean_tenant}
@@ -552,19 +616,38 @@ async def stream_rag_tutor(
                         tenant_id=clean_tenant,
                         asignatura_id=clean_asignatura_id,
                     )
-                # Descarte defensivo: nunca incluir puntos de otro tenant ni sin estado='publicado'
-                safe_hits = [
-                    h
-                    for h in hits
-                    if h.get("tenant_id") == clean_tenant
-                    and (include_drafts or h.get("estado") == "publicado")
-                    and h.get("contenido_markdown")
-                ]
+                # Descarte defensivo: nunca incluir puntos de otro tenant, sin estado='publicado' o con prompt injection
+                safe_hits = []
+                sanitized_chunks = []
+                for h in hits:
+                    if (
+                        h.get("tenant_id") != clean_tenant
+                        or (not include_drafts and h.get("estado") != "publicado")
+                        or not h.get("contenido_markdown")
+                    ):
+                        continue
+                    clean_chunk = _sanitize_rag_chunk(
+                        str(h["contenido_markdown"]),
+                        source="qdrant",
+                        trace_id=trace_id,
+                    )
+                    if not clean_chunk:
+                        continue
+                    safe_hits.append(h)
+                    sanitized_chunks.append(clean_chunk)
                 citations = _extract_citations(safe_hits)
-                rag_context = "\n".join(h["contenido_markdown"] for h in safe_hits)
+                rag_context = "\n".join(sanitized_chunks)
 
             if not rag_context and not include_drafts and not active_asignatura:
-                rag_context = await _fetch_supabase_context(query, tenant_id=clean_tenant)
+                supa_ctx = await _fetch_supabase_context(
+                    query,
+                    tenant_id=clean_tenant,
+                )
+                rag_context = _sanitize_rag_chunk(
+                    supa_ctx,
+                    source="supabase_fallback",
+                    trace_id=trace_id,
+                )
 
         full_response = ""
         has_any_provider = bool(

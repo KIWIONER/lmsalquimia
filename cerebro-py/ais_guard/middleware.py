@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import collections
 import hashlib
+import hmac
 import json
 import logging
+import os
+import secrets
 import time
 import uuid
 from datetime import datetime, timezone
@@ -58,10 +62,78 @@ def is_excluded_path(path: str, excluded_paths: tuple[str, ...]) -> bool:
     return False
 
 
-def _hash_ip(effective_ip: str) -> str:
+_EPHEMERAL_HASH_SECRET: bytes | None = None
+_EPHEMERAL_SECRET_WARNED = False
+
+
+def _resolve_hash_secret(secret: str | bytes | None = None) -> bytes:
+    """Return HMAC key from argument, AIS_HASH_SECRET env var, or a per-process CSPRNG fallback."""
+    global _EPHEMERAL_HASH_SECRET, _EPHEMERAL_SECRET_WARNED
+    if secret:
+        return secret if isinstance(secret, bytes) else secret.encode("utf-8", errors="ignore")
+    env_secret = os.getenv("AIS_HASH_SECRET", "").strip()
+    if env_secret:
+        return env_secret.encode("utf-8", errors="ignore")
+    if _EPHEMERAL_HASH_SECRET is None:
+        _EPHEMERAL_HASH_SECRET = secrets.token_bytes(32)
+        if not _EPHEMERAL_SECRET_WARNED:
+            _EPHEMERAL_SECRET_WARNED = True
+            logger.warning(
+                "ais_guard AIS_HASH_SECRET no configurado; usando secreto HMAC efímero por proceso."
+            )
+    return _EPHEMERAL_HASH_SECRET
+
+
+def _hash_ip(effective_ip: str, secret: str | bytes | None = None) -> str:
     raw = (effective_ip or "unknown").strip() or "unknown"
-    digest = hashlib.sha256(raw.encode("utf-8", errors="ignore")).hexdigest()[:16]
+    key = _resolve_hash_secret(secret)
+    digest = hmac.new(key, raw.encode("utf-8", errors="ignore"), hashlib.sha256).hexdigest()[:16]
     return f"ip:{digest}"
+
+
+def _is_expensive_route(path: str, prefixes: tuple[str, ...]) -> bool:
+    normalized = path or "/"
+    for raw_prefix in prefixes:
+        prefix = raw_prefix.strip()
+        if not prefix:
+            continue
+        if normalized == prefix or normalized.startswith(f"{prefix}/") or normalized.startswith(prefix):
+            return True
+    return False
+
+
+class InMemoryRateLimiter:
+    """Lightweight bounded sliding-window fallback limiter when Redis is unavailable."""
+
+    def __init__(self, *, max_keys: int = 2048) -> None:
+        self._max_keys = max(16, int(max_keys))
+        self._buckets: dict[str, collections.deque[float]] = {}
+
+    def allow(self, key: str, *, limit: int, window_s: int) -> tuple[bool, int]:
+        now = time.monotonic()
+        window = max(1, int(window_s))
+        cutoff = now - window
+        bucket = self._buckets.get(key)
+        if bucket is None:
+            if len(self._buckets) >= self._max_keys:
+                # Evict oldest inserted key to keep memory strictly bounded.
+                oldest_key = next(iter(self._buckets))
+                self._buckets.pop(oldest_key, None)
+            bucket = collections.deque()
+            self._buckets[key] = bucket
+
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+
+        if len(bucket) >= max(1, int(limit)):
+            retry_after = max(1, int(window - (now - bucket[0])) + 1)
+            return False, retry_after
+
+        bucket.append(now)
+        return True, 0
+
+    def reset(self) -> None:
+        self._buckets.clear()
 
 
 def _extract_subject(request: Request, effective_ip: str, cookie_names: tuple[str, ...]) -> str:
@@ -92,6 +164,49 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
         self._external_redis = redis_client
         self._lazy_redis: Any | None = None
         self._missing_redis_warned = False
+        self._local_limiter = InMemoryRateLimiter()
+
+    def _apply_local_fallback(
+        self,
+        request: Request,
+        *,
+        path: str,
+        route: str,
+        subject: str,
+        trace_id: str,
+        is_shadow: bool,
+    ) -> Response | None:
+        """Apply conservative local fallback protection on expensive routes when Redis is unavailable."""
+        cfg = self.config
+        if not cfg.local_fallback_enabled:
+            return None
+        if not _is_expensive_route(path, cfg.expensive_route_prefixes):
+            return None
+        if cfg.mode == "enforce" and cfg.local_fallback_fail_closed_expensive:
+            return self._fail_closed_response(trace_id)
+
+        allowed, retry_after = self._local_limiter.allow(
+            f"{route}:{subject}",
+            limit=cfg.local_fallback_rl_limit,
+            window_s=cfg.local_fallback_rl_window_s,
+        )
+        if allowed:
+            return None
+
+        would = "local_fallback_rate_limit"
+        request.state.would_action = would
+        if is_shadow:
+            return None
+        request.state.ais_action = would
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Local fallback rate limit exceeded while security backend is unavailable."},
+            headers={
+                "X-AIS-Action": would,
+                "X-Trace-Id": trace_id,
+                "Retry-After": str(max(1, retry_after)),
+            },
+        )
 
     def _get_redis(self) -> Any:
         if self._external_redis is not None:
@@ -154,9 +269,13 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
         untrusted_payload: str = "",
         edge_request_id: str = "",
     ) -> None:
-        event_ip = _hash_ip(effective_ip) if self.config.hash_ip_in_events else (effective_ip or "unknown")
+        event_ip = (
+            _hash_ip(effective_ip, secret=self.config.hash_secret)
+            if self.config.hash_ip_in_events
+            else (effective_ip or "unknown")
+        )
         event_subject = (
-            _hash_ip(effective_ip)
+            _hash_ip(effective_ip, secret=self.config.hash_secret)
             if (self.config.hash_ip_in_events and subject.startswith("ip:"))
             else subject
         )
@@ -295,6 +414,16 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
             request.state.ais_fail_open_triggered = True
             if cfg.mode == "enforce" and not cfg.fail_open:
                 return self._fail_closed_response(trace_id)
+            fallback_resp = self._apply_local_fallback(
+                request,
+                path=path,
+                route=route,
+                subject=subject,
+                trace_id=trace_id,
+                is_shadow=is_shadow,
+            )
+            if fallback_resp is not None:
+                return fallback_resp
             response = await call_next(request)
             response.headers["X-Trace-Id"] = trace_id
             return response
@@ -310,6 +439,16 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
             )
             request.state.ais_fail_open_triggered = True
             if cfg.fail_open:
+                fallback_resp = self._apply_local_fallback(
+                    request,
+                    path=path,
+                    route=route,
+                    subject=subject,
+                    trace_id=trace_id,
+                    is_shadow=is_shadow,
+                )
+                if fallback_resp is not None:
+                    return fallback_resp
                 response = await call_next(request)
                 response.headers["X-Trace-Id"] = trace_id
                 return response
@@ -439,8 +578,19 @@ class AISGuardMiddleware(BaseHTTPMiddleware):
                 op_name="lua_hot_path",
                 default=(1, "allow", "allow", 0, 0),
             )
-            if lua_failed and not cfg.fail_open:
-                return self._fail_closed_response(trace_id)
+            if lua_failed:
+                if not cfg.fail_open:
+                    return self._fail_closed_response(trace_id)
+                fallback_resp = self._apply_local_fallback(
+                    request,
+                    path=path,
+                    route=route,
+                    subject=subject,
+                    trace_id=trace_id,
+                    is_shadow=is_shadow,
+                )
+                if fallback_resp is not None:
+                    return fallback_resp
 
             allowed_flag, action, would_action, emit_slow, retry_after = lua_res
 

@@ -9,6 +9,19 @@ from services.vector_repository import InMemoryVectorRepository
 client = TestClient(app)
 
 
+@pytest.fixture(autouse=True)
+def _reset_ais_local_fallback():
+    mw = getattr(app, "middleware_stack", None)
+    seen: set[int] = set()
+    while mw is not None and id(mw) not in seen:
+        seen.add(id(mw))
+        limiter = getattr(mw, "_local_limiter", None)
+        if limiter is not None and hasattr(limiter, "reset"):
+            limiter.reset()
+        mw = getattr(mw, "app", None)
+    yield
+
+
 def test_m2m_auth_rejects_missing_or_invalid_key(monkeypatch):
     monkeypatch.setenv("ALQUIMIA_BACKEND_API_KEY", "super-secret-backend-key-32-chars")
     res = client.post("/api/chat", json={"query": "hola"})

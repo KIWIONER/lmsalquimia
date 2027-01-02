@@ -15,6 +15,13 @@ DEFAULT_EXCLUDED_PATHS: tuple[str, ...] = (
     "/openapi.json",
     "/redoc",
 )
+DEFAULT_EXPENSIVE_ROUTE_PREFIXES: tuple[str, ...] = (
+    "/api/chat",
+    "/api/quiz",
+    "/api/pdf",
+    "/api/cards/refine",
+    "/api/vector/index",
+)
 DEFAULT_WORKER_PROTECTED_ROUTES: tuple[str, ...] = (
     "/api/chat",
     "/api/chat/stream",
@@ -126,7 +133,15 @@ class AISGuardConfig:
     # Telemetry / correlation metadata (100% agnostic, env-driven)
     deploy_sha: str = ""
     edge_request_id_header: str = ""
-    hash_ip_in_events: bool = False
+    hash_ip_in_events: bool = True
+    hash_secret: str = ""
+
+    # Lightweight in-memory fallback when Redis is down or unconfigured
+    local_fallback_enabled: bool = True
+    local_fallback_rl_limit: int = 10
+    local_fallback_rl_window_s: int = 10
+    expensive_route_prefixes: tuple[str, ...] = DEFAULT_EXPENSIVE_ROUTE_PREFIXES
+    local_fallback_fail_closed_expensive: bool = False
 
     # Redis Stream telemetry settings
     events_stream_key: str = "ais:events"
@@ -190,6 +205,13 @@ class AISGuardConfig:
             (self.edge_request_id_header or "").strip().lower(),
         )
         object.__setattr__(self, "events_maxlen", max(1, int(self.events_maxlen)))
+        object.__setattr__(self, "local_fallback_rl_limit", max(1, int(self.local_fallback_rl_limit)))
+        object.__setattr__(self, "local_fallback_rl_window_s", max(1, int(self.local_fallback_rl_window_s)))
+        object.__setattr__(
+            self,
+            "expensive_route_prefixes",
+            tuple(p.strip() for p in self.expensive_route_prefixes if p.strip()),
+        )
         object.__setattr__(self, "sample_per_group", validate_sample_per_group(int(self.sample_per_group)))
         object.__setattr__(self, "batch_max", max(1, int(self.batch_max)))
 
@@ -289,7 +311,19 @@ class AISGuardConfig:
             trust_proxy_headers=_parse_bool(os.getenv("AIS_TRUST_PROXY_HEADERS"), False),
             deploy_sha=os.getenv("AIS_DEPLOY_SHA", "").strip() or os.getenv("VERCEL_GIT_COMMIT_SHA", "").strip(),
             edge_request_id_header=os.getenv("AIS_EDGE_REQUEST_ID_HEADER", ""),
-            hash_ip_in_events=_parse_bool(os.getenv("AIS_HASH_IP_IN_EVENTS"), False),
+            hash_ip_in_events=_parse_bool(os.getenv("AIS_HASH_IP_IN_EVENTS"), True),
+            hash_secret=os.getenv("AIS_HASH_SECRET", "").strip(),
+            local_fallback_enabled=_parse_bool(os.getenv("AIS_LOCAL_FALLBACK_ENABLED"), True),
+            local_fallback_rl_limit=_parse_int(os.getenv("AIS_LOCAL_FALLBACK_RL_LIMIT"), 10, min_value=1),
+            local_fallback_rl_window_s=_parse_int(os.getenv("AIS_LOCAL_FALLBACK_RL_WINDOW_S"), 10, min_value=1),
+            expensive_route_prefixes=_parse_csv(
+                os.getenv("AIS_EXPENSIVE_ROUTE_PREFIXES"),
+                DEFAULT_EXPENSIVE_ROUTE_PREFIXES,
+            ),
+            local_fallback_fail_closed_expensive=_parse_bool(
+                os.getenv("AIS_LOCAL_FALLBACK_FAIL_CLOSED_EXPENSIVE"),
+                False,
+            ),
             events_stream_key=os.getenv("AIS_EVENTS_STREAM_KEY", "ais:events"),
             events_maxlen=_parse_int(os.getenv("AIS_EVENTS_MAXLEN"), 1000, min_value=1),
             sample_per_group=validate_sample_per_group(

@@ -214,6 +214,112 @@ def utc_day_and_ttl(now: datetime | None = None) -> tuple[str, int, int]:
     return day_key, until_midnight + 3600, until_midnight
 
 
+class _InMemoryBudgetFallback:
+    """Bounded per-process UTC day token counter used when Redis is unavailable."""
+
+    def __init__(self, *, max_keys: int = 2048) -> None:
+        self._max_keys = max(16, int(max_keys))
+        self._counters: dict[str, int] = {}
+
+    def _evict_if_needed(self, key: str) -> None:
+        if key not in self._counters and len(self._counters) >= self._max_keys:
+            oldest_key = next(iter(self._counters))
+            self._counters.pop(oldest_key, None)
+
+    def reserve(
+        self,
+        *,
+        day_key: str,
+        user_key: str,
+        global_key: str,
+        est: int,
+        user_limit: int,
+        global_limit: int,
+        soft_threshold: int,
+        soft_block_anon: bool,
+        is_anon: bool,
+        ttl_s: int,
+        retry_after_s: int,
+    ) -> BudgetReservation:
+        # Drop stale day keys opportunistically.
+        stale_keys = [k for k in self._counters if day_key not in k]
+        for k in stale_keys:
+            self._counters.pop(k, None)
+
+        user_total = self._counters.get(user_key, 0)
+        global_total = self._counters.get(global_key, 0)
+
+        if user_limit > 0 and (user_total + est) > user_limit:
+            return BudgetReservation(
+                allowed=False,
+                state="exhausted",
+                reserved_tokens=0,
+                day_key=day_key,
+                user_key=user_key,
+                global_key=global_key,
+                ttl_s=ttl_s,
+                retry_after_s=retry_after_s,
+                reason="local_fallback_user_quota_exceeded",
+            )
+        if global_limit > 0 and (global_total + est) > global_limit:
+            return BudgetReservation(
+                allowed=False,
+                state="exhausted",
+                reserved_tokens=0,
+                day_key=day_key,
+                user_key=user_key,
+                global_key=global_key,
+                ttl_s=ttl_s,
+                retry_after_s=retry_after_s,
+                reason="local_fallback_global_quota_exceeded",
+            )
+        if global_limit > 0 and soft_block_anon and is_anon and (global_total + est) >= soft_threshold:
+            return BudgetReservation(
+                allowed=False,
+                state="exhausted",
+                reserved_tokens=0,
+                day_key=day_key,
+                user_key=user_key,
+                global_key=global_key,
+                ttl_s=ttl_s,
+                retry_after_s=retry_after_s,
+                reason="local_fallback_anonymous_soft_blocked",
+            )
+
+        user_inc = False
+        global_inc = False
+        state = "normal"
+        if user_limit > 0:
+            self._evict_if_needed(user_key)
+            self._counters[user_key] = user_total + est
+            user_inc = True
+        if global_limit > 0:
+            self._evict_if_needed(global_key)
+            new_global = global_total + est
+            self._counters[global_key] = new_global
+            global_inc = True
+            if new_global >= soft_threshold:
+                state = "degraded_soft"
+
+        return BudgetReservation(
+            allowed=True,
+            state=state,
+            reserved_tokens=est,
+            day_key=day_key,
+            user_key=user_key,
+            global_key=global_key,
+            ttl_s=ttl_s,
+            reason="local_fallback_ok",
+            user_incremented=user_inc,
+            global_incremented=global_inc,
+        )
+
+    def adjust(self, key: str, delta: int) -> None:
+        if key not in self._counters:
+            return
+        self._counters[key] = max(0, self._counters[key] + delta)
+
+
 class LLMBudgetManager:
     """Manages per-user and global daily token budgets with fail-open Redis semantics."""
 
@@ -227,6 +333,7 @@ class LLMBudgetManager:
         self._external_redis = redis_client
         self._lazy_redis: Any | None = None
         self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._local_fallback = _InMemoryBudgetFallback()
 
     def _get_redis(self) -> Any | None:
         if self._external_redis is not None:
@@ -345,18 +452,22 @@ class LLMBudgetManager:
                 ttl_s=ttl_s,
             )
 
+        is_anon = (user_id or "anonymous").strip().lower() in ("", "anonymous")
         redis = self._get_redis()
         if redis is None:
             if self.config.fail_open:
-                return BudgetReservation(
-                    allowed=True,
-                    state="normal",
-                    reserved_tokens=0,
+                return self._local_fallback.reserve(
                     day_key=day_key,
                     user_key=user_key,
                     global_key=global_key,
+                    est=est,
+                    user_limit=self.config.user_daily_token_limit,
+                    global_limit=self.config.global_daily_token_limit,
+                    soft_threshold=self.config.global_soft_threshold,
+                    soft_block_anon=self.config.soft_block_anonymous,
+                    is_anon=is_anon,
                     ttl_s=ttl_s,
-                    reason="redis_unconfigured_fail_open",
+                    retry_after_s=retry_after_s,
                 )
             return BudgetReservation(
                 allowed=False,
@@ -370,7 +481,6 @@ class LLMBudgetManager:
                 reason="redis_unavailable",
             )
 
-        is_anon = (user_id or "anonymous").strip().lower() in ("", "anonymous")
         raw, failed = await self._run(
             lambda: self._eval_reserve_lua(
                 redis,
@@ -385,15 +495,18 @@ class LLMBudgetManager:
         )
         if failed or not raw or len(raw) < 5:
             if self.config.fail_open:
-                return BudgetReservation(
-                    allowed=True,
-                    state="normal",
-                    reserved_tokens=0,
+                return self._local_fallback.reserve(
                     day_key=day_key,
                     user_key=user_key,
                     global_key=global_key,
+                    est=est,
+                    user_limit=self.config.user_daily_token_limit,
+                    global_limit=self.config.global_daily_token_limit,
+                    soft_threshold=self.config.global_soft_threshold,
+                    soft_block_anon=self.config.soft_block_anonymous,
+                    is_anon=is_anon,
                     ttl_s=ttl_s,
-                    reason="redis_error_fail_open",
+                    retry_after_s=retry_after_s,
                 )
             return BudgetReservation(
                 allowed=False,
@@ -450,11 +563,17 @@ class LLMBudgetManager:
         if actual_tokens is None:
             # Provider did not return usage: keep conservative estimate.
             return
-        redis = self._get_redis()
-        if redis is None:
-            return
         delta = max(0, int(actual_tokens)) - reservation.reserved_tokens
         if delta == 0:
+            return
+        if reservation.reason == "local_fallback_ok":
+            if reservation.user_incremented:
+                self._local_fallback.adjust(reservation.user_key, delta)
+            if reservation.global_incremented:
+                self._local_fallback.adjust(reservation.global_key, delta)
+            return
+        redis = self._get_redis()
+        if redis is None:
             return
         if reservation.user_incremented:
             await self._adjust_floor(redis, reservation.user_key, delta, reservation.ttl_s)
