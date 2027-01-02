@@ -53,7 +53,7 @@ interface CardPreviewPaneProps {
   onSelectCard: (id: string) => void;
   onUpdateLocalTarjeta: (id: string, fields: Partial<AdminCard>) => void;
   onDeleteCard: (id: string) => void;
-  onPerfectCardWithIA: (id: string) => void;
+  onRefineCardWithIA: (id: string) => void;
   onPersistCardOrder: (newTs: AdminCard[]) => Promise<void>;
 }
 
@@ -94,7 +94,7 @@ export function CardPreviewPane({
   onSelectCard,
   onUpdateLocalTarjeta,
   onDeleteCard,
-  onPerfectCardWithIA,
+  onRefineCardWithIA,
   onPersistCardOrder,
 }: CardPreviewPaneProps) {
   const activeAdminCard = tarjetas.find((t) => t.id === selectedCardId) || tarjetas[0];
@@ -350,7 +350,7 @@ export function CardPreviewPane({
                         setSelectedCardId={setSelectedCardId}
                         updateLocalTarjeta={onUpdateLocalTarjeta}
                         deleteTarjeta={onDeleteCard}
-                        onSplitIA={onPerfectCardWithIA}
+                        onRefineCardWithIA={onRefineCardWithIA}
                         previewModes={previewModes}
                         setPreviewModes={setPreviewModes}
                         activeEditorRef={activeEditorRef}

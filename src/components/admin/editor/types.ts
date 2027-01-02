@@ -38,7 +38,7 @@ export interface PromptModalState {
   onCancel?: () => void;
 }
 
-export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+export type SaveStatus = 'idle' | 'unsaved' | 'saving' | 'saved' | 'error';
 export type NavLevel = 'asignaturas' | 'unidades' | 'temas';
 export type ResizingMode = 'nav' | 'pdf' | null;
 export type AdminRole = 'admin' | 'teacher';

@@ -143,6 +143,18 @@ export function useCardActions({
     [postAdminApi, setSaveStatus, setTarjetas]
   );
 
+  const applyCardRefinementLocal = useCallback(
+    (id: string, fields: Partial<AdminCard>) => {
+      if (autosaveTimers.current[id]) {
+        clearTimeout(autosaveTimers.current[id]);
+        delete autosaveTimers.current[id];
+      }
+      setTarjetas((prev) => prev.map((t) => (t.id === id ? { ...t, ...fields } : t)));
+      setSaveStatus('unsaved');
+    },
+    [setSaveStatus, setTarjetas]
+  );
+
   const handlePerfectCardWithIA = useCallback(
     async (id: string) => {
       const tarjeta = tarjetas.find((t) => t.id === id);
@@ -153,16 +165,14 @@ export function useCardActions({
         const improvedText = normalizeCardContent(tarjeta.contenido);
         if (!improvedText) throw new Error('No se pudo procesar el contenido de la tarjeta');
 
-        updateLocalTarjeta(id, { contenido: improvedText });
-        setSaveStatus('saved');
-        setTimeout(() => setSaveStatus('idle'), 2000);
+        applyCardRefinementLocal(id, { contenido: improvedText });
       } catch (err: unknown) {
         alert('Error al perfeccionar: ' + getErrorMessage(err));
       } finally {
         setIsProcessing(false);
       }
     },
-    [setIsProcessing, setSaveStatus, tarjetas, updateLocalTarjeta]
+    [applyCardRefinementLocal, setIsProcessing, tarjetas]
   );
 
   const toggleCardSelection = useCallback((id: string) => {
@@ -246,6 +256,7 @@ export function useCardActions({
     persistCardOrder,
     handleAddCard,
     handleDeleteCard,
+    applyCardRefinementLocal,
     handlePerfectCardWithIA,
     toggleCardSelection,
     toggleSelectAll,
